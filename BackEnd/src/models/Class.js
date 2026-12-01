@@ -12,6 +12,21 @@ const scheduleEntrySchema = new Schema(
   { _id: false }
 );
 
+const enrollmentPlanSchema = new Schema({
+  action: { type: String, enum: ["CONTINUE", "CANCEL", "RESCHEDULE"], required: true },
+  status: { type: String, enum: ["CHOSEN", "PENDING", "APPROVED", "REJECTED", "EXPIRED"], required: true },
+  reason: String,
+  delayDays: Number,
+  proposedFirstSessionAt: Date,
+  proposedEnrollmentEnd: Date,
+  confirmedCount: Number,
+  minimumEnrollment: Number,
+  firstSessionAt: Date,
+  requestedAt: Date,
+  reviewedAt: Date,
+  reviewNote: String,
+}, { _id: true });
+
 const pricingPolicySnapshotSchema = new Schema(
   {
     policyId: { type: Schema.Types.ObjectId, ref: "CoursePricingPolicy", default: null },
@@ -48,6 +63,24 @@ const classSchema = new Schema(
     classType: { type: String, enum: ["FREE", "PAID"], required: true }, // BR-08
     price: { type: Schema.Types.Decimal128, required: true, default: 0 }, // BR-09/BR-10
     capacity: { type: Number, required: true, min: 1 },
+    minimumEnrollment: { type: Number, min: 1, validate: (value) => value === null || Number.isInteger(value), default: null },
+    approvedEnrollmentPolicy: {
+      type: new Schema({
+        cutoffHours: Number, reminderHours: [Number], maxReschedules: Number, maxDelayDays: Number, responseHours: Number,
+        approvedAt: Date, minimumEnrollment: Number, capacity: Number, originalFirstSessionAt: Date,
+      }, { _id: false }),
+      default: undefined,
+    },
+    scheduleVersion: { type: Number, default: 0 },
+    enrollmentDecisionRevision: { type: Number, default: 0 },
+    scheduleResponseUntil: Date,
+    enrollmentPlan: { type: enrollmentPlanSchema, default: null },
+    enrollmentCancellation: {
+      reason: { type: String },
+      cancelledAt: Date,
+      confirmedCount: Number,
+      requestedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    },
     enrolledCount: { type: Number, default: 0, min: 0 }, // maintained counter, BR-11
 
     enrollmentStart: Date,
@@ -92,6 +125,7 @@ classSchema.plugin(softDeletePlugin);
 
 classSchema.index({ courseId: 1 });
 classSchema.index({ teacherId: 1, status: 1 });
+classSchema.index({ status: 1, enrollmentEnd: 1 });
 classSchema.index({ categoryId: 1, subjectId: 1, gradeLevel: 1, classType: 1, status: 1 });
 classSchema.index({ className: "text" });
 

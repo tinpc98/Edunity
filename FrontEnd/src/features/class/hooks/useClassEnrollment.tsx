@@ -13,6 +13,7 @@ import EnrollmentConfirmModal from "../components/EnrollmentConfirmModal";
 import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
 
 export interface EnrollableClassTarget {
+  scheduleVersion?: number;
   id: string;
   className?: string;
   title: string;
@@ -109,7 +110,7 @@ export function useClassEnrollment() {
 
   // 2. FREE Class Enrollment Mutation -> directly CONFIRMED without Payment/Checkout
   const freeEnrollMutation = useMutation({
-    mutationFn: (payload: { classId: string; studentId: string }) =>
+    mutationFn: (payload: { classId: string; studentId: string; scheduleVersion?: number }) =>
       enrollmentService.createFreeEnrollment(payload),
     onSuccess: (enrollment) => {
       setFreeClassTarget(null);
@@ -147,12 +148,12 @@ export function useClassEnrollment() {
 
   // PAID without a scholarship: hold the seat and go straight to the tuition checkout
   const directCheckoutMutation = useMutation({
-    mutationFn: (classId: string) => enrollmentService.createEnrollment(classId),
-    onSuccess: (enrollment, classId) => {
+    mutationFn: (target: ClassDiscoveryItem) => enrollmentService.createEnrollment(target.id, target.scheduleVersion),
+    onSuccess: (enrollment, { id: classId }) => {
       refreshAfterEnrollment(classId);
       navigate(`/checkout/${enrollment.id}`);
     },
-    onError: (error: Error, classId) => {
+    onError: (error: Error, { id: classId }) => {
       if (handleDuplicateEnrollment(error, classId)) return;
       notification.error({
         message: "Đăng ký không thành công",
@@ -206,7 +207,7 @@ export function useClassEnrollment() {
       setPaidClassTarget(target);
       setPaidModalOpen(true);
     } else if (!directCheckoutMutation.isPending) {
-      directCheckoutMutation.mutate(target.id);
+      directCheckoutMutation.mutate(target);
     }
   };
 
@@ -215,6 +216,7 @@ export function useClassEnrollment() {
     freeEnrollMutation.mutate({
       classId: freeClassTarget.id,
       studentId: user.userId,
+      scheduleVersion: freeClassTarget.scheduleVersion,
     });
   };
 

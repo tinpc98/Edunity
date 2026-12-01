@@ -123,6 +123,9 @@ export interface ClassDiscoveryItem {
   canEnroll: boolean;
   enrollmentStart?: string | null;
   enrollmentEnd?: string | null;
+  minimumEnrollment?: number | null;
+  confirmedCount?: number;
+  scheduleVersion?: number;
   startDate: string;
   endDate?: string;
   formattedEndDate?: string;

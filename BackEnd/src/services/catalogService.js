@@ -219,8 +219,13 @@ class CatalogService {
     if (!cls) throw new AppError("Class not found", "CLASS_NOT_FOUND", 404);
 
     const teacher = await User.findById(cls.teacherId).select("teacherProfile").lean();
+    const { hasEnrollmentPolicy } = require("../utils/classEnrollmentPolicy");
+    const confirmedCount = hasEnrollmentPolicy(cls) && cls.status === "OPEN"
+      ? await require("./classEnrollmentService").confirmedCountOf(cls)
+      : undefined;
     return {
       ...toPublic(cls),
+      confirmedCount,
       teacher: teacher ? toPublicTeacher(teacher) : null
     };
   }

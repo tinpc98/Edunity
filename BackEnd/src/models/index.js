@@ -1,4 +1,6 @@
 module.exports = {
+  ClassScheduleChange: require("./ClassScheduleChange"),
+  ClassScheduleConsent: require("./ClassScheduleConsent"),
   User: require("./User"),
   RefreshToken: require("./RefreshToken"),
   Category: require("./Category"),

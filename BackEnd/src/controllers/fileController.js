@@ -13,6 +13,7 @@ exports.uploadPrivate = handle(async (req) => {
   if (!storage.PRIVATE_PURPOSES.includes(purpose)) {
     throw validationError(`purpose must be one of ${storage.PRIVATE_PURPOSES.join(", ")}`);
   }
+  if (purpose === "REFUND_PROOF" && req.user.role !== "ADMIN") throw FORBIDDEN("Only ADMIN can upload refund proof");
 
   if (req.user.role === "TEACHER") {
     if (purpose === "SCHOLARSHIP_PROOF") {

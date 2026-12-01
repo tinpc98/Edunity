@@ -37,9 +37,10 @@ export const enrollmentService = {
    * - FREE class: returns CONFIRMED immediately.
    * - PAID class: returns PENDING_PAYMENT with the configured holdExpiresAt.
    */
-  async createEnrollment(classId: string): Promise<Enrollment> {
+  async createEnrollment(classId: string, scheduleVersion?: number): Promise<Enrollment> {
     const data = await apiClient<ApiEnrollment>(`/classes/${classId}/enrollments`, {
       method: "POST",
+      ...(scheduleVersion !== undefined && { body: JSON.stringify({ scheduleVersion }) }),
     });
     return adaptEnrollment(data);
   },
@@ -102,8 +103,8 @@ export const enrollmentService = {
     return res.items;
   },
 
-  async createFreeEnrollment(payload: { classId: string; studentId?: string }): Promise<Enrollment> {
-    return this.createEnrollment(payload.classId);
+  async createFreeEnrollment(payload: { classId: string; studentId?: string; scheduleVersion?: number }): Promise<Enrollment> {
+    return this.createEnrollment(payload.classId, payload.scheduleVersion);
   },
 };
 

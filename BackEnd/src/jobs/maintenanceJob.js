@@ -9,6 +9,8 @@ const Notification = require("../models/Notification");
 const audit = (...args) => auditService.audit(...args);
 const notify = (...args) => notificationService.notify(...args);
 const { advanceClassStatuses } = require("../services/classLifecycleService");
+const { cancelUnderfilledClasses } = require("../services/classEnrollmentService");
+const { runScheduleConfirmations, sendEnrollmentReminders } = require("../services/classScheduleConsentService");
 const { expireScholarships } = require("../services/scholarshipExpiryService");
 const { runReverificationSweep } = require("../services/teacherVerificationService");
 const { expireOldRecordings, failStaleProcessingRecordings } = require("../services/recordingMaintenanceService");
@@ -348,6 +350,9 @@ const runMaintenanceJob = async (now = new Date(), options = {}, lockContext = n
   try {
     const result = {};
     const steps = {
+      scheduleConfirmations: () => runScheduleConfirmations(now),
+      underfilledClasses: () => cancelUnderfilledClasses(now),
+      enrollmentReminders: () => sendEnrollmentReminders(now),
       classes: () => advanceClassStatuses(now),
       expiredPendingClasses: () =>
         rejectExpiredPendingClasses(now, { ...options, lockContext }),

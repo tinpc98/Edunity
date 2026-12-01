@@ -232,9 +232,10 @@ const STARTABLE_STATUSES = ["SCHEDULED", "WAITING"];
 const beginTeaching = async (sessionId, { startedBy = "TEACHER", now = new Date() } = {}) => {
   const session = await Session.findById(sessionId);
   if (!session) throw new AppError("Session not found", "SESSION_NOT_FOUND", 404);
-  if (!STARTABLE_STATUSES.includes(session.status)) {
+  if (!STARTABLE_STATUSES.includes(session.status) || session.lifecycleState === "RESCHEDULED") {
     throw new AppError("Only a SCHEDULED or WAITING session can be started", "SESSION_NOT_STARTABLE", 409);
   }
+  await require("./classEnrollmentService").assertClassCanStart(session.classId, now);
   if (!session.meetingRoomId) session.meetingRoomId = `room_${session._id}`;
 
   const recording = await startTeachingRecordingSegmentIfNeeded(session, session.teacherId);
@@ -248,7 +249,7 @@ const beginTeaching = async (sessionId, { startedBy = "TEACHER", now = new Date(
 
   const tp = session.teacherPresence || {};
   const updated = await Session.findOneAndUpdate(
-    { _id: session._id, status: { $in: STARTABLE_STATUSES } },
+    { _id: session._id, status: { $in: STARTABLE_STATUSES }, startDatetime: session.startDatetime, lifecycleState: { $ne: "RESCHEDULED" } },
     {
       $set: {
         status: "IN_PROGRESS",

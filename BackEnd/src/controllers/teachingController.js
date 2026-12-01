@@ -1,5 +1,6 @@
 const teacherClasses = require("../services/teacherClassService");
 const adminClasses = require("../services/adminClassService");
+const classEnrollment = require("../services/classEnrollmentService");
 const sessions = require("../services/sessionService");
 const teacherSubjectAuths = require("../services/teacherSubjectAuthorizationService");
 const presenceService = require("../services/sessionPresenceService");
@@ -50,6 +51,8 @@ exports.submitClass = handle((req) => teacherClasses.submitClass(req.user.id, re
 exports.listMyClasses = handle((req) => teacherClasses.listMyClasses(req.user.id, req.query, parsePaging(req.query)));
 exports.getMyClass = handle((req) => teacherClasses.getMyClass(req.user.id, req.params.id));
 exports.getMyClassReadiness = handle((req) => teacherClasses.getMyClassReadiness(req.user.id, req.params.id));
+exports.chooseClassEnrollmentPlan = handle((req) => classEnrollment.chooseEnrollmentPlan(req.user.id, req.params.id, body(req)));
+exports.reviewClassEnrollmentPlan = handle((req) => classEnrollment.reviewEnrollmentPlan(req.user.id, req.params.id, req.params.planId, body(req)));
 exports.getClassStudents = handle((req) => teacherClasses.getClassStudents(req.user.id, req.params.id, req.query));
 exports.listSessionMaterials = handle((req) => sessions.listSessionMaterials(req.user, req.params.id));
 exports.addSessionMaterial = handle((req) => sessions.addSessionMaterial(req.user.id, req.params.id, body(req)), 201);

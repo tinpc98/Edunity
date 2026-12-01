@@ -101,7 +101,8 @@ const assertNoTeacherOverlap = async (teacherId, ranges, excludeSessionId = null
       endDatetime: { $gt: range.startDatetime },
     })),
   };
-  if (excludeSessionId) filter._id = { $ne: excludeSessionId };
+  if (Array.isArray(excludeSessionId)) filter._id = { $nin: excludeSessionId };
+  else if (excludeSessionId) filter._id = { $ne: excludeSessionId };
 
   const query = Session.find(filter).select("title className startDatetime endDatetime");
   if (dbSession) query.session(dbSession);
@@ -728,7 +729,10 @@ const joinSession = async (user, sessionId) => {
     role = "HOST";
   } else if (user.role === "STUDENT") {
     // BR-12: Enrollment phải tồn tại (CONFIRMED) trước khi Join Session
-    const enrollment = await Enrollment.exists({ studentId: user.id, classId: session.classId, enrollmentStatus: "CONFIRMED" });
+    const enrollment = await Enrollment.exists({
+      studentId: user.id, classId: session.classId, enrollmentStatus: "CONFIRMED",
+      ...(session.scheduleVersion > 0 && { scheduleVersion: session.scheduleVersion }),
+    });
     if (!enrollment) throw new AppError("Not enrolled in this class", "NOT_ENROLLED", 403);
     role = "PARTICIPANT";
   }
@@ -739,7 +743,9 @@ const joinSession = async (user, sessionId) => {
     throw new AppError("Class must be approved and active before joining a session", "CLASS_NOT_ACTIVE", 403);
   }
 
-  if (session.status === "CANCELLED") throw new AppError("Session has been cancelled", "SESSION_CANCELLED", 409);
+  if (session.status === "CANCELLED" || session.lifecycleState === "RESCHEDULED") {
+    throw new AppError("Session has been cancelled", "SESSION_CANCELLED", 409);
+  }
   if (session.status === "COMPLETED") throw new AppError("Session has ended", "SESSION_ENDED", 409);
   if (session.status === "INTERRUPTED" && session.roomState === "ENDED") {
     throw new AppError("Session has ended", "SESSION_ENDED", 409);

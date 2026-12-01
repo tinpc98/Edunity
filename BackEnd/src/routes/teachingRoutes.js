@@ -23,6 +23,7 @@ router.get("/teacher/classes/:id", teacher, controller.getMyClass);
 router.patch("/teacher/classes/:id", teacher, controller.updateClass);
 router.post("/teacher/classes/:id/submit", teacher, controller.submitClass);
 router.get("/teacher/classes/:id/readiness", teacher, controller.getMyClassReadiness);
+router.post("/teacher/classes/:id/enrollment-plan", teacher, controller.chooseClassEnrollmentPlan);
 router.get("/teacher/classes/:id/students", teacher, controller.getClassStudents);
 router.get("/teacher/classes/:id/planned-sessions", teacher, controller.getPlannedSessions);
 
@@ -74,6 +75,7 @@ router.get("/admin/classes/pending", admin, controller.listPendingClasses);
 router.get("/admin/classes/:id", admin, controller.getClassForReview);
 router.get("/admin/classes/:id/readiness", admin, controller.getClassReadiness);
 router.post("/admin/classes/:id/approve", admin, controller.approveClass);
+router.post("/admin/classes/:id/enrollment-plan/:planId/review", admin, controller.reviewClassEnrollmentPlan);
 router.post("/admin/classes/:id/reject", admin, controller.rejectClass);
 router.post("/admin/classes/:id/request-changes", admin, controller.requestChanges);
 router.delete("/admin/classes/:id", admin, controller.deleteClass);

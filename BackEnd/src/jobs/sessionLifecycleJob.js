@@ -3,6 +3,7 @@ const { Session } = require("../models");
 const presenceService = require("../services/sessionPresenceService");
 const incidentService = require("../services/sessionIncidentService");
 const { runExclusive } = require("./jobLock");
+const { assertClassCanStart } = require("../services/classEnrollmentService");
 
 let isRunning = false;
 
@@ -46,16 +47,18 @@ const runSessionLifecycleJob = async (referenceNow = new Date()) => {
         { status: { $in: ["SCHEDULED", "WAITING"] }, endDatetime: { $gte: graceStart } },
       ],
     })
-      .select("_id status")
+      .select("_id classId status")
       .sort({ endDatetime: 1, _id: 1 })
       .lean();
 
     for (const s of candidateSessions) {
       try {
+        if (["SCHEDULED", "WAITING"].includes(s.status)) await assertClassCanStart(s.classId, now);
         const result = await presenceService.evaluateSessionLifecycleAt(s._id, now);
         processedSessionIds.push(s._id.toString());
         if (result && result.autoEnded) autoEndedSessionIds.push(s._id.toString());
       } catch (sessionErr) {
+        if (sessionErr.code === "CLASS_ENROLLMENT_PLAN_UNAVAILABLE") continue;
         errorCount += 1;
         console.error(`[sessionLifecycleJob] Error evaluating session ${s._id}:`, sessionErr.message);
       }

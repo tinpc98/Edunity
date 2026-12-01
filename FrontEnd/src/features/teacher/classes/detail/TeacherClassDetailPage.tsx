@@ -47,6 +47,7 @@ import { sessionPlanNotice } from '../../../../utils/classForm';
 import ClassReadinessCard from '../../../../components/common/ClassReadinessCard';
 import SessionMaterials from '../../../../components/common/SessionMaterials';
 import ClassConfigForm from '../components/ClassConfigForm';
+import ClassEnrollmentPolicyCard from '../../../../components/common/ClassEnrollmentPolicyCard';
 import { CLASS_FORM_DEFAULTS, classFormPayload, planBlocker, useClassPlan } from '../components/classConfigFormLogic';
 
 const { Title, Text, Paragraph } = Typography;
@@ -73,8 +74,6 @@ export default function TeacherClassDetailPage() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editForm] = Form.useForm();
   const [editSchedule, setEditSchedule] = useState<ScheduleEntry[]>([]);
-  // The class's own sessions are rebuilt on save, so only the other classes count as clashes
-  const editPlan = useClassPlan(editForm, editSchedule, classId);
 
   // Student roster & messaging state
   const [isOpeningChat, setIsOpeningChat] = useState<string | null>(null);
@@ -130,6 +129,7 @@ export default function TeacherClassDetailPage() {
   });
 
   // Conditions still to meet, for a class that is not open yet
+  const editPlan = useClassPlan(editForm, editSchedule, classId, cls?.standardSessionCount);
   const showReadiness = ['DRAFT', 'NEED_CHANGES', 'PENDING_APPROVAL'].includes(cls?.status ?? '');
   const readinessQuery = useQuery({
     queryKey: classKeys.teacherReadiness(classId!),
@@ -239,6 +239,8 @@ export default function TeacherClassDetailPage() {
   const isEditable = isVerified && (cls.status === 'DRAFT' || cls.status === 'NEED_CHANGES');
   const isClassActiveForLive = isVerified && (cls.status === 'OPEN' || cls.status === 'IN_PROGRESS');
   const scheduleDisplay = cls.schedule.length ? deriveScheduleText(cls.schedule) : 'Chưa thiết lập';
+  const recruiting = cls.status === 'OPEN' && Boolean(cls.enrollmentPolicy);
+  const displayCount = recruiting ? cls.enrollmentPolicy?.confirmedCount : cls.enrolledCount;
   const progressPercent = cls.capacity > 0 
     ? Math.min(100, Math.round((cls.enrolledCount / cls.capacity) * 100))
     : 0;
@@ -250,6 +252,7 @@ export default function TeacherClassDetailPage() {
       classType: cls.classType,
       description: cls.description,
       capacity: cls.capacity,
+      minimumEnrollment: cls.minimumEnrollment ?? undefined,
       price: cls.price,
       enrollmentStart: cls.enrollmentStart ? dayjs(cls.enrollmentStart) : null,
       enrollmentEnd: cls.enrollmentEnd ? dayjs(cls.enrollmentEnd) : null,
@@ -294,7 +297,7 @@ export default function TeacherClassDetailPage() {
         <Col xs={12} md={6}>
           <Card className="rounded-2xl shadow-sm border-gray-100 bg-white">
             <div className="flex justify-between items-start mb-2">
-              <Text className="text-gray-500 text-xs font-bold uppercase tracking-wider">Sĩ số lớp</Text>
+              <Text className="text-gray-500 text-xs font-bold uppercase tracking-wider">{recruiting ? 'Chỗ đã đăng ký hoặc đang giữ' : 'Sĩ số lớp'}</Text>
               <div className="w-8 h-8 rounded bg-teal-50 flex items-center justify-center text-teal-500">
                 <TeamOutlined />
               </div>
@@ -862,7 +865,7 @@ export default function TeacherClassDetailPage() {
           </div>
           <div className="flex flex-wrap items-center gap-6 mt-4 text-sm text-gray-600 font-medium">
             <span className="flex items-center gap-1.5">
-              <TeamOutlined /> Sĩ số: <strong className="text-gray-900">{cls.enrolledCount}/{cls.capacity}</strong> học viên
+              <TeamOutlined /> {recruiting ? 'Đã xác nhận' : 'Sĩ số'}: <strong className="text-gray-900">{displayCount}/{cls.capacity}</strong> học viên
             </span>
             <span className="text-gray-300">•</span>
             <span className="flex items-center gap-1.5">
@@ -913,6 +916,8 @@ export default function TeacherClassDetailPage() {
         </div>
       </div>
 
+      <ClassEnrollmentPolicyCard cls={cls} />
+
       <Tabs
         activeKey={activeTab}
         onChange={setActiveTab}
@@ -939,7 +944,9 @@ export default function TeacherClassDetailPage() {
         forceRender
       >
         <div className="mt-4">
-          <ClassConfigForm form={editForm} schedule={editSchedule} onScheduleChange={setEditSchedule} plan={editPlan} lockClassType createdOn={cls.createdAt ? dayjs(cls.createdAt) : undefined} />
+          <ClassConfigForm form={editForm} schedule={editSchedule} onScheduleChange={setEditSchedule} plan={editPlan}
+            lockClassType createdOn={cls.createdAt ? dayjs(cls.createdAt) : undefined} managedEnrollment={cls.minimumEnrollment != null}
+            standardSessionCount={cls.standardSessionCount} />
         </div>
       </Modal>
 

@@ -17,6 +17,7 @@ const {
 } = require("../utils/errors");
 const { releaseReservation } = require("./reservationService");
 const { notify, notifyTeacherOfEnrollment } = require("./notificationService");
+const { hasEnrollmentPolicy, isEnrollmentClosed } = require("../utils/classEnrollmentPolicy");
 
 /**
  * CUR-09 integration point (owner of the snapshot shape: Châu — coursePricingPolicyService).
@@ -41,7 +42,7 @@ const extractCur09Snapshot = (targetClass) =>
     ? buildEnrollmentSnapshotFromClass(targetClass)
     : {};
 
-const createEnrollment = async (studentId, classId, retried = false) => {
+const createEnrollment = async (studentId, classId, retried = false, scheduleVersion) => {
   if (!mongoose.isValidObjectId(classId) || !mongoose.isValidObjectId(studentId)) {
     throw CLASS_NOT_FOUND();
   }
@@ -68,7 +69,7 @@ const createEnrollment = async (studentId, classId, retried = false) => {
       activeEnrollment.holdExpiresAt <= new Date()
     ) {
       await releaseReservation(activeEnrollment._id, "EXPIRED");
-      return await createEnrollment(studentId, classId, true);
+      return await createEnrollment(studentId, classId, true, scheduleVersion);
     }
     const err = DUPLICATE_ENROLLMENT();
     err.details = {
@@ -107,11 +108,14 @@ const createEnrollment = async (studentId, classId, retried = false) => {
       if (targetClass.status !== "OPEN") {
         throw CLASS_NOT_OPEN();
       }
+      if (targetClass.scheduleVersion > 0 && scheduleVersion !== targetClass.scheduleVersion) {
+        throw new AppError("Lịch khai giảng đã đổi. Hãy mở lịch mới trước khi đăng ký.", "CLASS_SCHEDULE_CHANGED", 409);
+      }
 
       const now = new Date();
       if (
         (targetClass.enrollmentStart && now < targetClass.enrollmentStart) ||
-        (targetClass.enrollmentEnd && now > targetClass.enrollmentEnd)
+        isEnrollmentClosed(targetClass, now)
       ) {
         throw ENROLLMENT_CLOSED();
       }
@@ -132,6 +136,9 @@ const createEnrollment = async (studentId, classId, retried = false) => {
         // BR-38: keep seat for 10 mins (updated from 15 mins)
         const seatHoldDuration = getSetting("SEAT_HOLD_DURATION") || 10 * 60 * 1000;
         holdExpiresAt = new Date(now.getTime() + seatHoldDuration);
+        if (hasEnrollmentPolicy(targetClass) && targetClass.enrollmentEnd < holdExpiresAt) {
+          holdExpiresAt = targetClass.enrollmentEnd;
+        }
       }
 
       // 4. Update capacity - atomic operation
@@ -162,6 +169,7 @@ const createEnrollment = async (studentId, classId, retried = false) => {
         paymentSource,
         tuitionAmount,
         enrolledAt: now,
+        scheduleVersion: targetClass.scheduleVersion ?? 0,
         holdExpiresAt,
         ...cur09Snapshot,
       });
@@ -198,7 +206,7 @@ const createEnrollment = async (studentId, classId, retried = false) => {
       if (existing && existing.holdExpiresAt && existing.holdExpiresAt <= new Date()) {
         await releaseReservation(existing._id, "EXPIRED");
         // Try creating again after expiring the old one (only once)
-        return await createEnrollment(studentId, classId, true);
+        return await createEnrollment(studentId, classId, true, scheduleVersion);
       }
       if (existing) {
         const err = DUPLICATE_ENROLLMENT();
@@ -242,10 +250,11 @@ const getMyEnrollments = async (studentId, page = 1, limit = 20, includeClass = 
           schedule: item.classId.schedule || [],
           status: item.classId.status
         };
-        const nextSession = await Session.findOne({ 
+        const nextSession = await Session.findOne({
           classId: item.classId._id, 
           status: "SCHEDULED",
-          startDatetime: { $gte: now } 
+          startDatetime: { $gte: now },
+          scheduleVersion: { $in: [null, item.scheduleVersion ?? 0] },
         }).sort({ startDatetime: 1 }).lean();
         
         item.nextSession = nextSession ? {
@@ -263,7 +272,7 @@ const getEnrollmentById = async (studentId, enrollmentId) => {
   if (!mongoose.isValidObjectId(enrollmentId)) throw ENROLLMENT_NOT_FOUND();
   const enrollment = await Enrollment.findOne({ _id: enrollmentId, studentId }).populate(
     "classId",
-    "-reviewedBy -reviewedAt -reviewNote -updatedBy -isDeleted -deletedAt -deletedBy"
+    "-reviewedBy -reviewedAt -reviewNote -updatedBy -isDeleted -deletedAt -deletedBy -enrollmentPlan -enrollmentCancellation -approvedEnrollmentPolicy -scheduleResponseUntil -enrollmentDecisionRevision"
   );
   return enrollment;
 };
@@ -292,7 +301,7 @@ const getClassAvailability = async (classId) => {
   const now = new Date();
   const enrollmentOpen = targetClass.status === "OPEN" &&
     (!targetClass.enrollmentStart || targetClass.enrollmentStart <= now) &&
-    (!targetClass.enrollmentEnd || targetClass.enrollmentEnd >= now);
+    !isEnrollmentClosed(targetClass, now);
 
   return {
     capacity: targetClass.capacity,

@@ -55,7 +55,7 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
   const handleConfirmEnrollment = async () => {
     try {
       setIsProcessingEnrollment(true);
-      const newEnrollment = await enrollmentService.createEnrollment(item.id);
+      const newEnrollment = await enrollmentService.createEnrollment(item.id, item.scheduleVersion);
 
       queryClient.invalidateQueries({ queryKey: enrollmentKeys.availability(item.id) });
       queryClient.invalidateQueries({ queryKey: classKeys.availability(item.id) });

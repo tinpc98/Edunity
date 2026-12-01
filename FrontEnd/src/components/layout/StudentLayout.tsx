@@ -227,7 +227,7 @@ export default function StudentLayout() {
               }`}
             >
               <WalletOutlined className="text-sm" />
-              <span>Lịch sử thanh toán</span>
+              <span>Thanh toán & Hoàn tiền</span>
             </Link>
           </div>
         </div>

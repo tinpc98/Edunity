@@ -39,6 +39,7 @@ import {
 } from "../../../types/payment";
 import AdminPageHeader from "../../../components/admin/AdminPageHeader";
 import AdminSectionCard from "../../../components/admin/AdminSectionCard";
+import { useAuthStore } from "../../../stores/auth.store";
 
 const { Text, Paragraph } = Typography;
 
@@ -72,11 +73,19 @@ export default function AdminRefundsPage() {
   const [search, setSearch] = useState<string>("");
 
   // Modals state
-  const [viewingCase, setViewingCase] = useState<RefundCaseItem | null>(null);
+  const [viewingSummary, setViewingCase] = useState<RefundCaseItem | null>(null);
+  const userId = useAuthStore((state) => state.user?.userId);
+  const detail = useQuery<RefundCaseItem>({
+    queryKey: ["adminRefunds", "detail", viewingSummary?._id],
+    queryFn: () => financeService.getRefundCaseById(viewingSummary!._id),
+    enabled: Boolean(viewingSummary?._id),
+  });
+  const viewingCase = detail.data || viewingSummary;
 
   const [approving, setApproving] = useState<RefundCaseItem | null>(null);
   const [approvedAmount, setApprovedAmount] = useState<number | null>(null);
   const [approveNote, setApproveNote] = useState("");
+  const [beneficiary, setBeneficiary] = useState({ bankName: "", accountNumber: "", accountHolderName: "" });
 
   const [rejecting, setRejecting] = useState<RefundCaseItem | null>(null);
   const [rejectNote, setRejectNote] = useState("");
@@ -84,6 +93,7 @@ export default function AdminRefundsPage() {
   const [submittingProof, setSubmittingProof] = useState<RefundCaseItem | null>(null);
   const [bankReference, setBankReference] = useState("");
   const [proofImage, setProofImage] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofNotes, setProofNotes] = useState("");
 
   const [verifying, setVerifying] = useState<RefundCaseItem | null>(null);
@@ -99,15 +109,19 @@ export default function AdminRefundsPage() {
   const total = data?.pagination?.total || 0;
 
   // Counts for quick KPI overview
-  const needsReviewCount = cases.filter((c) => c.status === "NEEDS_REVIEW" || c.status === "IN_REVIEW").length;
-  const pendingTransferCount = cases.filter((c) => c.status === "APPROVED" || c.status === "PENDING_BANK_TRANSFER").length;
-  const awaitingVerificationCount = cases.filter((c) => c.status === "AWAITING_BANK_VERIFICATION").length;
-  const completedCount = cases.filter((c) => c.status === "COMPLETED").length;
+  const totals: Partial<Record<RefundStatus, { count: number; amount: number }>> = data?.statusSummary ?? {};
+  const count = (...statuses: RefundStatus[]) => statuses.reduce((sum, key) => sum + (totals[key]?.count ?? cases.filter((item) => item.status === key).length), 0);
+  const needsReviewCount = count("NEEDS_REVIEW", "IN_REVIEW");
+  const pendingTransferCount = count("APPROVED", "PENDING_BANK_TRANSFER", "TRANSFER_IN_PROGRESS");
+  const awaitingVerificationCount = count("AWAITING_BANK_VERIFICATION");
+  const completedCount = count("COMPLETED");
+  const totalPending = Object.entries(totals).filter(([key]) => !["COMPLETED", "REJECTED", "CANCELLED"].includes(key))
+    .reduce((sum, [, row]) => sum + row.amount, 0);
 
   // Mutations
   const approveMutation = useMutation({
-    mutationFn: ({ id, amount, note }: { id: string; amount?: number; note?: string }) =>
-      financeService.approveRefundCase(id, { approvedAmount: amount, note }),
+    mutationFn: ({ id, amount, note, bank, version }: { id: string; amount?: number; note?: string; bank?: typeof beneficiary; version?: string }) =>
+      financeService.approveRefundCase(id, { approvedAmount: amount, note, beneficiaryBankAccount: bank, expectedBeneficiaryUpdatedAt: version }),
     onSuccess: () => {
       message.success("Đã phê duyệt hoàn tiền thành công (Chuyển sang hàng đợi chuyển khoản)");
       setApproving(null);
@@ -120,6 +134,18 @@ export default function AdminRefundsPage() {
       message.error(err.message || "Không thể phê duyệt hoàn tiền");
     },
   });
+
+  const policyAction = useMutation({
+    mutationFn: ({ id, action, note }: { id: string; action: "START" | "CONFIRMED_NOT_SENT" | "RETRY" | "BENEFICIARY"; note?: string }) =>
+      action === "BENEFICIARY" ? financeService.requestRefundBeneficiary(id) : financeService.refundTransferAction(id, action, note),
+    onSuccess: () => {
+      message.success("Đã cập nhật hồ sơ.");
+      void queryClient.invalidateQueries({ queryKey: ["adminRefunds"] });
+    },
+    onError: (err: Error) => message.error(err.message),
+  });
+  const [transferDecision, setTransferDecision] = useState<"CONFIRMED_NOT_SENT" | "RETRY" | null>(null);
+  const [transferNote, setTransferNote] = useState("");
 
   const rejectMutation = useMutation({
     mutationFn: ({ id, rejectionNote }: { id: string; rejectionNote: string }) =>
@@ -137,14 +163,17 @@ export default function AdminRefundsPage() {
   });
 
   const submitProofMutation = useMutation({
-    mutationFn: ({ id, ref, image, notes }: { id: string; ref: string; image?: string; notes?: string }) =>
-      financeService.submitRefundProof(id, { bankReference: ref, transferProofImage: image, notes }),
+    mutationFn: async ({ id, ref, image, notes, file }: { id: string; ref: string; image?: string; notes?: string; file?: File | null }) => {
+      const storageKey = file ? (await financeService.uploadRefundProof(file)).storageKey : image;
+      return financeService.submitRefundProof(id, { bankReference: ref, transferProofImage: storageKey, notes });
+    },
     onSuccess: () => {
       message.success("Đã nộp chứng từ chuyển khoản ngân hàng (Chờ xác minh độc lập)");
       setSubmittingProof(null);
       setViewingCase(null);
       setBankReference("");
       setProofImage("");
+      setProofFile(null);
       setProofNotes("");
       queryClient.invalidateQueries({ queryKey: ["adminRefunds"] });
     },
@@ -183,6 +212,8 @@ export default function AdminRefundsPage() {
           <Tag color={record.purpose === "TUITION" ? "cyan" : "purple"} className="text-[10px] px-1.5 py-0 rounded w-fit">
             {record.purpose === "TUITION" ? "Học phí" : "Tài trợ"}
           </Tag>
+          {record.relatedClassId?.className && <Text type="secondary">{record.relatedClassId.className}</Text>}
+          {record.sourcePaymentId?.orderCode && <Text type="secondary">Mã thanh toán {record.sourcePaymentId.orderCode}</Text>}
         </Space>
       ),
     },
@@ -291,10 +322,12 @@ export default function AdminRefundsPage() {
         <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Chờ chuyển tiền</p>
           <p className="text-2xl font-bold text-orange-600 mt-1">{pendingTransferCount}</p>
+          <Text type="secondary">Tổng tiền chờ hoàn {formatVND(totalPending)}</Text>
         </div>
         <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Chờ xác minh hoàn tiền</p>
           <p className="text-2xl font-bold text-purple-600 mt-1">{awaitingVerificationCount}</p>
+          <Text type="secondary">Cần xử lý lại {count("TRANSFER_FAILED")}</Text>
         </div>
         <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Đã hoàn tất</p>
@@ -320,6 +353,9 @@ export default function AdminRefundsPage() {
               <Select.Option value="NEEDS_REVIEW">Chờ xem xét</Select.Option>
               <Select.Option value="IN_REVIEW">Đang xem xét</Select.Option>
               <Select.Option value="APPROVED">Chờ chuyển tiền</Select.Option>
+              <Select.Option value="PENDING_BANK_TRANSFER">Chờ nhận xử lý chuyển khoản</Select.Option>
+              <Select.Option value="TRANSFER_IN_PROGRESS">Đang thực hiện chuyển khoản</Select.Option>
+              <Select.Option value="TRANSFER_FAILED">Chuyển khoản cần xử lý lại</Select.Option>
               <Select.Option value="AWAITING_BANK_VERIFICATION">Chờ xác minh hoàn tiền</Select.Option>
               <Select.Option value="COMPLETED">Đã hoàn tất</Select.Option>
               <Select.Option value="REJECTED">Từ chối</Select.Option>
@@ -371,7 +407,7 @@ export default function AdminRefundsPage() {
           <Button key="close" onClick={() => setViewingCase(null)}>
             Đóng
           </Button>,
-          (viewingCase?.status === "NEEDS_REVIEW" || viewingCase?.status === "IN_REVIEW") && (
+          !viewingCase?.originKey && (viewingCase?.status === "NEEDS_REVIEW" || viewingCase?.status === "IN_REVIEW") && (
             <Button
               key="reject"
               danger
@@ -392,12 +428,30 @@ export default function AdminRefundsPage() {
               onClick={() => {
                 setApproving(viewingCase);
                 setApprovedAmount(parseAmountValue(viewingCase.eligibleAmount));
+                setApproveNote("");
+                setBeneficiary({ bankName: "", accountNumber: "", accountHolderName: "" });
               }}
             >
               Duyệt hoàn tiền
             </Button>
           ),
-          (viewingCase?.status === "APPROVED" || viewingCase?.status === "PENDING_BANK_TRANSFER") && (
+          viewingCase?.originKey && (viewingCase.status === "NEEDS_REVIEW" || viewingCase.status === "IN_REVIEW") && (
+            <Button key="request-beneficiary" loading={policyAction.isPending}
+              onClick={() => policyAction.mutate({ id: viewingCase._id, action: "BENEFICIARY" })}>Yêu cầu bổ sung tài khoản</Button>
+          ),
+          viewingCase?.originKey && viewingCase.status === "PENDING_BANK_TRANSFER" && (
+            <Button key="start-transfer" type="primary" loading={policyAction.isPending}
+              onClick={() => policyAction.mutate({ id: viewingCase._id, action: "START" })}>Nhận xử lý chuyển khoản</Button>
+          ),
+          viewingCase?.originKey && (viewingCase.status === "TRANSFER_FAILED" ||
+            (viewingCase.status === "TRANSFER_IN_PROGRESS" && viewingCase.transferStartedBy === userId)) && (
+            <Button key="transfer-decision" danger onClick={() => {
+              setTransferNote("");
+              setTransferDecision(viewingCase.status === "TRANSFER_FAILED" ? "RETRY" : "CONFIRMED_NOT_SENT");
+            }}>{viewingCase.status === "TRANSFER_FAILED" ? "Xác nhận xử lý lại" : "Ghi nhận chưa chuyển được"}</Button>
+          ),
+          ((!viewingCase?.originKey && (viewingCase?.status === "APPROVED" || viewingCase?.status === "PENDING_BANK_TRANSFER")) ||
+            (viewingCase?.status === "TRANSFER_IN_PROGRESS" && viewingCase.transferStartedBy === userId)) && (
             <Button
               key="proof"
               type="primary"
@@ -406,6 +460,7 @@ export default function AdminRefundsPage() {
               onClick={() => {
                 setSubmittingProof(viewingCase);
                 setBankReference("");
+                setProofFile(null);
               }}
             >
               Nộp chứng từ chuyển tiền
@@ -428,6 +483,14 @@ export default function AdminRefundsPage() {
         ]}
         width={720}
       >
+        {viewingCase?.originKey && <div className="mb-3 space-y-2">
+          {viewingCase.relatedClassId?.className && <p>Lớp {viewingCase.relatedClassId.className}</p>}
+          {viewingCase.sourcePaymentId?.orderCode && <p>Giao dịch gốc {viewingCase.sourcePaymentId.orderCode}</p>}
+          {viewingCase.tuition && <p>Thực thu {formatVND(viewingCase.tuition.paid)} · Đã hoàn {formatVND(viewingCase.tuition.refunded)} · Đang giữ {formatVND(viewingCase.tuition.reserved)} · Còn chưa phân bổ {formatVND(viewingCase.tuition.eligible)}</p>}
+          {viewingCase.proofUrl && <Button href={viewingCase.proofUrl} target="_blank" rel="noopener noreferrer">Mở minh chứng chuyển khoản</Button>}
+          {viewingCase.beneficiaryRequestedAt && <Alert type="warning" showIcon title="Đang chờ học viên bổ sung tài khoản nhận tiền" />}
+          {viewingCase.sendFailureNote && <Alert type="warning" showIcon title="Căn cứ giao dịch chưa chuyển được" description={viewingCase.sendFailureNote} />}
+        </div>}
         {viewingCase && (
           <Space direction="vertical" size="middle" style={{ width: "100%", marginTop: 8 }}>
             {/* PHẦN 1 — TỔNG QUAN */}
@@ -634,9 +697,13 @@ export default function AdminRefundsPage() {
             id: approving._id,
             amount: approvedAmount || undefined,
             note: approveNote,
+            bank: approving.beneficiaryBankAccount?.accountNumber ? undefined : beneficiary,
+            version: approving.beneficiaryUpdatedAt,
           });
         }}
         confirmLoading={approveMutation.isPending}
+        okButtonProps={{ disabled: !approving?.beneficiaryBankAccount?.accountNumber &&
+          Object.values(beneficiary).some((field) => !field.trim()) }}
         okText="Xác nhận phê duyệt"
         cancelText="Hủy"
       >
@@ -655,6 +722,7 @@ export default function AdminRefundsPage() {
               onChange={(val) => setApprovedAmount(val)}
               min={1000}
               max={parseAmountValue(approving?.eligibleAmount)}
+              readOnly={Boolean(approving?.originKey)}
               formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}
               parser={(value) => (value ? Number(value.replace(/\$\s?|(,*)/g, "")) : 0)}
             />
@@ -669,6 +737,17 @@ export default function AdminRefundsPage() {
               style={{ marginTop: 6 }}
             />
           </div>
+          {!approving?.beneficiaryBankAccount?.accountNumber && (
+            <div className="space-y-2">
+              <Text strong>Tài khoản nhận hoàn tiền đã xác minh với học viên</Text>
+              <Input aria-label="Ngân hàng nhận tiền" placeholder="Ngân hàng" value={beneficiary.bankName}
+                onChange={(event) => setBeneficiary({ ...beneficiary, bankName: event.target.value })} />
+              <Input aria-label="Số tài khoản nhận tiền" placeholder="Số tài khoản" value={beneficiary.accountNumber}
+                onChange={(event) => setBeneficiary({ ...beneficiary, accountNumber: event.target.value })} />
+              <Input aria-label="Tên chủ tài khoản nhận tiền" placeholder="Tên chủ tài khoản" value={beneficiary.accountHolderName}
+                onChange={(event) => setBeneficiary({ ...beneficiary, accountHolderName: event.target.value })} />
+            </div>
+          )}
         </Space>
       </Modal>
 
@@ -713,11 +792,16 @@ export default function AdminRefundsPage() {
             message.warning("Vui lòng nhập mã tham chiếu giao dịch ngân hàng");
             return;
           }
+          if (submittingProof.originKey && !proofFile) {
+            message.warning("Vui lòng chọn minh chứng chuyển khoản.");
+            return;
+          }
           submitProofMutation.mutate({
             id: submittingProof._id,
             ref: bankReference.trim(),
             image: proofImage,
             notes: proofNotes,
+            file: proofFile,
           });
         }}
         confirmLoading={submitProofMutation.isPending}
@@ -739,7 +823,11 @@ export default function AdminRefundsPage() {
               style={{ marginTop: 6 }}
             />
           </div>
-          <div>
+          {submittingProof?.originKey ? <div>
+            <label htmlFor="refund-proof-file" className="block font-semibold">Minh chứng chuyển khoản</label>
+            <Input id="refund-proof-file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"
+              onChange={(event) => setProofFile(event.target.files?.[0] ?? null)} />
+          </div> : <div>
             <Text strong>Đường dẫn hình ảnh chứng từ / Ủy nhiệm chi (Tùy chọn):</Text>
             <Input
               placeholder="https://... hoặc khóa lưu trữ chứng từ"
@@ -747,7 +835,7 @@ export default function AdminRefundsPage() {
               onChange={(e) => setProofImage(e.target.value)}
               style={{ marginTop: 6 }}
             />
-          </div>
+          </div>}
           <div>
             <Text strong>Ghi chú kiểm toán:</Text>
             <Input.TextArea
@@ -796,6 +884,18 @@ export default function AdminRefundsPage() {
             />
           </div>
         </Space>
+      </Modal>
+      <Modal open={transferDecision !== null} title={transferDecision === "RETRY" ? "Xác nhận xử lý lại" : "Ghi nhận chưa chuyển được"}
+        onCancel={() => setTransferDecision(null)} confirmLoading={policyAction.isPending}
+        okButtonProps={{ disabled: !transferNote.trim() }} okText="Xác nhận"
+        onOk={async () => {
+          if (!viewingCase || !transferDecision) return;
+          await policyAction.mutateAsync({ id: viewingCase._id, action: transferDecision, note: transferNote });
+          setTransferDecision(null);
+        }}>
+        <Alert type="warning" showIcon title="Chỉ xác nhận sau khi đối chiếu giao dịch trước đó và có căn cứ tiền chưa được chuyển." />
+        <Input.TextArea className="mt-3" value={transferNote} onChange={(event) => setTransferNote(event.target.value)}
+          maxLength={1000} placeholder="Căn cứ đối soát" aria-label="Căn cứ đối soát" />
       </Modal>
     </div>
   );

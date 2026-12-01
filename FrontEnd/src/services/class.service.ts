@@ -12,6 +12,7 @@ import type {
   ClassStudentRosterItem,
   ClassStatus,
   ClassType,
+  EnrollmentPlanAction,
 } from "../types/class";
 import {
   adaptClassFromApi,
@@ -50,6 +51,7 @@ interface AdminClassListParams {
   search?: string;
   status?: ClassStatus;
   classType?: ClassType;
+  enrollmentPlanStatus?: 'PENDING';
 }
 
 function buildQueryString(params: Record<string, any>): string {
@@ -147,6 +149,16 @@ export const classService = {
 
   async getMyClassReadiness(classId: string): Promise<ClassReadiness> {
     return apiClient<ClassReadiness>(`/teacher/classes/${classId}/readiness`);
+  },
+
+  async chooseEnrollmentPlan(classId: string, payload: {
+    action: EnrollmentPlanAction; reason?: string; proposedFirstSessionAt?: string; proposedEnrollmentEnd?: string;
+  }) {
+    return apiClient(`/teacher/classes/${classId}/enrollment-plan`, { method: "POST", body: JSON.stringify(payload) });
+  },
+
+  async reviewEnrollmentPlan(classId: string, planId: string, payload: { decision: "APPROVE" | "REJECT"; reviewNote?: string }) {
+    return apiClient(`/admin/classes/${classId}/enrollment-plan/${planId}/review`, { method: "POST", body: JSON.stringify(payload) });
   },
 
   async getClassStudents(classId: string, status?: string): Promise<ClassStudentRosterItem[]> {

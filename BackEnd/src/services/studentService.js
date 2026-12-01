@@ -16,6 +16,7 @@ class StudentService {
     if (!enrollments.length) return [];
     
     const classIds = enrollments.map(e => e.classId);
+    const scheduleVersions = new Map(enrollments.map((item) => [String(item.classId), item.scheduleVersion ?? 0]));
     
     // 2. Default date range: today to 14 days later (plus active sessions crossing midnight)
     const filter = { classId: { $in: classIds } };
@@ -45,7 +46,8 @@ class StudentService {
 
     const sessions = await Session.find(filter).sort({ startDatetime: 1 }).lean();
     
-    return sessions.map(s => {
+    return sessions.filter((item) => !(item.scheduleVersion > 0) ||
+      scheduleVersions.get(String(item.classId)) === item.scheduleVersion).map(s => {
       const start = new Date(s.startDatetime);
       const end = new Date(s.endDatetime);
       // Earliest moment a Teacher may press Start (startSession); the clock never opens the room by itself

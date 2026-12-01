@@ -35,6 +35,15 @@ export function getNotificationRoute(type: string | undefined, role: Role): stri
       return role === "SPONSOR" ? ROUTES.SPONSOR.CONTRIBUTIONS : ROUTES.NOTIFICATIONS;
     case "CLASS_SUBMITTED":
       return role === "ADMIN" ? ROUTES.ADMIN.CLASSES : ROUTES.NOTIFICATIONS;
+    case "CLASS_ENROLLMENT_PLAN_REQUESTED":
+      return role === "ADMIN" ? `${ROUTES.ADMIN.CLASSES}?enrollmentPlanStatus=PENDING` : ROUTES.NOTIFICATIONS;
+    case "CLASS_ENROLLMENT_PLAN_REVIEWED":
+    case "CLASS_CANCELLED_LOW_ENROLLMENT":
+    case "CLASS_SCHEDULE_CONFIRMATION":
+    case "CLASS_SCHEDULE_RESPONSE":
+    case "CLASS_LOW_ENROLLMENT_CONTINUES":
+      if (role === "STUDENT") return ROUTES.STUDENT.ENROLLMENTS;
+      return role === "TEACHER" ? ROUTES.TEACHER.CLASSES : ROUTES.NOTIFICATIONS;
     case "REPORT_CREATED":
       return role === "ADMIN" ? ROUTES.ADMIN.REPORTS : ROUTES.REPORTS;
     case "NEW_ENROLLMENT":

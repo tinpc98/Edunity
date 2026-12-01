@@ -107,6 +107,7 @@ const sessionSchema = new Schema(
 
     title: { type: String, required: true, trim: true },
     sessionNumber: { type: Number, min: 1, default: null },
+    scheduleVersion: Number,
     scheduleSource: {
       type: String,
       enum: ["MANUAL", "SCHEDULE_GENERATED", "MAKEUP"],

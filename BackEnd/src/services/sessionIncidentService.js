@@ -913,7 +913,7 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
           _id: originalSession.classId,
           isDeleted: { $ne: true },
         })
-          .select("status")
+          .select("status updatedAt enrollmentStart enrollmentEnd minimumEnrollment")
           .session(dbSession)
           .lean();
         if (!cls || ["COMPLETED", "CANCELLED"].includes(cls.status)) {
@@ -939,6 +939,9 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
           excludeSessionId: originalSession._id,
           dbSession,
         });
+        await require("./classEnrollmentService").syncCutoffAfterSessionReschedule(
+          cls, originalSession._id, reqDoc.proposedStartDatetime, now, dbSession
+        );
 
         const enrollments = await Enrollment.find({
           classId: originalSession.classId,

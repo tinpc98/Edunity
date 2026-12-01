@@ -43,6 +43,8 @@ const enrollmentSchema = new Schema(
     amountPaidViaScholarship: { type: Schema.Types.Decimal128, default: 0 },
 
     enrolledAt: { type: Date, default: Date.now },
+    scheduleVersion: { type: Number, default: 0 },
+    cancellationReason: String,
     holdExpiresAt: {
       type: Date,
       default: null,
@@ -78,5 +80,6 @@ enrollmentSchema.index(
 enrollmentSchema.index({ enrollmentStatus: 1, holdExpiresAt: 1 });
 enrollmentSchema.index({ studentId: 1, enrollmentStatus: 1 });
 enrollmentSchema.index({ teacherId: 1, classId: 1 });
+enrollmentSchema.index({ classId: 1, enrollmentStatus: 1 });
 
 module.exports = mongoose.model("Enrollment", enrollmentSchema);

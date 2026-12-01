@@ -8,7 +8,7 @@ const createEnrollment = async (req, res, next) => {
     const studentId = req.user.id;
     const classId = req.params.classId;
 
-    const enrollment = await enrollmentService.createEnrollment(studentId, classId);
+    const enrollment = await enrollmentService.createEnrollment(studentId, classId, false, req.body?.scheduleVersion);
     
     res.status(201).json({
       success: true,
