@@ -20,6 +20,7 @@ exports.restoreReview = handle((req) => reviews.restoreReview(req.user.id, req.p
 
 // Teacher verification
 exports.submitVerification = handle((req) => verifications.submitVerification(req.user.id, body(req)), 201);
+exports.updatePendingVerification = handle((req) => verifications.updatePendingVerification(req.user.id, body(req)));
 exports.getMyVerification = handle((req) => verifications.getMyVerification(req.user.id));
 exports.adminListVerifications = handle((req) => verifications.adminListVerifications(req.query, parsePaging(req.query)));
 exports.adminGetVerification = handle((req) => verifications.adminViewVerification(req.user.id, req.params.teacherId));

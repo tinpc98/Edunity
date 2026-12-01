@@ -7,9 +7,9 @@ const { getAllowedOrigins } = require("../config/env");
 const { audit } = require("../services/auditService");
 const { isReverificationOpen } = require("../services/teacherVerificationService");
 
-// POST /api/uploads/private (multipart: file, purpose)
+// POST /api/uploads/private (multipart: file, purpose, optional verificationRevision)
 exports.uploadPrivate = handle(async (req) => {
-  const { purpose } = req.body || {};
+  const { purpose, verificationRevision } = req.body || {};
   if (!storage.PRIVATE_PURPOSES.includes(purpose)) {
     throw validationError(`purpose must be one of ${storage.PRIVATE_PURPOSES.join(", ")}`);
   }
@@ -21,7 +21,7 @@ exports.uploadPrivate = handle(async (req) => {
     if (purpose === "SESSION_MATERIAL") await getVerifiedTeacher(req.user.id);
     if (purpose === "IDENTITY" || purpose === "QUALIFICATION") {
       const teacher = await User.findById(req.user.id)
-        .select("role status isDeleted teacherProfile.verificationStatus teacherProfile.verifiedUntil teacherProfile.reverificationStatus teacherProfile.identity")
+        .select("role status isDeleted teacherProfile.verificationStatus teacherProfile.verificationRevision teacherProfile.verifiedUntil teacherProfile.reverificationStatus teacherProfile.identity")
         .lean();
       if (!teacher || teacher.isDeleted || teacher.role !== "TEACHER") {
         throw FORBIDDEN("Only TEACHER can upload teacher verification documents");
@@ -31,12 +31,17 @@ exports.uploadPrivate = handle(async (req) => {
       }
       const verificationStatus =
         (teacher.teacherProfile && teacher.teacherProfile.verificationStatus) || "UNVERIFIED";
-      if (verificationStatus === "PENDING") {
+      if (verificationStatus === "PENDING" && verificationRevision === undefined) {
         throw new AppError(
           "A verification submission is already pending review",
           "VERIFICATION_PENDING",
           403
         );
+      }
+      if (verificationRevision !== undefined && (
+        verificationStatus !== "PENDING" || verificationRevision !== String(teacher.teacherProfile.verificationRevision ?? 0)
+      )) {
+        throw new AppError("The verification has changed", "VERIFICATION_SUBMISSION_CONFLICT", 409);
       }
       if (verificationStatus === "VERIFIED" && !isReverificationOpen(teacher.teacherProfile)) {
         throw new AppError("Teacher is already verified", "ALREADY_VERIFIED", 403);

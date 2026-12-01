@@ -15,6 +15,7 @@ const documentFileSchema = new Schema(
 const verificationDocumentSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    verificationRevision: { type: Number },
     applicationId: { type: Schema.Types.ObjectId, ref: "ScholarshipApplication", default: null },
     checklistItemCode: { type: String, trim: true, uppercase: true, default: null },
     title: { type: String, trim: true, default: null },

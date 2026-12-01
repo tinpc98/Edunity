@@ -18,10 +18,7 @@ const timeOf = (value?: string | null) => (value ? dayjs(value).valueOf() : 0);
 const submittedTimeOf = (doc: VerificationDocument) => doc.uploadedAt || doc.createdAt;
 
 /**
- * Groups documents into submission rounds. Backend reviews all PENDING documents of a teacher at once
- * and stamps them with the same reviewedAt, so reviewedAt identifies a reviewed round; at most one
- * round can still be PENDING because a new submission is refused while one is pending.
- * Result is newest first.
+ * Groups versioned documents by revision. Older records fall back to their shared review or upload time.
  */
 export function groupVerificationSubmissions(documents: VerificationDocument[]): VerificationSubmission[] {
   const groups = new Map<string, VerificationSubmission>();
@@ -29,7 +26,8 @@ export function groupVerificationSubmissions(documents: VerificationDocument[]):
   for (const doc of documents) {
     const submittedAt = submittedTimeOf(doc);
     let key: string;
-    if (doc.status === 'PENDING') key = 'PENDING';
+    if (doc.verificationRevision) key = `REVISION:${doc.verificationRevision}`;
+    else if (doc.status === 'PENDING') key = 'PENDING';
     else if (doc.reviewedAt) key = `REVIEWED:${doc.reviewedAt}`;
     else key = `SUBMITTED:${submittedAt ? dayjs(submittedAt).format('YYYY-MM-DDTHH:mm') : doc._id ?? 'unknown'}`;
 

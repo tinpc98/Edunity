@@ -162,6 +162,9 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
     if (err.code === "VERIFICATION_NOT_PENDING") {
       return "Hồ sơ này hiện không ở trạng thái chờ duyệt.";
     }
+    if (err.code === "VERIFICATION_SUBMISSION_CONFLICT") {
+      return "Hồ sơ vừa thay đổi. Vui lòng mở lại hồ sơ để xem bản mới nhất.";
+    }
     if (err.code === "TEACHER_NOT_FOUND") {
       return "Không tìm thấy hồ sơ giáo viên.";
     }
