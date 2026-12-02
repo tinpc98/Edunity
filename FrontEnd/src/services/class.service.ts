@@ -3,6 +3,7 @@ import type {
   ApiClass,
   ClassModel,
   ClassReadiness,
+  ClassRecommendationStatus,
   ClassAvailability,
   CreateClassPayload,
   UpdateClassPayload,
@@ -43,6 +44,7 @@ export const classKeys = {
   // Nested under each detail key, so invalidating the detail refreshes its readiness too
   teacherReadiness: (id: string) => ["classes", "teacher", "detail", id, "readiness"] as const,
   adminReadiness: (id: string) => ["classes", "admin", "detail", id, "readiness"] as const,
+  teacherRecommendation: (id: string) => ["classes", "teacher", "detail", id, "recommendation"] as const,
 };
 
 interface AdminClassListParams {
@@ -149,6 +151,10 @@ export const classService = {
 
   async getMyClassReadiness(classId: string): Promise<ClassReadiness> {
     return apiClient<ClassReadiness>(`/teacher/classes/${classId}/readiness`);
+  },
+
+  async getMyClassRecommendationStatus(classId: string): Promise<ClassRecommendationStatus> {
+    return apiClient<ClassRecommendationStatus>(`/teacher/classes/${classId}/recommendation-status`);
   },
 
   async chooseEnrollmentPlan(classId: string, payload: {

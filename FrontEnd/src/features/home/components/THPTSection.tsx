@@ -28,7 +28,7 @@ export default function THPTSection() {
       title="Lớp THPT Sắp Khai Giảng"
       viewAllLink="/classes?grades=GRADE_10,GRADE_11,GRADE_12,UNIVERSITY_EXAM_PREP"
       viewAllText="Xem tất cả"
-      featuredBadge="Khai giảng gần nhất"
+      featuredBadge="Lớp đề xuất"
       emptyText="Hiện chưa có lớp THPT nào đang mở đăng ký."
       items={items}
       isLoading={isLoading}

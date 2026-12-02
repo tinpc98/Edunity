@@ -137,12 +137,15 @@ export interface ClassDiscoveryItem {
   timeOfDay: TimeOfDay;
   ratingAverage: number;
   ratingCount: number;
+  teacherRatingAverage?: number;
+  teacherRatingCount?: number;
   totalSessions?: number;
   description?: string;
 }
 
 export type SortOption =
   | "relevance"
+  | "recommended"
   | "upcoming"
   | "price_asc"
   | "price_desc"

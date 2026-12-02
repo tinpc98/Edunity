@@ -51,6 +51,8 @@ exports.submitClass = handle((req) => teacherClasses.submitClass(req.user.id, re
 exports.listMyClasses = handle((req) => teacherClasses.listMyClasses(req.user.id, req.query, parsePaging(req.query)));
 exports.getMyClass = handle((req) => teacherClasses.getMyClass(req.user.id, req.params.id));
 exports.getMyClassReadiness = handle((req) => teacherClasses.getMyClassReadiness(req.user.id, req.params.id));
+exports.getMyClassRecommendationStatus = handle((req) =>
+  require("../services/classRecommendationService").getClassRecommendationStatus(req.user.id, req.params.id));
 exports.chooseClassEnrollmentPlan = handle((req) => classEnrollment.chooseEnrollmentPlan(req.user.id, req.params.id, body(req)));
 exports.reviewClassEnrollmentPlan = handle((req) => classEnrollment.reviewEnrollmentPlan(req.user.id, req.params.id, req.params.planId, body(req)));
 exports.getClassStudents = handle((req) => teacherClasses.getClassStudents(req.user.id, req.params.id, req.query));

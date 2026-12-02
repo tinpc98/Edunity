@@ -23,6 +23,7 @@ router.get("/teacher/classes/:id", teacher, controller.getMyClass);
 router.patch("/teacher/classes/:id", teacher, controller.updateClass);
 router.post("/teacher/classes/:id/submit", teacher, controller.submitClass);
 router.get("/teacher/classes/:id/readiness", teacher, controller.getMyClassReadiness);
+router.get("/teacher/classes/:id/recommendation-status", teacher, controller.getMyClassRecommendationStatus);
 router.post("/teacher/classes/:id/enrollment-plan", teacher, controller.chooseClassEnrollmentPlan);
 router.get("/teacher/classes/:id/students", teacher, controller.getClassStudents);
 router.get("/teacher/classes/:id/planned-sessions", teacher, controller.getPlannedSessions);

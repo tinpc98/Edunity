@@ -136,6 +136,8 @@ export function adaptClassFromApi(apiClass: ApiClass): ClassModel {
     schedule: Array.isArray(apiClass.schedule) ? apiClass.schedule : [],
     ratingAverage: Number(apiClass.ratingAverage ?? 0),
     ratingCount: Number(apiClass.ratingCount ?? 0),
+    teacherRatingAverage: apiClass.teacherRatingAverage,
+    teacherRatingCount: apiClass.teacherRatingCount,
     reviewedBy: apiClass.reviewedBy || null,
     reviewedAt: apiClass.reviewedAt || null,
     reviewNote: apiClass.reviewNote || null,
@@ -242,6 +244,8 @@ export function adaptClassModelToDiscoveryItem(cls: ClassModel): ClassDiscoveryI
     timeOfDay,
     ratingAverage: cls.ratingAverage,
     ratingCount: cls.ratingCount,
+    teacherRatingAverage: cls.teacherRatingAverage,
+    teacherRatingCount: cls.teacherRatingCount,
     totalSessions: cls.sessionCount,
     description: cls.description,
   };

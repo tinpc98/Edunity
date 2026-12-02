@@ -13,12 +13,22 @@ const baseFilters: FilterState = {
   classTypes: [],
   timeOfDay: [],
   statuses: ["OPEN"],
-  sort: "upcoming",
+  // P2-01: Backend keeps only enrollable classes and ranks them by recommendation score before paging
+  sort: "recommended",
   page: 1,
   pageSize: 100,
 };
 
-/** Open classes (closest start date first): shared by the THPT/THCS sections and teacher stats. */
+/** "Lớp học đề xuất": top classes, already limited and capped per teacher by the Backend. */
+export function useHomeRecommendedClasses() {
+  return useQuery({
+    queryKey: ["home", "recommendedClasses"],
+    queryFn: () => classDiscoveryService.fetchRecommendedClasses(),
+    staleTime: HOME_STALE_TIME,
+  });
+}
+
+/** Enrollable classes (best recommendation first): shared by the THPT/THCS sections and teacher stats. */
 export function useHomeOpenClasses() {
   return useQuery({
     queryKey: ["home", "openClasses"],
@@ -76,7 +86,9 @@ export function toHomeClassItem(item: ClassDiscoveryItem): ClassItem {
     tag: item.gradeLevel ? item.gradeLabel : item.subjectName || item.courseTitle || "Lớp live",
     title: item.className,
     teacher: item.teacherName,
-    rating: item.ratingAverage,
+    // Home ranking responses carry the teacher's real rating; other lists keep the class rating
+    rating: item.teacherRatingAverage ?? item.ratingAverage,
+    ratingCount: item.teacherRatingCount ?? item.ratingCount,
     sessionsCount: `Tối đa ${item.capacity} HS`,
     price: item.price,
     image: item.coverImage,

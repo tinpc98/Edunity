@@ -1,5 +1,6 @@
 import HeroSection from "./components/HeroSection";
 import StatsStrip from "./components/StatsStrip";
+import RecommendedClassesSection from "./components/RecommendedClassesSection";
 import THPTSection from "./components/THPTSection";
 import THCSSection from "./components/THCSSection";
 import FreeClassSection from "./components/FreeClassSection";
@@ -14,6 +15,7 @@ export default function HomePage() {
     <main className="site-container pb-12">
       <HeroSection />
       <StatsStrip />
+      <RecommendedClassesSection />
       <THPTSection />
       <THCSSection />
       <FeaturedTeachersSection />

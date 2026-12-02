@@ -94,6 +94,9 @@ export interface ApiClass {
   schedule?: ScheduleEntry[];
   ratingAverage?: number;
   ratingCount?: number;
+  /** Only on Home ranking responses (sort=recommended, /classes/recommended): the teacher's valid-review stats */
+  teacherRatingAverage?: number;
+  teacherRatingCount?: number;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
   reviewNote?: string | null;
@@ -153,6 +156,8 @@ export interface ClassModel {
   schedule: ScheduleEntry[];
   ratingAverage: number;
   ratingCount: number;
+  teacherRatingAverage?: number;
+  teacherRatingCount?: number;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
   reviewNote?: string | null;
@@ -235,6 +240,29 @@ export interface ClassReadiness {
   checks: ReadinessCheck[];
 }
 
+/** GET /teacher/classes/:id/recommendation-status (EDU-CORE-P2-01F) */
+export interface RecommendationScorePart {
+  score: number;
+  points: number;
+  maxPoints: number;
+}
+
+export interface ClassRecommendationStatus {
+  classId: string;
+  state: "RECOMMENDED" | "ELIGIBLE_NOT_SELECTED" | "INELIGIBLE";
+  eligible: boolean;
+  reasons: Array<{ code: string; message: string }>;
+  notSelectedReason: "TEACHER_LIMIT" | "LOW_SCORE" | null;
+  teacherRating: { ratingAverage: number; ratingCount: number; hasRatings: boolean };
+  reputationScore: number;
+  breakdown: Record<"reputation" | "urgency" | "need" | "freshness", RecommendationScorePart>;
+  recommendationScore: number;
+  minimumEnrollment: number | null;
+  confirmedCount: number | null;
+  limits: { homeLimit: number; perTeacherLimit: number };
+  evaluatedAt: string;
+}
+
 export interface ReviewClassPayload {
   reviewNote?: string;
 }
@@ -248,7 +276,7 @@ export interface ClassListFilters {
   classTypes?: string;
   minPrice?: number;
   maxPrice?: number;
-  sort?: "price_asc" | "price_desc" | "upcoming" | "createdAt";
+  sort?: "price_asc" | "price_desc" | "upcoming" | "createdAt" | "recommended";
   page?: number;
   pageSize?: number;
 }

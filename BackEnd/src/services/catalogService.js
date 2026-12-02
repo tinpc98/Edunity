@@ -4,6 +4,7 @@ const { AppError } = require("../utils/errors");
 const { toPublic } = require("../utils/publicView");
 const { escapeRegex } = require("../utils/http");
 const { getPublicCourseFilter } = require("./courseCatalogService");
+const recommendation = require("./classRecommendationService");
 
 // Class chua duoc Admin duyet (DRAFT, PENDING_APPROVAL, REJECTED) khong duoc hien thi cong khai
 const PUBLIC_CLASS_STATUSES = ["OPEN", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
@@ -98,16 +99,7 @@ class CatalogService {
 
     // Hide classes whose start day has already passed.
     // Classes starting today (startDate >= 00:00 today in Vietnam time UTC+7) remain visible so students can enroll on the start day before sessions begin.
-    const now = new Date();
-    const tzOffsetMs = 420 * 60 * 1000; // UTC+7
-    const localNow = new Date(now.getTime() + tzOffsetMs);
-    const startOfTodayUtc = new Date(
-      Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate(), 0, 0, 0, 0) - tzOffsetMs
-    );
-    const upcomingCutoff =
-      process.env.NODE_ENV === "test" && process.env.ALLOW_SAME_DAY_CLASS_START !== "true"
-        ? now
-        : startOfTodayUtc;
+    const upcomingCutoff = recommendation.upcomingStartCutoff(new Date());
     const upcomingCond = {
       $or: [
         { startDate: { $gte: upcomingCutoff } },
@@ -202,6 +194,19 @@ class CatalogService {
     const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 100) : 12;
 
     const skip = (safePage - 1) * safePageSize;
+
+    // P2-01D: Home ordering. Eligibility and scoring run on every match first, then the page is cut.
+    if (filters.sort === "recommended") {
+      const ranked = await recommendation.rankEligibleClasses(query);
+      return {
+        items: ranked.slice(skip, skip + safePageSize).map(recommendation.toPublicRanked),
+        total: ranked.length,
+        page: safePage,
+        pageSize: safePageSize,
+        totalPages: Math.ceil(ranked.length / safePageSize)
+      };
+    }
+
     const items = await Class.find(query).sort(sort).skip(skip).limit(safePageSize).lean();
     const total = await Class.countDocuments(query);
 
@@ -212,6 +217,10 @@ class CatalogService {
       pageSize: safePageSize,
       totalPages: Math.ceil(total / safePageSize)
     };
+  }
+
+  async getRecommendedClasses() {
+    return recommendation.getRecommendedClasses();
   }
 
   async getClassById(classId) {
@@ -242,10 +251,19 @@ class CatalogService {
 
   async getTeachers(featured, limit) {
     const query = { role: "TEACHER", status: "ACTIVE", "teacherProfile.verificationStatus": "VERIFIED", ...NOT_DELETED };
-    // Featured = highest rated first
-    const sort = featured ? { "teacherProfile.ratingAverage": -1, "teacherProfile.ratingCount": -1 } : { createdAt: -1 };
-    const teachers = await User.find(query).select("teacherProfile").sort(sort).limit(limit).lean();
-    return teachers.map(toPublicTeacher);
+    if (!featured) {
+      const teachers = await User.find(query).select("teacherProfile").sort({ createdAt: -1 }).limit(limit).lean();
+      return teachers.map(toPublicTeacher);
+    }
+    // P2-01D: featured = highest Bayesian reputation from valid reviews, ranked over all public teachers before the limit
+    const teachers = await User.find(query).select("teacherProfile").lean();
+    const stats = await recommendation.getTeacherRatingStats(teachers.map((t) => t._id));
+    return teachers
+      .map((teacher) => ({ teacher, rep: recommendation.describeReputation(stats.get(teacher._id.toString())) }))
+      .sort((a, b) => b.rep.reputationScore - a.rep.reputationScore || b.rep.ratingCount - a.rep.ratingCount ||
+        a.teacher._id.toString().localeCompare(b.teacher._id.toString()))
+      .slice(0, limit)
+      .map(({ teacher, rep }) => ({ ...toPublicTeacher(teacher), ratingAverage: rep.ratingAverage, ratingCount: rep.ratingCount }));
   }
 
   async getTeacherById(teacherId) {

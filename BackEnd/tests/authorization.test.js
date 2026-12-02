@@ -43,6 +43,7 @@ const PUBLIC_ROUTES = new Set([
   "get /api/catalog/categories",
   "get /api/catalog/filters",
   "get /api/classes",
+  "get /api/classes/recommended",
   "get /api/classes/:id",
   "get /api/classes/:id/sessions",
   "get /api/classes/:classId/availability",

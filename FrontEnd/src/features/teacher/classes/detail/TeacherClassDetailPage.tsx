@@ -45,6 +45,7 @@ import {
 import { getFriendlyErrorMessage } from '../../../../utils/apiErrorMap';
 import { sessionPlanNotice } from '../../../../utils/classForm';
 import ClassReadinessCard from '../../../../components/common/ClassReadinessCard';
+import ClassRecommendationStatusCard from '../../../../components/common/ClassRecommendationStatusCard';
 import SessionMaterials from '../../../../components/common/SessionMaterials';
 import ClassConfigForm from '../components/ClassConfigForm';
 import ClassEnrollmentPolicyCard from '../../../../components/common/ClassEnrollmentPolicyCard';
@@ -290,6 +291,10 @@ export default function TeacherClassDetailPage() {
           onRefresh={() => void readinessQuery.refetch()}
           showSubmitHint
         />
+      )}
+
+      {classId && ['PENDING_APPROVAL', 'OPEN'].includes(cls?.status ?? '') && (
+        <ClassRecommendationStatusCard classId={classId} />
       )}
 
       {/* Overview Stats */}
