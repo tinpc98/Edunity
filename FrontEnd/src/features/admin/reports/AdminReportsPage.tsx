@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import SessionEarlyEndHistory from "./SessionEarlyEndHistory";
 import {
   Table,
   Tag,
@@ -144,7 +146,8 @@ export const AdminReportsPage: React.FC = () => {
   const { message } = AntdApp.useApp();
   const queryClient = useQueryClient();
 
-  const [mainSection, setMainSection] = useState<string>("REPORTS");
+  const [reportParams, setReportParams] = useSearchParams();
+  const mainSection = reportParams.get("section") || "REPORTS";
   const [activeTab, setActiveTab] = useState<string>("ALL");
   const [selectedType, setSelectedType] = useState<string | undefined>(undefined);
   const [page, setPage] = useState<number>(1);
@@ -436,16 +439,17 @@ export const AdminReportsPage: React.FC = () => {
       <div className="bg-white px-4 pt-2 rounded-2xl border border-[#D6E5E2] shadow-[0_2px_8px_rgba(15,118,110,0.04)]">
         <Tabs
           activeKey={mainSection}
-          onChange={setMainSection}
+          onChange={(section) => setReportParams({ section })}
           items={[
             { key: "REPORTS", label: "Khiếu nại người dùng" },
             { key: "SMART_CLASSROOM", label: "Sự cố giảng dạy và kỷ luật" },
+            { key: "early-end", label: "Buổi học kết thúc sớm" },
           ]}
           className="admin-complaints-tabs mb-0"
         />
       </div>
 
-      {mainSection === "SMART_CLASSROOM" ? (
+      {mainSection === "early-end" ? <SessionEarlyEndHistory /> : mainSection === "SMART_CLASSROOM" ? (
         <div className="space-y-6">
           {/* 1. Incident Reports */}
           <AdminSectionCard

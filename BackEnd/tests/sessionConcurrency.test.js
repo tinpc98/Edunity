@@ -173,7 +173,7 @@ describe("TIN-05B-FINAL: Session Race & Egress Recovery Test Suite", () => {
       expect(studentReachedBarrier).toBe(true);
 
       // 2. Teacher ends session and commits COMPLETED
-      const endRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+      const endRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
       expect(endRes.statusCode).toBe(200);
       expect(endRes.body.data.status).toBe("COMPLETED");
 
@@ -201,7 +201,7 @@ describe("TIN-05B-FINAL: Session Race & Egress Recovery Test Suite", () => {
   it("FINAL-02: Teacher End completes before Student Join (Join Rejected with 409)", async () => {
     const session = await createSession("IN_PROGRESS", 5);
 
-    const endRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const endRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(endRes.statusCode).toBe(200);
 
     const joinRes = await request(app).post(`/api/sessions/${session._id}/join`).set(as(student1));
@@ -220,7 +220,7 @@ describe("TIN-05B-FINAL: Session Race & Egress Recovery Test Suite", () => {
     expect(joinRes.statusCode).toBe(200);
     expect(joinRes.body.data.role).toBe("PARTICIPANT");
 
-    const endRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const endRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(endRes.statusCode).toBe(200);
     expect(endRes.body.data.status).toBe("COMPLETED");
 
@@ -264,7 +264,7 @@ describe("TIN-05B-FINAL: Session Race & Egress Recovery Test Suite", () => {
     videoProvider.closeRoom = async () => false; // Provider outage
 
     try {
-      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
       expect(res.statusCode).toBe(200);
       expect(res.body.data.status).toBe("COMPLETED");
 
@@ -292,7 +292,7 @@ describe("TIN-05B-FINAL: Session Race & Egress Recovery Test Suite", () => {
     };
 
     try {
-      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
       expect(res.statusCode).toBe(500);
 
       const sessionInDb = await Session.findById(session._id);
@@ -349,7 +349,7 @@ describe("TIN-05B-FINAL: Session Race & Egress Recovery Test Suite", () => {
       // Request 1 enters endSession and pauses at bulkWrite
       const end1Promise = request(app)
         .post(`/api/teacher/sessions/${session._id}/end`)
-        .set(as(teacher))
+        .set(as(teacher)).send({ reason: "Lesson content completed." })
         .then((res) => res);
 
       const startTime = Date.now();
@@ -361,7 +361,7 @@ describe("TIN-05B-FINAL: Session Race & Egress Recovery Test Suite", () => {
       // Request 2 tries to endSession concurrently
       const end2Promise = request(app)
         .post(`/api/teacher/sessions/${session._id}/end`)
-        .set(as(teacher))
+        .set(as(teacher)).send({ reason: "Lesson content completed." })
         .then((res) => res);
 
       await new Promise((r) => setTimeout(r, 50));
@@ -503,7 +503,7 @@ describe("TIN-05B-FINAL: Session Race & Egress Recovery Test Suite", () => {
     };
 
     try {
-      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
       expect(res.statusCode).toBe(500);
       expect(bulkWriteAttempts).toBeGreaterThanOrEqual(1);
 
@@ -533,7 +533,7 @@ describe("TIN-05B-FINAL: Session Race & Egress Recovery Test Suite", () => {
           endCommitted = true;
           // Synchronously execute endSession before Student transaction proceeds
           return (async () => {
-            await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+            await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
             return originalSession(clientSession);
           })();
         }

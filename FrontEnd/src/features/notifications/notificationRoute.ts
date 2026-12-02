@@ -14,6 +14,10 @@ export function getNotificationRoute(type: string | undefined, role: Role): stri
   switch (t) {
     case "ATTENDANCE_CORRECTION_REQUESTED":
       return role === "ADMIN" ? ROUTES.ADMIN.ATTENDANCE_CORRECTIONS : ROUTES.NOTIFICATIONS;
+    case "ADMIN_SESSION_ENDED_EARLY":
+      return role === "ADMIN" ? `${ROUTES.ADMIN.REPORTS}?section=early-end` : ROUTES.NOTIFICATIONS;
+    case "SESSION_ENDED_EARLY":
+      return role === "STUDENT" ? ROUTES.STUDENT.SCHEDULE : ROUTES.NOTIFICATIONS;
     case "ATTENDANCE_CORRECTION_REVIEWED":
       if (role === "STUDENT") return ROUTES.STUDENT.CLASSES;
       return role === "TEACHER" ? ROUTES.TEACHER.CLASSES : ROUTES.NOTIFICATIONS;

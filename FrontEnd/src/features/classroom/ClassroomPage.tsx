@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
+import EndSessionModal from "../../components/common/EndSessionModal";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Tag, Typography, Spin, message } from "antd";
@@ -225,9 +226,11 @@ export default function ClassroomPage() {
   };
 
   // 3. Teacher End Session Mutation
+  const [isEndModalOpen, setIsEndModalOpen] = useState(false);
   const endSessionMutation = useMutation({
-    mutationFn: () => sessionService.endSession(sessionId!),
+    mutationFn: (reason?: string) => sessionService.endSession(sessionId!, reason),
     onSuccess: () => {
+      setIsEndModalOpen(false);
       message.success("Đã kết thúc buổi học và hoàn tất điểm danh học viên!");
       queryClient.invalidateQueries({ queryKey: sessionKeys.all });
       setStage("ended");
@@ -235,6 +238,7 @@ export default function ClassroomPage() {
     onError: (err: any) => {
       // Already ended (another tab, a second click, or the automatic end after +30 minutes): nothing failed
       if (err?.code === "SESSION_NOT_IN_PROGRESS") {
+        setIsEndModalOpen(false);
         message.info("Buổi học đã kết thúc.");
         queryClient.invalidateQueries({ queryKey: sessionKeys.all });
         setStage("ended");
@@ -268,7 +272,7 @@ export default function ClassroomPage() {
     if (isTeacher && !isVerifiedTeacher) {
       return;
     }
-    endSessionMutation.mutate();
+    setIsEndModalOpen(true);
   };
 
   // Error code resolution to user-friendly messages
@@ -715,6 +719,8 @@ export default function ClassroomPage() {
         </div>
       )}
 
+      {isEndModalOpen && sessionId && <EndSessionModal sessionId={sessionId} saving={endSessionMutation.isPending}
+        onClose={() => setIsEndModalOpen(false)} onConfirm={(reason) => endSessionMutation.mutate(reason)} />}
       {/* Teacher Attendance Modal */}
       {isTeacher && sessionId && (
         <TeacherAttendanceModal

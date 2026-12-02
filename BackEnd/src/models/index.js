@@ -1,4 +1,5 @@
 module.exports = {
+  SessionEarlyEnd: require("./SessionEarlyEnd"),
   ClassScheduleChange: require("./ClassScheduleChange"),
   ClassScheduleConsent: require("./ClassScheduleConsent"),
   User: require("./User"),

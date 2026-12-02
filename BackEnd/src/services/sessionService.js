@@ -17,6 +17,7 @@ const videoProvider = require("./videoProvider");
 const storage = require("./storageService");
 const { getVerifiedTeacher, getOwnClass, isSessionWithinClass } = require("./teacherClassService");
 const presenceService = require("./sessionPresenceService");
+const earlyEnd = require("./sessionEarlyEndService");
 const { runInTeacherScheduleTx } = require("../utils/teacherScheduleLock");
 
 const JOIN_WINDOW_BEFORE_MS = 10 * 60 * 1000; // 10 minutes pre-open waiting room window (TIN-05D)
@@ -1011,10 +1012,19 @@ const startSession = async (teacherId, sessionId) => {
 };
 
 // UC-TEA-05: khi kết thúc Session = COMPLETED, Attendance được cập nhật
-const endSession = async (teacherId, sessionId) => {
+const previewEndSession = async (teacherId, sessionId) => {
+  await getVerifiedTeacher(teacherId);
+  const lesson = await getOwnSession(teacherId, sessionId);
+  if (lesson.status !== "IN_PROGRESS") {
+    throw new AppError("Only an IN_PROGRESS session can be ended", "SESSION_NOT_IN_PROGRESS", 409);
+  }
+  return earlyEnd.preview(lesson.endDatetime, new Date());
+};
+
+const endSession = async (teacherId, sessionId, body = {}) => {
   await getVerifiedTeacher(teacherId);
   const sessionDoc = await getOwnSession(teacherId, sessionId);
-  const cls = await Class.findOne({ _id: sessionDoc.classId, ...NOT_DELETED }).select("status").lean();
+  const cls = await Class.findOne({ _id: sessionDoc.classId, ...NOT_DELETED }).select("status teacherName className").lean();
   if (!cls) throw CLASS_NOT_FOUND();
   if (!ACTIVE_CLASS_STATUSES.includes(cls.status)) {
     throw new AppError("Class must be approved and active to end a session", "CLASS_NOT_ACTIVE", 403);
@@ -1035,6 +1045,7 @@ const endSession = async (teacherId, sessionId) => {
       if (!current || current.status !== "IN_PROGRESS") {
         throw new AppError("Only an IN_PROGRESS session can be ended", "SESSION_NOT_IN_PROGRESS", 409);
       }
+      const earlyEndPolicy = earlyEnd.validate(current.endDatetime, now, body.reason);
 
       current.status = "COMPLETED";
       current.roomState = "ENDED";
@@ -1055,6 +1066,7 @@ const endSession = async (teacherId, sessionId) => {
         .select("studentId")
         .session(dbSession)
         .lean();
+      await earlyEnd.record(current, cls, enrollments, earlyEndPolicy, dbSession);
 
       const existingAttendances = await SessionAttendance.find({ sessionId: current._id })
         .select("studentId attendanceStatus")
@@ -1174,6 +1186,7 @@ module.exports = {
   deleteSession,
   joinSession,
   startSession,
+  previewEndSession,
   endSession,
   getSessionAttendance,
   getOwnSession,

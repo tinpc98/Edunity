@@ -745,7 +745,7 @@ describe("TIN-03A: Session Join, canJoin status & GET side effect regression sui
       expect(afterLeave.roomState).not.toBe("ENDED");
 
       expect((await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(student))).statusCode).toBe(403);
-      const ended = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+      const ended = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
       expect(ended.body.data.status).toBe("COMPLETED");
       expect(ended.body.data.roomState).toBe("ENDED");
       expect((await join(session, student)).body.error).toBe("SESSION_ENDED");

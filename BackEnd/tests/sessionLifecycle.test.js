@@ -8,8 +8,9 @@ if (!process.env.STORAGE_DIR) {
 const mongoose = require("mongoose");
 const request = require("supertest");
 const app = require("../src/app");
-const { User, Category, Subject, Course, Class, Session, SessionAttendance, Enrollment } = require("../src/models");
+const { User, Category, Subject, Course, Class, Session, SessionAttendance, Enrollment, SessionEarlyEnd, Notification } = require("../src/models");
 const sessionService = require("../src/services/sessionService");
+const earlyEndService = require("../src/services/sessionEarlyEndService");
 const videoProvider = require("../src/services/videoProvider");
 const { hashPassword } = require("../src/utils/password");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
@@ -142,7 +143,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     });
   });
 
-  const createActiveSession = async () => {
+  const createActiveSession = async (minutesRemaining = 40) => {
     const now = new Date();
     return Session.create({
       classId: cls._id,
@@ -154,9 +155,90 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       roomState: "LIVE",
       meetingRoomId: `room_${new mongoose.Types.ObjectId()}`,
       startDatetime: new Date(now.getTime() - 20 * 60 * 1000),
-      endDatetime: new Date(now.getTime() + 40 * 60 * 1000),
+      endDatetime: new Date(now.getTime() + minutesRemaining * 60 * 1000),
     });
   };
+
+  it.each([
+    [0, false, false, false],
+    [299999, false, false, false],
+    [300000, true, false, false],
+    [899999, true, false, false],
+    [900000, true, true, false],
+    [1799999, true, true, false],
+    [1800000, true, true, true],
+  ])("uses inclusive thresholds with %i ms remaining", (earlyByMs, reasonRequired, notifyRequired, reviewRequired) => {
+    const now = new Date("2026-12-02T00:00:00Z");
+    expect(earlyEndService.preview(new Date(now.getTime() + earlyByMs), now)).toMatchObject({
+      earlyByMs, reasonRequired, notifyRequired, reviewRequired,
+    });
+  });
+
+  it.each([
+    [-1, false, false, null],
+    [3, false, false, "NOT_REQUIRED"],
+    [10, true, false, "NOT_REQUIRED"],
+    [20, true, true, "NOT_REQUIRED"],
+    [40, true, true, "PENDING"],
+  ])("applies early end policy when %i minutes remain", async (minutes, needsReason, sendsNotices, reviewStatus) => {
+    const lesson = await createActiveSession(minutes);
+    const endPath = `/api/teacher/sessions/${lesson._id}/end`;
+    const previewPath = `${endPath}-preview`;
+    const preview = await request(app).get(previewPath).set(as(teacher));
+    expect(preview.statusCode).toBe(200);
+    expect(preview.body.data).toMatchObject({
+      reasonRequired: needsReason, notifyRequired: sendsNotices, reviewRequired: reviewStatus === "PENDING",
+    });
+    expect((await request(app).get(previewPath).set(as(teacherOther))).statusCode).toBe(403);
+
+    const reason = "Lesson interrupted.";
+    if (needsReason) {
+      const blocked = await request(app).post(endPath).set(as(teacher)).send({ reason: "   " });
+      expect(blocked.statusCode).toBe(400);
+      expect(blocked.body.error).toBe("SESSION_EARLY_END_REASON_REQUIRED");
+      expect((await Session.findById(lesson._id)).status).toBe("IN_PROGRESS");
+    }
+    const ended = await request(app).post(endPath).set(as(teacher)).send(needsReason ? { reason } : {});
+    expect(ended.statusCode).toBe(200);
+    expect((await request(app).post(endPath).set(as(teacher)).send({ reason })).statusCode).toBe(409);
+    expect(await Session.countDocuments({ classId: cls._id })).toBe(1);
+
+    const entries = await SessionEarlyEnd.find({ sessionId: lesson._id }).lean();
+    expect(entries).toHaveLength(reviewStatus ? 1 : 0);
+    const notices = await Notification.find({ sessionId: lesson._id, type: { $in: [
+      "SESSION_ENDED_EARLY", "ADMIN_SESSION_ENDED_EARLY",
+    ] } }).lean();
+    expect(notices).toHaveLength(sendsNotices ? 4 : 0);
+    if (sendsNotices) {
+      const studentNotices = notices.filter(({ type }) => type === "SESSION_ENDED_EARLY");
+      expect(studentNotices.map(({ userId }) => String(userId)).sort()).toEqual(
+        [student1, student2, student3].map(({ _id }) => String(_id)).sort(),
+      );
+      expect(studentNotices.every(({ content }) => !content.includes(reason))).toBe(true);
+      expect(String(notices.find(({ type }) => type === "ADMIN_SESSION_ENDED_EARLY").userId)).toBe(String(admin._id));
+    }
+    if (!reviewStatus) return;
+    const [entry] = entries;
+    expect(entry).toMatchObject({
+      reviewStatus, reasonRequired: needsReason, notifiedAdminCount: sendsNotices ? 1 : 0,
+      notifiedStudentCount: sendsNotices ? 3 : 0,
+    });
+    expect(entry.earlyByMs).toBe(entry.scheduledEndAt.getTime() - entry.actualEndAt.getTime());
+    expect(entry.reason).toBe(needsReason ? reason : undefined);
+    if (reviewStatus !== "PENDING") return;
+    const historyPath = "/api/admin/session-early-ends";
+    const reviewPath = `${historyPath}/${entry._id}/review`;
+    const reviewNote = "Reviewed with the teacher.";
+    expect((await request(app).get(historyPath).set(as(teacher))).statusCode).toBe(403);
+    const pending = await request(app).get(`${historyPath}?status=PENDING`).set(as(admin));
+    expect(pending.body.data.items).toHaveLength(1);
+    expect((await request(app).post(reviewPath).set(as(teacher)).send({ reviewNote })).statusCode).toBe(403);
+    expect((await request(app).post(reviewPath).set(as(admin)).send({})).statusCode).toBe(400);
+    const reviewed = await request(app).post(reviewPath).set(as(admin)).send({ reviewNote });
+    expect(reviewed.statusCode).toBe(200);
+    expect(reviewed.body.data).toMatchObject({ reviewStatus: "REVIEWED", reviewNote, reviewedBy: String(admin._id) });
+    expect((await request(app).post(reviewPath).set(as(admin)).send({ reviewNote })).statusCode).toBe(409);
+  });
 
   // LIFE-FIX-01: Teacher End Session hợp lệ
   it("LIFE-FIX-01: Teacher ends an IN_PROGRESS session successfully", async () => {
@@ -171,7 +253,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       joinedAt: new Date(),
     });
 
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.status).toBe("COMPLETED");
@@ -194,7 +276,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       joinedAt: new Date(),
     });
 
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
 
     const attendances = await SessionAttendance.find({ sessionId: session._id }).lean();
@@ -229,7 +311,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       holdExpiresAt: new Date(Date.now() + 600_000),
     });
 
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
 
     // student4 (CANCELLED) and student5 (PENDING_PAYMENT) must NOT have attendance records
@@ -243,11 +325,11 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
   // LIFE-FIX-04: End lần thứ hai không tạo dữ liệu trùng
   it("LIFE-FIX-04: Ending an already COMPLETED session returns 409 and does not alter attendance", async () => {
     const session = await createActiveSession();
-    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
 
     const countBefore = await SessionAttendance.countDocuments({ sessionId: session._id });
 
-    const retryRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const retryRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(retryRes.statusCode).toBe(409);
     expect(retryRes.body.error).toBe("SESSION_NOT_IN_PROGRESS");
 
@@ -266,7 +348,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
 
     let caughtError = null;
     try {
-      await sessionService.endSession(teacher._id, session._id);
+      await sessionService.endSession(teacher._id, session._id, { reason: "Lesson content completed." });
     } catch (err) {
       caughtError = err;
     } finally {
@@ -279,6 +361,8 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     // Session status must NOT be COMPLETED! It must remain IN_PROGRESS!
     const sessionAfter = await Session.findById(session._id);
     expect(sessionAfter.status).toBe("IN_PROGRESS");
+    expect(await SessionEarlyEnd.countDocuments({ sessionId: session._id })).toBe(0);
+    expect(await Notification.countDocuments({ sessionId: session._id })).toBe(0);
   });
 
   // LIFE-FIX-06: Sau DB failure, dữ liệu có thể được phục hồi an toàn (Retry)
@@ -291,14 +375,14 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     };
 
     try {
-      await sessionService.endSession(teacher._id, session._id);
+      await sessionService.endSession(teacher._id, session._id, { reason: "Lesson content completed." });
     } catch (_) {}
 
     // Restore normal DB operations
     SessionAttendance.bulkWrite = originalBulkWrite;
 
     // Retry endSession
-    const retryRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const retryRes = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(retryRes.statusCode).toBe(200);
     expect(retryRes.body.data.status).toBe("COMPLETED");
 
@@ -320,7 +404,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     };
 
     try {
-      await sessionService.endSession(teacher._id, session._id);
+      await sessionService.endSession(teacher._id, session._id, { reason: "Lesson content completed." });
     } catch (_) {}
 
     SessionAttendance.updateMany = originalUpdateMany;
@@ -348,7 +432,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       joinedAt: new Date(),
     });
 
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
 
     const s1 = await SessionAttendance.findOne({ sessionId: session._id, studentId: student1._id });
@@ -373,7 +457,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       joinedAt: joinedTime,
     });
 
-    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
 
     const s1 = await SessionAttendance.findOne({ sessionId: session._id, studentId: student1._id });
     expect(s1.joinedAt.getTime()).toBe(joinedTime.getTime());
@@ -387,7 +471,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     // Student 2 calls joinSession concurrently with Teacher calling endSession
     const [joinRes, endRes] = await Promise.all([
       request(app).post(`/api/sessions/${session._id}/join`).set(as(student2)),
-      request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)),
+      request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." }),
     ]);
 
     expect(endRes.statusCode).toBe(200);
@@ -404,8 +488,8 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
 
     // Send two concurrent requests
     const [res1, res2] = await Promise.all([
-      request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)),
-      request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)),
+      request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." }),
+      request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." }),
     ]);
 
     const statuses = [res1.statusCode, res2.statusCode].sort();
@@ -418,6 +502,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     // Total attendance records must equal total confirmed enrollments (3)
     const totalCount = await SessionAttendance.countDocuments({ sessionId: session._id });
     expect(totalCount).toBe(3);
+    expect(await SessionEarlyEnd.countDocuments({ sessionId: session._id })).toBe(1);
   });
 
   // LIFE-FIX-12: Concurrency CASE F: MongoDB duplicate key E11000 được xử lý an toàn
@@ -432,7 +517,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       attendanceStatus: "ABSENT",
     });
 
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.attendance).toEqual({ present: 0, absent: 3 });
@@ -449,7 +534,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     };
 
     try {
-      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
       expect(res.statusCode).toBe(200);
       expect(res.body.data.status).toBe("COMPLETED");
     } finally {
@@ -463,7 +548,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
   // LIFE-FIX-14: Concurrency CASE B: Session COMPLETED không được cấp token Join mới
   it("LIFE-FIX-14: Joining a COMPLETED session is rejected with 409 SESSION_ENDED", async () => {
     const session = await createActiveSession();
-    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
 
     const res = await request(app).post(`/api/sessions/${session._id}/join`).set(as(student1));
     expect(res.statusCode).toBe(409);
@@ -489,7 +574,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     expect(item1.canJoin).toBe(true);
 
     // 2. End session -> COMPLETED -> canJoin = false
-    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
 
     const mySessions2 = await request(app).get("/api/me/sessions").set(as(student1));
     const item2 = mySessions2.body.data.find((s) => s._id === session._id.toString());
@@ -547,7 +632,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
 
   it("STAT-01: Correct statistics when nobody joined (0 PRESENT, 3 ABSENT)", async () => {
     const session = await createActiveSession();
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
     expect(res.body.data.attendance).toEqual({ present: 0, absent: 3 });
   });
@@ -561,7 +646,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       attendanceStatus: "PRESENT",
       joinedAt: new Date(),
     });
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
     expect(res.body.data.attendance).toEqual({ present: 1, absent: 2 });
   });
@@ -575,7 +660,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       attendanceStatus: "LATE",
       joinedAt: new Date(),
     });
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
     expect(res.body.data.attendance).toEqual({ present: 1, absent: 2 });
   });
@@ -589,7 +674,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       studentId: student1._id,
       attendanceStatus: "ABSENT",
     });
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
     // Must NOT treat existing ABSENT as present!
     expect(res.body.data.attendance).toEqual({ present: 0, absent: 3 });
@@ -604,7 +689,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       studentId: student4._id,
       attendanceStatus: "PRESENT",
     });
-    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(res.statusCode).toBe(200);
     // Only the 3 CONFIRMED enrollments are counted in class attendance
     expect(res.body.data.attendance).toEqual({ present: 0, absent: 3 });
@@ -627,7 +712,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     };
 
     try {
-      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+      const res = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
       expect(res.statusCode).toBe(200);
       expect(attempts).toBeGreaterThanOrEqual(2); // Proves withTransaction retried the callback!
       expect(res.body.data.status).toBe("COMPLETED");

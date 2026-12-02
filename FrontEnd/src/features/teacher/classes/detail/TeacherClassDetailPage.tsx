@@ -48,6 +48,7 @@ import ClassReadinessCard from '../../../../components/common/ClassReadinessCard
 import ClassRecommendationStatusCard from '../../../../components/common/ClassRecommendationStatusCard';
 import SessionMaterials from '../../../../components/common/SessionMaterials';
 import ClassConfigForm from '../components/ClassConfigForm';
+import EndSessionModal from '../../../../components/common/EndSessionModal';
 import ClassEnrollmentPolicyCard from '../../../../components/common/ClassEnrollmentPolicyCard';
 import { CLASS_FORM_DEFAULTS, classFormPayload, planBlocker, useClassPlan } from '../components/classConfigFormLogic';
 
@@ -199,9 +200,11 @@ export default function TeacherClassDetailPage() {
   });
 
   // 9. Mutation: End Session (IN_PROGRESS only)
+  const [endingSessionId, setEndingSessionId] = useState<string | null>(null);
   const endSessionMutation = useMutation({
-    mutationFn: (sessionId: string) => sessionService.endSession(sessionId),
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => sessionService.endSession(id, reason),
     onSuccess: () => {
+      setEndingSessionId(null);
       message.success("Đã kết thúc buổi học và hoàn tất điểm danh!");
       queryClient.invalidateQueries({ queryKey: classKeys.teacherDetail(classId!) });
       queryClient.invalidateQueries({ queryKey: sessionKeys.classSessions(classId!) });
@@ -616,24 +619,16 @@ export default function TeacherClassDetailPage() {
 
                     {/* End session button if IN_PROGRESS */}
                     {isClassActiveForLive && isInProgress && (
-                      <Popconfirm
-                        title="Kết thúc buổi học"
-                        description="Hệ thống sẽ chuyển trạng thái buổi học sang Hoàn thành (COMPLETED) và chốt danh sách điểm danh. Bạn có chắc chắn?"
-                        onConfirm={() => endSessionMutation.mutate(session.id)}
-                        okText="Kết thúc"
-                        cancelText="Hủy"
-                        okButtonProps={{ loading: endSessionMutation.isPending, danger: true }}
+                      <Button
+                        size="small"
+                        danger
+                        icon={<PoweroffOutlined />}
+                        loading={endSessionMutation.isPending}
+                        onClick={() => setEndingSessionId(session.id)}
+                        className="rounded-lg text-xs font-semibold"
                       >
-                        <Button
-                          size="small"
-                          danger
-                          icon={<PoweroffOutlined />}
-                          loading={endSessionMutation.isPending}
-                          className="rounded-lg text-xs font-semibold"
-                        >
-                          Kết thúc buổi
-                        </Button>
-                      </Popconfirm>
+                        Kết thúc buổi
+                      </Button>
                     )}
 
                     {/* Cancel session if SCHEDULED */}
@@ -935,6 +930,8 @@ export default function TeacherClassDetailPage() {
         ]}
       />
 
+      {endingSessionId && <EndSessionModal sessionId={endingSessionId} saving={endSessionMutation.isPending}
+        onClose={() => setEndingSessionId(null)} onConfirm={(reason) => endSessionMutation.mutate({ id: endingSessionId, reason })} />}
       {/* Edit Class Modal: the same form as creating a class */}
       <Modal
         title="Chỉnh sửa thông tin lớp học"

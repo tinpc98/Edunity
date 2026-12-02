@@ -6,6 +6,7 @@ const teacherSubjectAuths = require("../services/teacherSubjectAuthorizationServ
 const presenceService = require("../services/sessionPresenceService");
 const incidentService = require("../services/sessionIncidentService");
 const attendanceCorrections = require("../services/attendanceCorrectionService");
+const earlyEndService = require("../services/sessionEarlyEndService");
 const { handle, parsePaging } = require("../utils/http");
 
 const body = (req) => req.body || {};
@@ -77,7 +78,10 @@ exports.generateSessions = handle(
 exports.updateSession = handle((req) => sessions.updateSession(req.user.id, req.params.id, body(req)));
 exports.deleteSession = handle((req) => sessions.deleteSession(req.user.id, req.params.id));
 exports.startSession = handle((req) => sessions.startSession(req.user.id, req.params.id));
-exports.endSession = handle((req) => sessions.endSession(req.user.id, req.params.id));
+exports.previewEndSession = handle((req) => sessions.previewEndSession(req.user.id, req.params.id));
+exports.endSession = handle((req) => sessions.endSession(req.user.id, req.params.id, body(req)));
+exports.listEarlySessionEnds = handle((req) => earlyEndService.list(req.query, parsePaging(req.query)));
+exports.reviewEarlySessionEnd = handle((req) => earlyEndService.review(req.user.id, req.params.id, body(req)));
 exports.getSessionAttendance = handle((req) => sessions.getSessionAttendance(req.user.id, req.params.id));
 exports.requestAttendanceCorrection = handle((req) =>
   attendanceCorrections.requestCorrection(req.user.id, req.params.id, req.params.attendanceId, body(req)), 201);
