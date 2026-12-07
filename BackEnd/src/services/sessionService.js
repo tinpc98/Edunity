@@ -1053,6 +1053,7 @@ const endSession = async (teacherId, sessionId, body = {}) => {
       current.endReason = current.endReason || "TEACHER_ENDED";
       current.actualEndAt = now;
       await current.save({ session: dbSession });
+      await require("./sessionPresenceCheckService").closeForSession(current._id, now, dbSession);
 
       // 2. Chot leftAt cho hoc vien co mat
       await SessionAttendance.updateMany(

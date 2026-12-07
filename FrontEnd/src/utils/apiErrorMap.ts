@@ -231,6 +231,18 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
     if (err.code === "ATTENDANCE_NOT_FINALIZED") {
       return "Chỉ có thể điều chỉnh sau khi buổi học kết thúc và điểm danh được chốt.";
     }
+    if (err.code === "ATTENDANCE_EARLY_END_MANUAL_REVIEW") {
+      return "Buổi kết thúc sớm. Vui lòng xem bằng chứng và chọn kết quả thủ công.";
+    }
+    if (err.code === "PRESENCE_CHECK_CLOSED") {
+      return "Lượt kiểm tra hiện diện đã đóng hoặc buổi học chưa bắt đầu.";
+    }
+    if (err.code === "PRESENCE_CHECK_NO_STUDENTS") {
+      return "Chưa ghi nhận học sinh nào đang kết nối trong phòng.";
+    }
+    if (err.code === "PRESENCE_CHECK_NOT_CONNECTED") {
+      return "Hãy kết nối lại phòng học để xác nhận hiện diện.";
+    }
     if (err.code === "COURSE_SCOPE_CHANGED") {
       return "Phạm vi khóa học vừa được cập nhật. Vui lòng chọn lại khóa.";
     }

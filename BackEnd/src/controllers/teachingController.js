@@ -83,6 +83,12 @@ exports.endSession = handle((req) => sessions.endSession(req.user.id, req.params
 exports.listEarlySessionEnds = handle((req) => earlyEndService.list(req.query, parsePaging(req.query)));
 exports.reviewEarlySessionEnd = handle((req) => earlyEndService.review(req.user.id, req.params.id, body(req)));
 exports.getSessionAttendance = handle((req) => sessions.getSessionAttendance(req.user.id, req.params.id));
+const presenceChecks = require("../services/sessionPresenceCheckService");
+exports.listPresenceChecks = handle((req) => presenceChecks.list(req.user.id, req.params.id, parsePaging(req.query)));
+exports.openPresenceCheck = handle((req) => presenceChecks.open(req.user.id, req.params.id), 201);
+exports.closePresenceCheck = handle((req) => presenceChecks.close(req.user.id, req.params.id, req.params.checkId));
+exports.getActivePresenceCheck = handle((req) => presenceChecks.active(req.user.id, req.params.id));
+exports.confirmPresenceCheck = handle((req) => presenceChecks.confirm(req.user.id, req.params.id, req.params.checkId));
 exports.requestAttendanceCorrection = handle((req) =>
   attendanceCorrections.requestCorrection(req.user.id, req.params.id, req.params.attendanceId, body(req)), 201);
 exports.listAttendanceCorrections = handle((req) =>

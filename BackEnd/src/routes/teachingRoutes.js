@@ -43,6 +43,11 @@ router.get("/teacher/sessions/:id/end-preview", teacher, controller.previewEndSe
 router.get("/admin/session-early-ends", admin, controller.listEarlySessionEnds);
 router.post("/admin/session-early-ends/:id/review", admin, controller.reviewEarlySessionEnd);
 router.get("/teacher/sessions/:id/attendance", teacher, controller.getSessionAttendance);
+router.get("/teacher/sessions/:id/presence-checks", teacher, controller.listPresenceChecks);
+router.post("/teacher/sessions/:id/presence-checks", teacher, controller.openPresenceCheck);
+router.post("/teacher/sessions/:id/presence-checks/:checkId/close", teacher, controller.closePresenceCheck);
+router.get("/student/sessions/:id/presence-checks/active", student, controller.getActivePresenceCheck);
+router.post("/student/sessions/:id/presence-checks/:checkId/confirm", student, controller.confirmPresenceCheck);
 router.post("/teacher/sessions/:id/attendance/:attendanceId/corrections", teacher, controller.requestAttendanceCorrection);
 router.get("/student/sessions/:id/attendance", student, controller.getMyAttendance);
 router.get("/admin/attendance-corrections", admin, controller.listAttendanceCorrections);

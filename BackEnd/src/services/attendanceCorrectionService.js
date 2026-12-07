@@ -1,5 +1,5 @@
 const { Types } = require("mongoose");
-const { Enrollment, Session, SessionAttendance } = require("../models");
+const { Enrollment, Session, SessionAttendance, SessionPresenceCheck } = require("../models");
 const { AppError } = require("../utils/errors");
 const { assertId, paged, validationError } = require("../utils/http");
 const { getVerifiedTeacher } = require("./teacherClassService");
@@ -67,7 +67,7 @@ const listCorrections = async (query, paging) => {
   const filter = { "correctionRequest.status": status };
   const [items, total] = await Promise.all([
     SessionAttendance.find(filter)
-      .select("sessionId classId studentId attendanceStatus attendancePercentage correctionRequest +correctionHistory")
+      .select("sessionId classId studentId attendanceStatus attendancePercentage earlyEndReviewRequired correctionRequest +correctionHistory")
       .populate("sessionId", "title startDatetime")
       .populate("classId", "className")
       .populate("studentId", "studentProfile.fullName")
@@ -76,7 +76,25 @@ const listCorrections = async (query, paging) => {
       .skip(paging.skip).limit(paging.pageSize).lean(),
     SessionAttendance.countDocuments(filter),
   ]);
-  return paged(items, total, paging);
+  const pairs = items.filter((row) => row.sessionId && row.studentId).map((row) => ({
+    sessionId: row.sessionId._id, "recipients.studentId": row.studentId._id,
+  }));
+  if (!pairs.length) return paged(items, total, paging);
+  const evidence = await SessionPresenceCheck.aggregate([
+    { $match: { sessionId: { $in: pairs.map((pair) => pair.sessionId) } } },
+    { $unwind: "$recipients" },
+    { $match: { $or: pairs } },
+    { $group: {
+      _id: { sessionId: "$sessionId", studentId: "$recipients.studentId" },
+      requested: { $sum: 1 },
+      confirmed: { $sum: { $cond: [{ $ne: ["$recipients.confirmedAt", null] }, 1, 0] } },
+      lastConfirmedAt: { $max: "$recipients.confirmedAt" },
+    } },
+  ]);
+  const byPair = new Map(evidence.map(({ _id, ...summary }) => [`${_id.sessionId}:${_id.studentId}`, summary]));
+  return paged(items.map((item) => ({ ...item,
+    presenceChecks: byPair.get(`${item.sessionId?._id}:${item.studentId?._id}`),
+  })), total, paging);
 };
 
 const reviewCorrection = async (adminId, attendanceId, requestId, body = {}) => {
@@ -104,12 +122,16 @@ const reviewCorrection = async (adminId, attendanceId, requestId, body = {}) => 
     if (!computed.hasClosedTeachingIntervals) {
       throw new AppError("There are insufficient closed LiveKit intervals to recalculate attendance", "ATTENDANCE_EVIDENCE_INSUFFICIENT", 409);
     }
+    if (computed.updateFields.earlyEndReviewRequired) {
+      throw new AppError("Buổi kết thúc sớm. Vui lòng xem bằng chứng và chọn kết quả thủ công.", "ATTENDANCE_EARLY_END_MANUAL_REVIEW", 409);
+    }
     fields = computed.updateFields;
   } else if (decision === "MANUAL") {
     fields = {
       attendanceStatus,
       evaluationStatus: attendanceStatus === "EXCUSED" ? "EXCUSED" : "FINALIZED",
       evaluationReason: "Attendance corrected by an administrator",
+      earlyEndReviewRequired: false,
       isLate: attendanceStatus === "LATE",
     };
   }
@@ -160,13 +182,14 @@ const reviewCorrection = async (adminId, attendanceId, requestId, body = {}) => 
 const getStudentAttendance = async (studentId, sessionId) => {
   assertId(sessionId, "Session not found", "SESSION_NOT_FOUND");
   const row = await SessionAttendance.findOne({ sessionId, studentId })
-    .select("attendanceStatus attendancePercentage evaluationStatus correctionRequest").lean();
+    .select("attendanceStatus attendancePercentage evaluationStatus earlyEndReviewRequired correctionRequest").lean();
   if (!row) return null;
   const correction = row.correctionRequest;
   return {
     attendanceStatus: row.attendanceStatus,
     attendancePercentage: row.attendancePercentage,
     evaluationStatus: row.evaluationStatus,
+    earlyEndReviewRequired: row.earlyEndReviewRequired,
     correction: correction && {
       status: correction.status,
       method: correction.method,

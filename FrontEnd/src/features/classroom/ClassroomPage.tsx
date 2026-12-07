@@ -25,6 +25,7 @@ import LiveKitClassroom from "./components/LiveKitClassroom";
 import DevClassroom from "./components/DevClassroom";
 import ClassroomHeader from "./components/ClassroomHeader";
 import TeacherAttendanceModal from "./components/TeacherAttendanceModal";
+import { StudentPresenceCheck } from "./components/PresenceChecks";
 import TeacherIncidentModal from "./components/TeacherIncidentModal";
 
 const { Title, Text, Paragraph } = Typography;
@@ -477,7 +478,9 @@ export default function ClassroomPage() {
           </Title>
 
           <Paragraph className="text-slate-400 text-xs mb-6">
-            Buổi học trực tuyến đã hoàn thành và thời lượng điểm danh (chuẩn 70%) đã được chốt trên hệ thống.
+            {liveStatus?.myAttendance?.earlyEndReviewRequired
+              ? "Bạn có mặt khi buổi học kết thúc sớm. Kết quả điểm danh cần xem xét."
+              : "Buổi học trực tuyến đã hoàn thành và thời lượng điểm danh (chuẩn 70%) đã được chốt trên hệ thống."}
           </Paragraph>
 
           <div className="flex flex-col gap-3">
@@ -672,6 +675,7 @@ export default function ClassroomPage() {
         </div>
       </div>
 
+      {!isTeacher && sessionId && <StudentPresenceCheck sessionId={sessionId} />}
       {joinData.provider === "LIVEKIT" && joinData.serverUrl ? (
         /* Real LiveKit Room Connection */
         <LiveKitClassroom
@@ -727,6 +731,8 @@ export default function ClassroomPage() {
           open={isAttendanceModalOpen}
           sessionId={sessionId}
           isSessionActive={true}
+          canOpenPresenceCheck={liveStatus?.status === "IN_PROGRESS" &&
+            (liveStatus.roomState === "LIVE" || liveStatus.roomState === "GRACE_PERIOD")}
           onClose={() => setIsAttendanceModalOpen(false)}
         />
       )}

@@ -40,6 +40,7 @@ module.exports = {
   AuditLog: require("./AuditLog"),
   PlatformSetting: require("./PlatformSetting"),
   SessionPresenceInterval: require("./SessionPresenceInterval"),
+  SessionPresenceCheck: require("./SessionPresenceCheck"),
   TeacherViolation: require("./TeacherViolation"),
   TeacherDisciplineCase: require("./TeacherDisciplineCase"),
   TeacherIncidentReport: require("./TeacherIncidentReport"),

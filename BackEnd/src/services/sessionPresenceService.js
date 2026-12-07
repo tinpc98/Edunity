@@ -961,8 +961,8 @@ const computeTeacherPresenceMetrics = async (session, referenceNow = new Date())
   };
 };
 
-const writeAutomaticAttendance = async (key, update) => {
-  const filter = { ...key, correctionAppliedAt: null };
+const writeAutomaticAttendance = async (key, update, provisional = false) => {
+  const filter = { ...key, correctionAppliedAt: null, ...(provisional && { finalizedAt: null }) };
   try {
     return await SessionAttendance.findOneAndUpdate(
       filter, update, { upsert: true, returnDocument: "after" }
@@ -970,11 +970,25 @@ const writeAutomaticAttendance = async (key, update) => {
   } catch (error) {
     if (error.code !== 11000) throw error;
     const existing = await SessionAttendance.findOne(key).lean();
-    if (existing?.correctionAppliedAt) return existing;
+    if (existing?.correctionAppliedAt || (provisional && existing?.finalizedAt)) return existing;
     const updated = await SessionAttendance.findOneAndUpdate(filter, update, { returnDocument: "after" }).lean();
     if (updated) return updated;
     return SessionAttendance.findOne(key).lean();
   }
+};
+
+const presentAtEarlyEnd = (session, intervals) => {
+  const end = session.actualEndAt?.getTime();
+  return session.endReason === "TEACHER_ENDED" && end < session.endDatetime.getTime() &&
+    intervals.some(({ connectedAt, disconnectedAt }) =>
+      connectedAt.getTime() < end && disconnectedAt?.getTime() >= end);
+};
+
+const earlyEndAttendance = {
+  attendanceStatus: "NOT_EVALUATED",
+  evaluationStatus: "NOT_EVALUATED",
+  earlyEndReviewRequired: true,
+  evaluationReason: "Buổi học kết thúc sớm khi học viên vẫn đang có mặt. Cần xem xét điểm danh.",
 };
 
 /** Computes one student's metrics from the stored presence intervals. */
@@ -1074,6 +1088,9 @@ const computeStudentAttendance = async (
     attendanceStatus,
     evaluationStatus,
     evaluationReason,
+    ...(finalize && { earlyEndReviewRequired: false }),
+    ...(finalize && attendanceStatus === "ABSENT" &&
+      presentAtEarlyEnd(session, studentDocs.filter(({ source }) => TRUSTED_PRESENCE_SOURCES.includes(source))) && earlyEndAttendance),
   };
 
   if (firstValidTeachingJoin) {
@@ -1095,8 +1112,8 @@ const computeStudentAttendance = async (
 
 const calculateAndPersistStudentAttendance = async (session, studentId, referenceNow = new Date(), finalize = false) => {
   const { updateFields, existingAttendance } = await computeStudentAttendance(session, studentId, referenceNow, finalize);
-  if (existingAttendance?.correctionAppliedAt) return existingAttendance;
-  return writeAutomaticAttendance({ sessionId: session._id, studentId }, { $set: updateFields });
+  if (existingAttendance?.correctionAppliedAt || (!finalize && existingAttendance?.finalizedAt)) return existingAttendance;
+  return writeAutomaticAttendance({ sessionId: session._id, studentId }, { $set: updateFields }, !finalize);
 };
 
 /**
@@ -1213,6 +1230,10 @@ const finalizeSessionAttendance = async (sessionId, options = {}) => {
               isLate,
               attendanceStatus,
               evaluationStatus: "FINALIZED",
+              earlyEndReviewRequired: false,
+              ...(attendanceStatus === "ABSENT" && existing.isCurrentlyConnected && presentAtEarlyEnd(session, [{
+                connectedAt: existing.joinedAt, disconnectedAt: existing.leftAt || now,
+              }]) && earlyEndAttendance),
               finalizedAt: now,
               isCurrentlyConnected: false,
             },
@@ -1296,6 +1317,7 @@ const finalizeSessionAttendance = async (sessionId, options = {}) => {
   session.teacherPresence = tp;
   session.attendanceFinalizedAt = now;
   await session.save();
+  await require("./sessionPresenceCheckService").closeForSession(session._id, session.actualEndAt || now);
 
   return results;
 };
@@ -2062,6 +2084,7 @@ module.exports = {
   computeTeacherPresenceMetrics,
   calculateAndPersistStudentAttendance,
   computeStudentAttendance,
+  freshPresenceFilter,
   closeAllOpenIntervalsForSession,
   finalizeSessionAttendance,
   handleLiveKitEvent,
