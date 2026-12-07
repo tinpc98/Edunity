@@ -132,11 +132,13 @@ export interface AttendanceCorrection extends AttendanceCorrectionResult {
 
 export interface AdminAttendanceCorrection {
   _id: string;
-  sessionId?: { title: string; startDatetime: string } | null;
+  sessionId?: { title: string; startDatetime: string; isDemo?: boolean } | null;
   classId?: { className: string } | null;
   studentId?: { studentProfile?: { fullName?: string } } | null;
   attendanceStatus: AttendanceStatus;
   attendancePercentage?: number;
+  earlyEndReviewRequired?: boolean;
+  presenceChecks?: { requested: number; confirmed: number; lastConfirmedAt?: string | null };
   correctionRequest: AttendanceCorrection;
   correctionHistory?: AttendanceCorrection[];
 }
@@ -145,6 +147,7 @@ export interface StudentAttendance {
   attendanceStatus: AttendanceStatus;
   attendancePercentage?: number;
   evaluationStatus: string;
+  earlyEndReviewRequired?: boolean;
   correction?: AttendanceCorrectionResult;
 }
 
@@ -194,6 +197,7 @@ export interface SessionAttendanceItem {
   isLate?: boolean;
   evaluationStatus?: string;
   evaluationReason?: string | null;
+  earlyEndReviewRequired?: boolean;
   canRequestCorrection?: boolean;
   correctionRequest?: AttendanceCorrection;
 }
@@ -216,6 +220,7 @@ export interface JoinSessionResponse {
 }
 
 export interface SessionLiveStatusResponse {
+  isDemo?: boolean;
   sessionId: string;
   title: string;
   className: string;
@@ -254,6 +259,7 @@ export interface SessionLiveStatusResponse {
     lateArrivalSeconds: number;
     isLate: boolean;
     reconnectionCount?: number;
+    earlyEndReviewRequired?: boolean;
   } | null;
   violations?: Array<{
     _id: string;

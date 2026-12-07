@@ -175,9 +175,16 @@ export const sessionService = {
     return apiClient<ApiSession>(`/teacher/sessions/${sessionId}/start`, { method: "POST" });
   },
 
-  async endSession(sessionId: string): Promise<Session> {
+  async getEndPreview(sessionId: string) {
+    return apiClient<{ scheduledEndAt: string; earlyByMs: number; thresholds: { reason: number; notify: number; review: number } }>(
+      `/teacher/sessions/${sessionId}/end-preview`
+    );
+  },
+
+  async endSession(sessionId: string, reason?: string): Promise<Session> {
     const data = await apiClient<ApiSession>(`/teacher/sessions/${sessionId}/end`, {
       method: "POST",
+      ...(reason && { body: JSON.stringify({ reason }) }),
     });
     return adaptSession(data);
   },

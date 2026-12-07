@@ -6,7 +6,7 @@ process.env.STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "edunity-teachin
 
 const request = require("supertest");
 const app = require("../src/app");
-const { User } = require("../src/models");
+const { User, VerificationDocument } = require("../src/models");
 const { signAccessToken } = require("../src/utils/jwt");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 
@@ -27,9 +27,18 @@ const profile = (overrides = {}) => ({
 
 let teacher, admin;
 const as = (user) => ({ Authorization: `Bearer ${signAccessToken(user)}` });
-const upload = async (purpose) =>
-  (await request(app).post("/api/uploads/private").set(as(teacher)).field("purpose", purpose).attach("file", PNG, { filename: "x.png", contentType: "image/png" }))
-    .body.data.storageKey;
+const upload = async (purpose, revision) => {
+  const call = request(app).post("/api/uploads/private").set(as(teacher)).field("purpose", purpose);
+  if (revision !== undefined) call.field("verificationRevision", String(revision));
+  const result = await call.attach("file", PNG, { filename: "x.png", contentType: "image/png" });
+  expect(result.status).toBe(201);
+  return result.body.data.storageKey;
+};
+const documentsForSubmit = (view, replacements = {}) =>
+  view.documents.filter((doc) => doc.verificationRevision === view.verificationRevision).map(({ documentType, files }) => ({
+    documentType,
+    files: replacements[documentType] ?? files.map(({ side, storageKey, mimeType }) => ({ side, storageKey, mimeType })),
+  }));
 const submit = async (teachingProfile) =>
   request(app)
     .post("/api/teacher/verification")
@@ -163,4 +172,99 @@ test("a resubmission without a teaching profile keeps the stored one", async () 
 
   expect((await submit(undefined)).status).toBe(201);
   expect((await User.findById(teacher._id).lean()).teacherProfile.teachingProfile.degree).toBe("BACHELOR");
+});
+
+test("a teacher can edit a pending dossier, and only the latest revision can be reviewed", async () => {
+  const initial = (await submit(profile())).body.data;
+  const verificationUrl = "/api/teacher/verification";
+  const approveUrl = `/api/admin/teacher-verifications/${teacher._id}/approve`;
+  const replacement = await upload("QUALIFICATION", initial.verificationRevision);
+  const updates = {
+    verificationRevision: initial.verificationRevision,
+    documents: documentsForSubmit(initial, { QUALIFICATION: [{ storageKey: replacement }] }),
+    teachingProfile: profile({ yearsOfExperience: 7 }),
+    fullName: "Tên hiển thị mới",
+  };
+  const edited = await request(app).patch(verificationUrl).set(as(teacher)).send(updates);
+  expect(edited.status).toBe(200);
+  expect(edited.body.data).toMatchObject({
+    fullName: updates.fullName,
+    verificationStatus: "PENDING",
+    verificationRevision: initial.verificationRevision + 1,
+    identity: initial.identity,
+    teachingProfile: { yearsOfExperience: 7 },
+  });
+  expect(edited.body.data.documents.filter((doc) => doc.status === "SUPERSEDED").map((doc) => doc._id).sort())
+    .toEqual(initial.documents.map((doc) => doc._id).sort());
+
+  const staleEdit = await request(app).patch(verificationUrl).set(as(teacher)).send(updates);
+  expect(staleEdit.body.error).toBe("VERIFICATION_SUBMISSION_CONFLICT");
+  for (const payload of [{}, { verificationRevision: initial.verificationRevision }]) {
+    const staleReview = await request(app).post(approveUrl).set(as(admin)).send(payload);
+    expect(staleReview.body.error).toBe("VERIFICATION_SUBMISSION_CONFLICT");
+  }
+  const approved = await request(app).post(approveUrl).set(as(admin))
+    .send({ verificationRevision: edited.body.data.verificationRevision });
+  expect(approved.status).toBe(200);
+  expect(approved.body.data.documents.filter((doc) => doc.status === "APPROVED").map((doc) => doc.verificationRevision))
+    .toEqual([edited.body.data.verificationRevision, edited.body.data.verificationRevision]);
+  expect(approved.body.data.documents.find((doc) => doc.documentType === "QUALIFICATION" && doc.status === "APPROVED").files[0].storageKey)
+    .toBe(replacement);
+  const afterApproval = await request(app).patch(verificationUrl).set(as(teacher))
+    .send({ ...updates, verificationRevision: edited.body.data.verificationRevision });
+  expect(afterApproval.body.error).toBe("VERIFICATION_SUBMISSION_CONFLICT");
+});
+
+test("a regular profile edit also invalidates an older pending review", async () => {
+  const initial = (await submit(profile())).body.data;
+  const updated = await request(app).patch("/api/me/profile").set(as(teacher)).send({ biography: "Tiểu sử mới" });
+  expect(updated.status).toBe(200);
+  const url = `/api/admin/teacher-verifications/${teacher._id}`;
+  const stale = await request(app).post(`${url}/reject`).set(as(admin))
+    .send({ verificationRevision: initial.verificationRevision, reviewNote: "Thiếu giấy tờ" });
+  expect(stale.body.error).toBe("VERIFICATION_SUBMISSION_CONFLICT");
+  const latest = (await request(app).get(url).set(as(admin))).body.data;
+  expect(latest.biography).toBe("Tiểu sử mới");
+  expect(latest.documents.every((doc) => doc.verificationRevision === latest.verificationRevision)).toBe(true);
+});
+
+test("a rejected dossier can keep its identity files and replace only the qualification file", async () => {
+  const initial = (await submit(profile())).body.data;
+  const rejected = await request(app).post(`/api/admin/teacher-verifications/${teacher._id}/reject`).set(as(admin))
+    .send({ reviewNote: "Cần bản bằng cấp rõ hơn", verificationRevision: initial.verificationRevision });
+  expect(rejected.status).toBe(200);
+
+  const replacement = await upload("QUALIFICATION");
+  const newFront = await upload("IDENTITY");
+  const documents = documentsForSubmit(rejected.body.data, { QUALIFICATION: [{ storageKey: replacement }] });
+  const verificationUrl = "/api/teacher/verification";
+  const front = documents.find((doc) => doc.documentType === "IDENTITY").files.find((file) => file.side === "FRONT");
+  const oldFront = front.storageKey;
+  front.storageKey = newFront;
+  const missingIdentity = await request(app).post(verificationUrl).set(as(teacher))
+    .send({ verificationRevision: initial.verificationRevision, documents });
+  expect(missingIdentity.status).toBe(400);
+
+  front.storageKey = oldFront;
+  const resubmitted = await request(app).post(verificationUrl).set(as(teacher))
+    .send({ verificationRevision: initial.verificationRevision, documents });
+  expect(resubmitted.status).toBe(201);
+  expect(resubmitted.body.data).toMatchObject({ verificationStatus: "PENDING", identity: initial.identity });
+  const oldRecords = await VerificationDocument.find({ userId: teacher._id, verificationRevision: initial.verificationRevision }).lean();
+  expect(oldRecords.every((doc) => doc.status === "REJECTED" && doc.reviewNote === "Cần bản bằng cấp rõ hơn")).toBe(true);
+});
+
+test("a pending dossier created before revisions existed can be edited", async () => {
+  const initial = (await submit(profile())).body.data;
+  await User.collection.updateOne({ _id: teacher._id }, { $unset: { "teacherProfile.verificationRevision": "" } });
+  await VerificationDocument.collection.updateMany({ userId: teacher._id }, { $unset: { verificationRevision: "" } });
+
+  const edited = await request(app).patch("/api/teacher/verification").set(as(teacher)).send({
+    verificationRevision: 0,
+    qualificationSummary: "Thông tin cập nhật",
+    documents: documentsForSubmit(initial),
+  });
+  expect(edited.status).toBe(200);
+  expect(edited.body.data).toMatchObject({ verificationRevision: 2, verificationStatus: "PENDING", qualificationSummary: "Thông tin cập nhật" });
+  expect(edited.body.data.documents.filter((doc) => doc.status === "SUPERSEDED")).toHaveLength(2);
 });

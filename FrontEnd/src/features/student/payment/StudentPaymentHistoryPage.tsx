@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Empty, Table, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { ReloadOutlined } from "@ant-design/icons";
@@ -13,8 +13,10 @@ import {
   PAYMENT_STATUS_COLORS,
   PAYMENT_STATUS_LABELS,
 } from "../../../types/payment";
+import StudentRefunds from "./StudentRefunds";
 
 export default function StudentPaymentHistoryPage() {
+  const queryClient = useQueryClient();
   const { user } = useAuthStore();
   const userId = user?.userId;
   const [page, setPage] = useState(1);
@@ -125,12 +127,15 @@ export default function StudentPaymentHistoryPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-[28px] font-bold text-slate-800 leading-tight">
-            Lịch sử thanh toán
+            Thanh toán & Hoàn tiền
           </h1>
         </div>
         <Button
           icon={<ReloadOutlined spin={isFetching} />}
-          onClick={() => refetch()}
+          onClick={() => {
+            void refetch();
+            void queryClient.invalidateQueries({ queryKey: ["student-refunds"] });
+          }}
           disabled={isLoading}
         >
           Làm mới
@@ -195,6 +200,7 @@ export default function StudentPaymentHistoryPage() {
           </div>
         )}
       </div>
+      <StudentRefunds />
     </div>
   );
 }

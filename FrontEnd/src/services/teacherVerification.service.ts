@@ -18,9 +18,17 @@ export class TeacherVerificationService {
     });
   }
 
-  async uploadPrivateFile(purpose: string, file: File): Promise<{ storageKey: string; mimeType: string; size: number; originalName: string }> {
+  async updatePendingVerification(payload: SubmitVerificationRequest): Promise<TeacherVerificationStatus> {
+    return apiClient<TeacherVerificationStatus>("/teacher/verification", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async uploadPrivateFile(purpose: string, file: File, verificationRevision?: number): Promise<{ storageKey: string; mimeType: string; size: number; originalName: string }> {
     const formData = new FormData();
     formData.append("purpose", purpose);
+    if (verificationRevision !== undefined) formData.append("verificationRevision", String(verificationRevision));
     formData.append("file", file);
 
     return apiClient<any>("/uploads/private", {
@@ -48,21 +56,22 @@ export class TeacherVerificationService {
     });
   }
 
-  async adminApproveVerification(teacherId: string, reviewNote?: string): Promise<TeacherVerificationStatus> {
+  async adminApproveVerification(teacherId: string, reviewNote?: string, verificationRevision?: number): Promise<TeacherVerificationStatus> {
     return apiClient<TeacherVerificationStatus>(`/admin/teacher-verifications/${teacherId}/approve`, {
       method: "POST",
-      body: JSON.stringify({ reviewNote: reviewNote || undefined }),
+      body: JSON.stringify({ reviewNote: reviewNote || undefined, verificationRevision }),
     });
   }
 
   async adminRejectVerification(
     teacherId: string,
     reviewNote: string,
-    documents: { documentId: string; reason: string }[] = []
+    documents: { documentId: string; reason: string }[] = [],
+    verificationRevision?: number
   ): Promise<TeacherVerificationStatus> {
     return apiClient<TeacherVerificationStatus>(`/admin/teacher-verifications/${teacherId}/reject`, {
       method: "POST",
-      body: JSON.stringify({ reviewNote, documents }),
+      body: JSON.stringify({ reviewNote, documents, verificationRevision }),
     });
   }
 }

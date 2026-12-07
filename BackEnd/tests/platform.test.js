@@ -627,7 +627,7 @@ describe("Teacher verification, class approval and classroom", () => {
     expect(token.userId).toBe(student._id.toString());
     expect(verifyRoomToken(participant.body.data.accessToken + "x")).toBeNull();
 
-    const ended = await request(app).post(`/api/teacher/sessions/${sessionId}/end`).set(as(newTeacher));
+    const ended = await request(app).post(`/api/teacher/sessions/${sessionId}/end`).set(as(newTeacher)).send({ reason: "Lesson content completed." });
     expect(ended.body.data.status).toBe("COMPLETED");
     expect(await SessionAttendance.countDocuments({ sessionId, attendanceStatus: "PRESENT" })).toBe(1);
     const afterEnd = await request(app).post(`/api/sessions/${sessionId}/join`).set(as(student));

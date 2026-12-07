@@ -22,6 +22,7 @@ import {
   useTeacherVerification,
 } from '../../../hooks/useTeacherVerification';
 import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin";
+import DemoClassCard from "../../demo/DemoClassCard";
 
 const { Title, Text } = Typography;
 
@@ -114,6 +115,7 @@ export default function TeacherClassesPage() {
         </div>
       </div>
 
+      <DemoClassCard />
       {/* Summary Cards */}
       <Row gutter={[16, 16]}>
         <Col xs={12} sm={12} md={6}>

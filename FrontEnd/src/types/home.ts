@@ -30,6 +30,8 @@ export interface ClassItem {
   title: string;
   teacher: string;
   rating: number;
+  /** 0 = no real review yet: the card says so instead of showing a score */
+  ratingCount?: number;
   sessionsCount: string;
   price: number;
   image: string;

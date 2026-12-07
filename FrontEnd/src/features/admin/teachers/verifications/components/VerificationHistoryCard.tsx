@@ -9,6 +9,7 @@ const STATUS_META: Record<VerificationSubmission['status'], { label: string; col
   PENDING: { label: 'Chờ duyệt', color: 'processing', dot: 'blue' },
   APPROVED: { label: 'Đã phê duyệt', color: 'success', dot: 'green' },
   REJECTED: { label: 'Bị từ chối', color: 'error', dot: 'red' },
+  SUPERSEDED: { label: 'Đã thay thế', color: 'default', dot: 'gray' },
   UNKNOWN: { label: 'Không rõ', color: 'default', dot: 'gray' },
 };
 

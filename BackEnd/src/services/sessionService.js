@@ -17,6 +17,8 @@ const videoProvider = require("./videoProvider");
 const storage = require("./storageService");
 const { getVerifiedTeacher, getOwnClass, isSessionWithinClass } = require("./teacherClassService");
 const presenceService = require("./sessionPresenceService");
+const earlyEnd = require("./sessionEarlyEndService");
+const demoAccess = require("./demoAccess");
 const { runInTeacherScheduleTx } = require("../utils/teacherScheduleLock");
 
 const JOIN_WINDOW_BEFORE_MS = 10 * 60 * 1000; // 10 minutes pre-open waiting room window (TIN-05D)
@@ -30,13 +32,14 @@ const NOT_DELETED = { isDeleted: { $ne: true } };
 
 const sessionNotFound = () => new AppError("Session not found", "SESSION_NOT_FOUND", 404);
 
-const getOwnSession = async (teacherId, sessionId) => {
+const getOwnSession = async (teacherId, sessionId, allowDemoHistory = false) => {
   if (!mongoose.isValidObjectId(sessionId)) throw sessionNotFound();
   const session = await Session.findById(sessionId);
   if (!session) throw sessionNotFound();
   if (session.teacherId.toString() !== teacherId.toString()) {
     throw FORBIDDEN("You can only manage sessions of your own classes"); // BR-15
   }
+  if (session.isDemo) await demoAccess.assertController(session, teacherId, allowDemoHistory);
   return session;
 };
 
@@ -94,6 +97,7 @@ const assertNoTeacherOverlap = async (teacherId, ranges, excludeSessionId = null
 
   const filter = {
     teacherId,
+    isDemo: { $ne: true },
     status: { $ne: "CANCELLED" },
     lifecycleState: { $ne: "RESCHEDULED" },
     $or: ranges.map((range) => ({
@@ -101,7 +105,8 @@ const assertNoTeacherOverlap = async (teacherId, ranges, excludeSessionId = null
       endDatetime: { $gt: range.startDatetime },
     })),
   };
-  if (excludeSessionId) filter._id = { $ne: excludeSessionId };
+  if (Array.isArray(excludeSessionId)) filter._id = { $nin: excludeSessionId };
+  else if (excludeSessionId) filter._id = { $ne: excludeSessionId };
 
   const query = Session.find(filter).select("title className startDatetime endDatetime");
   if (dbSession) query.session(dbSession);
@@ -511,12 +516,13 @@ const materialsOf = (session) => [...(session.contents || [])].sort((a, b) => a.
 /** Admins, the class teacher and its enrolled students can read the session materials. */
 const listSessionMaterials = async (user, sessionId) => {
   if (!mongoose.isValidObjectId(sessionId)) throw sessionNotFound();
-  const session = await Session.findById(sessionId).select("teacherId classId contents").lean();
+  const session = await Session.findById(sessionId).select("teacherId classId contents isDemo").lean();
   if (!session) throw sessionNotFound();
   if (user.role === "TEACHER") {
     if (String(session.teacherId) !== String(user.id)) throw sessionNotFound();
+    if (session.isDemo) await demoAccess.assertController(session, user.id);
   } else if (user.role === "STUDENT") {
-    const enrolled = await Enrollment.exists({ studentId: user.id, classId: session.classId, enrollmentStatus: { $in: ["CONFIRMED", "COMPLETED"] } });
+    const enrolled = await demoAccess.studentEligible(session, user.id, { allowCompleted: true });
     if (!enrolled) throw new AppError("Not enrolled in this class", "NOT_ENROLLED", 403);
   } else if (user.role !== "ADMIN") {
     throw FORBIDDEN("Only admins, the class's teacher and its students can read its materials");
@@ -594,6 +600,7 @@ const listBusySessions = async (teacherId, query = {}) => {
   // Same rule as assertNoTeacherOverlap: these are the sessions a new one may not overlap
   const filter = {
     teacherId,
+    isDemo: { $ne: true },
     status: { $ne: "CANCELLED" },
     lifecycleState: { $ne: "RESCHEDULED" },
     startDatetime: { $lt: to },
@@ -609,6 +616,7 @@ const listBusySessions = async (teacherId, query = {}) => {
 const updateSession = async (teacherId, sessionId, body = {}) => {
   await getVerifiedTeacher(teacherId);
   const preSession = await getOwnSession(teacherId, sessionId);
+  if (preSession.isDemo) throw FORBIDDEN("Lịch demo được quản lý trong Demo Mode.");
   if (preSession.status !== "SCHEDULED") {
     throw new AppError("Only SCHEDULED sessions can be updated", "SESSION_NOT_EDITABLE", 409);
   }
@@ -685,6 +693,7 @@ const updateSession = async (teacherId, sessionId, body = {}) => {
 const deleteSession = async (teacherId, sessionId) => {
   await getVerifiedTeacher(teacherId);
   const preSession = await getOwnSession(teacherId, sessionId);
+  if (preSession.isDemo) throw FORBIDDEN("Lịch sử buổi demo không thể xóa từ lịch dạy.");
   return runInTeacherScheduleTx(preSession.teacherId, async (dbSession) => {
     const session = await Session.findById(preSession._id).session(dbSession);
     if (!session) throw sessionNotFound();
@@ -719,27 +728,33 @@ const joinSession = async (user, sessionId) => {
   if (!mongoose.isValidObjectId(sessionId)) throw sessionNotFound();
   const session = await Session.findById(sessionId);
   if (!session) throw sessionNotFound();
+  if (session.isDemo && videoProvider.getProviderName() !== "LIVEKIT") {
+    throw new AppError("Cần cấu hình LiveKit cho lớp demo.", "VIDEO_PROVIDER_UNAVAILABLE", 503);
+  }
 
   let role;
   if (user.role === "TEACHER") {
     if (session.teacherId.toString() !== user.id.toString()) {
       throw FORBIDDEN("You can only start sessions of your own classes");
     }
+    if (session.isDemo) await demoAccess.assertController(session, user.id);
     role = "HOST";
   } else if (user.role === "STUDENT") {
     // BR-12: Enrollment phải tồn tại (CONFIRMED) trước khi Join Session
-    const enrollment = await Enrollment.exists({ studentId: user.id, classId: session.classId, enrollmentStatus: "CONFIRMED" });
+    const enrollment = await demoAccess.studentEligible(session, user.id, { schedule: true });
     if (!enrollment) throw new AppError("Not enrolled in this class", "NOT_ENROLLED", 403);
     role = "PARTICIPANT";
   }
 
   const cls = await Class.findOne({ _id: session.classId, ...NOT_DELETED }).select("status").lean();
   if (!cls) throw CLASS_NOT_FOUND();
-  if (!ACTIVE_CLASS_STATUSES.includes(cls.status)) {
+  if (!session.isDemo && !ACTIVE_CLASS_STATUSES.includes(cls.status)) {
     throw new AppError("Class must be approved and active before joining a session", "CLASS_NOT_ACTIVE", 403);
   }
 
-  if (session.status === "CANCELLED") throw new AppError("Session has been cancelled", "SESSION_CANCELLED", 409);
+  if (session.status === "CANCELLED" || session.lifecycleState === "RESCHEDULED") {
+    throw new AppError("Session has been cancelled", "SESSION_CANCELLED", 409);
+  }
   if (session.status === "COMPLETED") throw new AppError("Session has ended", "SESSION_ENDED", 409);
   if (session.status === "INTERRUPTED" && session.roomState === "ENDED") {
     throw new AppError("Session has ended", "SESSION_ENDED", 409);
@@ -753,7 +768,8 @@ const joinSession = async (user, sessionId) => {
     role === "HOST" && ["IN_PROGRESS", "INTERRUPTED"].includes(session.status)
       ? new Date(session.endDatetime.getTime() + presenceService.POST_END_GRACE_PERIOD_MS)
       : session.endDatetime;
-  if (now < windowStart || now > joinWindowEnd) {
+  const demoWaitingHost = session.isDemo && role === "HOST" && session.status === "WAITING";
+  if (!demoWaitingHost && (now < windowStart || now > joinWindowEnd)) {
     throw new AppError(
       `Session is not joinable now. Starts at ${session.startDatetime.toISOString()}`,
       "SESSION_NOT_JOINABLE",
@@ -767,6 +783,10 @@ const joinSession = async (user, sessionId) => {
   if (role === "PARTICIPANT" && (session.status !== "IN_PROGRESS" || session.roomState !== "LIVE")) {
     throw new AppError("The teacher has not started this session yet", "SESSION_NOT_STARTED", 409);
   }
+  if (session.isDemo && role === "PARTICIPANT" && !await demoAccess.studentEligible(session, user.id, { live: true })) {
+    throw FORBIDDEN("Buổi demo này không còn mở.");
+  }
+  if (session.isDemo && role === "PARTICIPANT" && !session.meetingRoomId) throw sessionNotFound();
 
   if (!session.meetingRoomId) session.meetingRoomId = `room_${session._id}`;
 
@@ -842,7 +862,7 @@ const joinSession = async (user, sessionId) => {
       Math.floor((new Date(existingAttendance.firstVerifiedJoinAt).getTime() - startMs) / 1000) <=
         STUDENT_FIRST_JOIN_DEADLINE_SECONDS + STUDENT_FIRST_JOIN_JITTER_SECONDS;
 
-    if (isPastFirstJoinDeadline && !hasVerifiedPriorJoin) {
+    if (!session.isDemo && isPastFirstJoinDeadline && !hasVerifiedPriorJoin) {
       throw new AppError(
         "First-join deadline (20 minutes after session start) has passed",
         "JOIN_WINDOW_CLOSED",
@@ -878,7 +898,7 @@ const joinSession = async (user, sessionId) => {
           throw new AppError("This session has already ended", "SESSION_ENDED", 409);
         }
 
-        const needsFirstTeachingJoinUpdate =
+        const needsFirstTeachingJoinUpdate = !session.isDemo &&
           !isWaitingRoomWindow &&
           Boolean(existingAttendance) &&
           !existingAttendance.joinedAt &&
@@ -900,12 +920,12 @@ const joinSession = async (user, sessionId) => {
           {
             $setOnInsert: {
               classId: session.classId,
-              joinedAt: isWaitingRoomWindow ? null : now,
+              joinedAt: session.isDemo || isWaitingRoomWindow ? null : now,
               firstPreOpenJoinAt: isWaitingRoomWindow ? now : null,
               ...(needsFirstTeachingJoinUpdate
                 ? {}
                 : {
-                    attendanceStatus: late ? "LATE" : "PRESENT",
+                    attendanceStatus: session.isDemo ? "ABSENT" : late ? "LATE" : "PRESENT",
                     lateArrivalSeconds,
                     isLate: late,
                   }),
@@ -925,14 +945,17 @@ const joinSession = async (user, sessionId) => {
 
   // NFR-12: token het han khi buoi hoc ket thuc; Teacher: het grace period de co the day qua gio
   const expiresAt =
-    role === "HOST"
+    demoWaitingHost ? new Date(nowMs + session.demoDurationMinutes * 60_000)
+      : role === "HOST"
       ? new Date(session.endDatetime.getTime() + presenceService.POST_END_GRACE_PERIOD_MS)
       : session.endDatetime;
   const firstJoinDeadlineAt =
-    role === "PARTICIPANT" && !hasVerifiedPriorJoin
+    !session.isDemo && role === "PARTICIPANT" && !hasVerifiedPriorJoin
       ? new Date(Math.min(endMs, startMs + STUDENT_FIRST_JOIN_DEADLINE_SECONDS * 1000))
       : null;
-  const tokenExpiresAt = firstJoinDeadlineAt || expiresAt;
+  const tokenExpiresAt = session.isDemo
+    ? new Date(Math.min(expiresAt.getTime(), Date.now() + 60_000))
+    : firstJoinDeadlineAt || expiresAt;
 
   const account = await User.findById(user.id).select("role studentProfile teacherProfile").lean();
   const { provider, serverUrl, accessToken } = videoProvider.createJoinToken({
@@ -943,6 +966,7 @@ const joinSession = async (user, sessionId) => {
     role,
     expiresAt: tokenExpiresAt,
     firstJoinDeadlineAt,
+    canModerate: !session.isDemo && role === "HOST",
   });
 
   return {
@@ -969,9 +993,20 @@ const joinSession = async (user, sessionId) => {
 const startSession = async (teacherId, sessionId) => {
   await getVerifiedTeacher(teacherId);
   const session = await getOwnSession(teacherId, sessionId);
+  if (session.isDemo) {
+    return require("./demoModeService").exclusive(async () => {
+      const current = await getOwnSession(teacherId, sessionId);
+      if (demoAccess.isLive(current)) return current;
+      return startPreparedSession(teacherId, current);
+    });
+  }
+  return startPreparedSession(teacherId, session);
+};
+
+const startPreparedSession = async (teacherId, session) => {
   const cls = await Class.findOne({ _id: session.classId, ...NOT_DELETED }).select("status").lean();
   if (!cls) throw CLASS_NOT_FOUND();
-  if (!ACTIVE_CLASS_STATUSES.includes(cls.status)) {
+  if (!session.isDemo && !ACTIVE_CLASS_STATUSES.includes(cls.status)) {
     throw new AppError("Class must be approved and active to start a session", "CLASS_NOT_ACTIVE", 403);
   }
   if (session.status === "IN_PROGRESS") {
@@ -983,10 +1018,13 @@ const startSession = async (teacherId, sessionId) => {
 
   const now = new Date();
   const windowStart = new Date(session.startDatetime.getTime() - JOIN_WINDOW_BEFORE_MS);
-  if (now < windowStart || now > session.endDatetime) {
+  if (!session.isDemo && (now < windowStart || now > session.endDatetime)) {
     throw new AppError("Session can only be started during its scheduled time", "SESSION_NOT_STARTABLE", 409);
   }
 
+  if (session.isDemo && videoProvider.getProviderName() !== "LIVEKIT") {
+    throw new AppError("Cần cấu hình LiveKit cho lớp demo.", "VIDEO_PROVIDER_UNAVAILABLE", 503);
+  }
   if (videoProvider.getProviderName() === "LIVEKIT") {
     const roomId = session.meetingRoomId || `room_${session._id}`;
     const presence = await videoProvider.verifyParticipantInRoom(roomId, teacherId.toString());
@@ -1001,19 +1039,40 @@ const startSession = async (teacherId, sessionId) => {
     }
   }
 
-  return presenceService.beginTeaching(session._id, { startedBy: "TEACHER", now });
+  return presenceService.beginTeaching(session._id, { startedBy: "TEACHER", now: session.isDemo ? new Date() : now });
 };
 
 // UC-TEA-05: khi kết thúc Session = COMPLETED, Attendance được cập nhật
-const endSession = async (teacherId, sessionId) => {
+const previewEndSession = async (teacherId, sessionId) => {
+  await getVerifiedTeacher(teacherId);
+  const lesson = await getOwnSession(teacherId, sessionId);
+  if (!canEndSession(lesson)) {
+    throw new AppError("Only an IN_PROGRESS session can be ended", "SESSION_NOT_IN_PROGRESS", 409);
+  }
+  return earlyEnd.preview(lesson.endDatetime, new Date());
+};
+
+const canEndSession = (lesson) => lesson.status === "IN_PROGRESS" ||
+  (lesson.isDemo && lesson.status === "INTERRUPTED" && lesson.roomState !== "ENDED");
+
+const endSession = async (teacherId, sessionId, body = {}) => {
   await getVerifiedTeacher(teacherId);
   const sessionDoc = await getOwnSession(teacherId, sessionId);
-  const cls = await Class.findOne({ _id: sessionDoc.classId, ...NOT_DELETED }).select("status").lean();
+  if (sessionDoc.isDemo) {
+    return require("./demoModeService").exclusive(async () => endPreparedSession(
+      teacherId, await getOwnSession(teacherId, sessionId), body,
+    ));
+  }
+  return endPreparedSession(teacherId, sessionDoc, body);
+};
+
+const endPreparedSession = async (teacherId, sessionDoc, body) => {
+  const cls = await Class.findOne({ _id: sessionDoc.classId, ...NOT_DELETED }).select("status teacherId teacherName className").lean();
   if (!cls) throw CLASS_NOT_FOUND();
-  if (!ACTIVE_CLASS_STATUSES.includes(cls.status)) {
+  if (!sessionDoc.isDemo && !ACTIVE_CLASS_STATUSES.includes(cls.status)) {
     throw new AppError("Class must be approved and active to end a session", "CLASS_NOT_ACTIVE", 403);
   }
-  if (sessionDoc.status !== "IN_PROGRESS") {
+  if (!canEndSession(sessionDoc)) {
     throw new AppError("Only an IN_PROGRESS session can be ended", "SESSION_NOT_IN_PROGRESS", 409);
   }
 
@@ -1026,9 +1085,10 @@ const endSession = async (teacherId, sessionId) => {
     await dbSession.withTransaction(async () => {
       // 1. Kiem tra lai trang thai ben trong transaction de chong double-end dong thoi
       const current = await Session.findOne({ _id: sessionDoc._id, teacherId }).session(dbSession);
-      if (!current || current.status !== "IN_PROGRESS") {
+      if (!current || !canEndSession(current)) {
         throw new AppError("Only an IN_PROGRESS session can be ended", "SESSION_NOT_IN_PROGRESS", 409);
       }
+      const earlyEndPolicy = earlyEnd.validate(current.endDatetime, now, body.reason);
 
       current.status = "COMPLETED";
       current.roomState = "ENDED";
@@ -1036,6 +1096,7 @@ const endSession = async (teacherId, sessionId) => {
       current.endReason = current.endReason || "TEACHER_ENDED";
       current.actualEndAt = now;
       await current.save({ session: dbSession });
+      await require("./sessionPresenceCheckService").closeForSession(current._id, now, dbSession);
 
       // 2. Chot leftAt cho hoc vien co mat
       await SessionAttendance.updateMany(
@@ -1045,10 +1106,8 @@ const endSession = async (teacherId, sessionId) => {
       );
 
       // 3. Lay danh sach dang ky CONFIRMED va danh sach da diem danh (tuan tu de an toan voi dbSession)
-      const enrollments = await Enrollment.find({ classId: current.classId, enrollmentStatus: "CONFIRMED" })
-        .select("studentId")
-        .session(dbSession)
-        .lean();
+      const enrollments = await demoAccess.attendanceRoster(current, dbSession);
+      await earlyEnd.record(current, cls, enrollments, earlyEndPolicy, dbSession);
 
       const existingAttendances = await SessionAttendance.find({ sessionId: current._id })
         .select("studentId attendanceStatus")
@@ -1098,7 +1157,7 @@ const endSession = async (teacherId, sessionId) => {
 
   // 6. Neu buoi hoc co du lieu SessionPresenceInterval hoac presenceTrackingActive,
   // tinh toan lai chinh xac theo cong thuc 70% thoi luong + moc 5 phut LATE.
-  if (sessionDoc.presenceTrackingActive) {
+  if (sessionDoc.presenceTrackingActive || sessionDoc.isDemo) {
     const recomputed = await presenceService.finalizeSessionAttendance(sessionDoc._id, { now });
     attendedCount = recomputed.filter(
       (a) => a.attendanceStatus === "PRESENT" || a.attendanceStatus === "LATE"
@@ -1125,7 +1184,7 @@ const endSession = async (teacherId, sessionId) => {
 // FR-TEA-13: attendance list of a session for the owning Teacher
 const getSessionAttendance = async (teacherId, sessionId) => {
   await getVerifiedTeacher(teacherId);
-  const session = await getOwnSession(teacherId, sessionId);
+  const session = await getOwnSession(teacherId, sessionId, true);
   const rows = await SessionAttendance.find({ sessionId: session._id })
     .select("-correctionRequest.reviewedBy -correctionRequest.requestedBy")
     .populate("studentId", "email studentProfile.fullName studentProfile.avatarUrl")
@@ -1168,6 +1227,7 @@ module.exports = {
   deleteSession,
   joinSession,
   startSession,
+  previewEndSession,
   endSession,
   getSessionAttendance,
   getOwnSession,

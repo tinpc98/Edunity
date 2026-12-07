@@ -1,0 +1,125 @@
+const request = require("supertest");
+const jwt = require("jsonwebtoken");
+const app = require("../src/app");
+const { Class, Enrollment, Payment, Session, SessionAttendance, SessionPresenceInterval, User } = require("../src/models");
+const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
+const { seedActorsAndCatalog } = require("./helpers/financialFixtures");
+const video = require("../src/services/videoProvider");
+const presence = require("../src/services/sessionPresenceService");
+
+const use = (user, method, path, payload) => {
+  const call = request(app)[method](`/api${path}`).set("x-user-id", user.id);
+  return payload ? call.send(payload) : call;
+};
+
+beforeAll(async () => { await connectDB(); await syncIndexes(); });
+afterAll(disconnectDB);
+beforeEach(clearDB);
+afterEach(() => jest.restoreAllMocks());
+
+test("demo uses the standard LIVE transition, join, presence, attendance and end without enrollment", async () => {
+  jest.replaceProperty(process, "env", { ...process.env, LIVEKIT_URL: "ws://127.0.0.1:7880", LIVEKIT_API_KEY: "test",
+    LIVEKIT_API_SECRET: "isolated-jest-test-signing-fixture-only" });
+  const { admin, teacher, student, course, category, subject } = await seedActorsAndCatalog();
+  await User.updateOne({ _id: teacher._id }, { $set: { "teacherProfile.verificationStatus": "VERIFIED" } });
+  const other = await User.create({ role: "TEACHER", email: "other@demo.test", passwordHash: "fixture", teacherProfile: {
+    fullName: "Another teacher", verificationStatus: "VERIFIED",
+  } });
+  const students = [student, ...await User.create(["second", "third", "never"].map((name) => ({
+    role: "STUDENT", passwordHash: "fixture", email: `${name}@demo.test`, studentProfile: { fullName: name },
+  })))];
+  jest.spyOn(video, "startRecording").mockResolvedValue("demo-egress");
+  jest.spyOn(video, "stopRecording").mockResolvedValue(true);
+  const close = jest.spyOn(video, "closeRoom").mockResolvedValue(true);
+  const playerList = jest.spyOn(video, "listRoomParticipants").mockResolvedValue([]);
+  const authenticate = jest.spyOn(video, "verifyParticipantInRoom").mockResolvedValue({ verified: false, reason: "NOT_IN_ROOM" });
+  const config = { courseId: course.id, controllerIds: [teacher.id], durationMinutes: 60 };
+  await use(student, "put", "/admin/demo-mode", config).expect(403);
+  const setup = (await use(admin, "put", "/admin/demo-mode", config).expect(200)).body.data;
+  await use(other, "post", "/teacher/demo-mode/start").expect(403);
+  await use(student, "post", "/teacher/demo-mode/start").expect(403);
+  const reserve = () => use(teacher, "post", "/teacher/demo-mode/start");
+  const claims = await Promise.all([reserve(), reserve()]);
+  expect(claims.every((result) => [200, 409].includes(result.status))).toBe(true);
+  const id = claims.find((result) => result.status === 200).body.data.id;
+  expect((await reserve().expect(200)).body.data.id).toBe(id);
+  expect(await Session.countDocuments({ isDemo: true })).toBe(1);
+  expect(await Class.countDocuments({ isDemo: true })).toBe(1);
+  expect((await use(student, "get", "/demo-mode").expect(200)).body.data.state).toBe("READY");
+  await use(student, "post", `/sessions/${id}/join`).expect(409);
+  await use(student, "get", `/sessions/${id}/live-status`).expect(200);
+  expect(await SessionAttendance.countDocuments()).toBe(0);
+  await use(teacher, "post", `/sessions/${id}/join`).expect(200);
+  await use(teacher, "post", `/teacher/sessions/${id}/start`).expect(409);
+  authenticate.mockResolvedValue({ verified: true, participant: { sid: "teacher-sid" } });
+  const before = Date.now();
+  const started = (await use(teacher, "post", `/teacher/sessions/${id}/start`).expect(200)).body.data;
+  expect(started).toMatchObject({ status: "IN_PROGRESS", roomState: "LIVE", isDemo: true });
+  expect(started.startDatetime).toBe(started.actualStartAt);
+  expect(new Date(started.startDatetime).getTime()).toBeGreaterThanOrEqual(before);
+  expect(new Date(started.endDatetime) - new Date(started.startDatetime)).toBe(60 * 60_000);
+  expect((await use(teacher, "post", `/teacher/sessions/${id}/start`).expect(200)).body.data.actualStartAt).toBe(started.actualStartAt);
+  await use(other, "post", `/teacher/sessions/${id}/end`).expect(403);
+  await use(admin, "put", "/admin/demo-mode", { ...config, controllerIds: [teacher.id, other.id] }).expect(200);
+  await use(other, "post", "/teacher/demo-mode/start").expect(409);
+  await use(other, "post", `/teacher/sessions/${id}/end`).expect(403);
+  await use(student, "post", `/teacher/sessions/${id}/end`).expect(403);
+  await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(409);
+
+  const normal = await Class.create({ courseId: course._id, courseTitle: course.title, categoryId: category._id,
+    subjectId: subject._id, className: "Ordinary class", teacherName: "Teacher", teacherId: teacher._id,
+    status: "OPEN", classType: "FREE", price: 0, capacity: 5 });
+  const ordinary = await Session.create({ classId: normal._id, className: normal.className, title: "Ordinary session",
+    teacherId: teacher._id, startDatetime: started.startDatetime, endDatetime: started.endDatetime, status: "IN_PROGRESS", roomState: "LIVE" });
+  await use(student, "post", `/sessions/${ordinary.id}/join`).expect(403);
+
+  for (const user of students.slice(0, 3)) {
+    const joined = (await use(user, "post", `/sessions/${id}/join`).expect(200)).body.data;
+    expect(joined.role).toBe("PARTICIPANT");
+    expect(jwt.decode(joined.accessToken).video).toMatchObject({ room: started.meetingRoomId, roomJoin: true, roomAdmin: false });
+  }
+  await Session.updateOne({ _id: id }, { $set: { startDatetime: new Date(Date.now() - 25 * 60_000) } });
+  await use(students[2], "post", `/sessions/${id}/join`).expect(200);
+  const early = Date.now() - 60 * 60_000;
+  const at = (percent) => new Date(early + percent * 36_000);
+  await Session.updateOne({ _id: id }, { $set: { startDatetime: at(0), actualStartAt: at(0), endDatetime: at(100) } });
+  const connect = (user, sid, percentage) => presence.recordParticipantConnected({ sessionId: id, userId: user.id,
+    role: "STUDENT", connectionSessionId: sid, connectedAt: at(percentage), source: "LIVEKIT_WEBHOOK" });
+  const leave = (user, sid, percentage) => presence.recordParticipantDisconnected({ sessionId: id, userId: user.id,
+    connectionSessionId: sid, disconnectedAt: at(percentage) });
+  await connect(student, "first", 0);
+  await leave(student, "first", 40);
+  await connect(student, "rejoin", 50);
+  await leave(student, "rejoin", 80);
+  for (let i = 1; i <= 2; i++) {
+    await connect(students[i], `student-${i}`, 0);
+    await leave(students[i], `student-${i}`, i === 1 ? 69 : 71);
+  }
+  const whileLive = await use(student, "get", `/sessions/${id}/live-status`).expect(200);
+  expect(whileLive.body.data.myAttendance).toMatchObject({ attendancePercentage: 70 });
+  await use(students[3], "get", `/sessions/${id}/live-status`).expect(200);
+  expect(await SessionAttendance.countDocuments({ sessionId: id })).toBe(3);
+  await use(admin, "put", "/admin/demo-mode", { ...config, controllerIds: [] }).expect(200);
+  await use(teacher, "post", `/teacher/sessions/${id}/end`).expect(403);
+  await use(admin, "put", "/admin/demo-mode", config).expect(200);
+  await use(teacher, "post", `/teacher/sessions/${id}/end`).expect(200);
+  await use(student, "post", `/sessions/${id}/join`).expect(409);
+  expect(close).toHaveBeenCalledWith(started.meetingRoomId);
+  expect(await SessionPresenceInterval.countDocuments({ sessionId: id, userId: student.id })).toBe(2);
+  for (const [index, percentage, status] of [[0, 70, "PRESENT"], [1, 69, "ABSENT"], [2, 71, "PRESENT"]]) {
+    expect(await SessionAttendance.findOne({ sessionId: id, studentId: students[index]._id }).lean())
+      .toMatchObject({ attendancePercentage: percentage, attendanceStatus: status });
+  }
+  expect(await SessionAttendance.countDocuments({ sessionId: id })).toBe(3);
+  playerList.mockResolvedValueOnce([{ identity: student.id }]);
+  await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(409);
+  playerList.mockResolvedValueOnce(null);
+  await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(409);
+  const next = (await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(201)).body.data;
+  expect(next.id).not.toBe(id);
+  expect((await use(admin, "get", "/admin/demo-mode/sessions").expect(200)).body.data.total).toBe(2);
+  expect((await use(admin, "get", `/admin/demo-mode/sessions/${id}/participants`).expect(200)).body.data.total).toBe(3);
+  expect(await Enrollment.countDocuments()).toBe(0);
+  expect(await Payment.countDocuments()).toBe(0);
+  expect((await Class.findById(setup.classId)).status).toBe("DRAFT");
+});

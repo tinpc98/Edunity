@@ -15,6 +15,10 @@ const NOT_DELETED = { isDeleted: { $ne: true } };
 const TEACHER_DOCUMENT_TYPES = ["IDENTITY", "QUALIFICATION"];
 const VERIFICATION_STATUSES = ["UNVERIFIED", "PENDING", "VERIFIED", "REJECTED"];
 const FILE_SIDES = ["FRONT", "BACK", "SINGLE"];
+const dossierDocuments = { applicationId: null, documentType: { $in: TEACHER_DOCUMENT_TYPES } };
+const revisionFilter = (revision) => revision === 0 ? { $in: [0, null] } : revision;
+const submissionConflict = () =>
+  new AppError("The verification has changed. Reload it before continuing.", "VERIFICATION_SUBMISSION_CONFLICT", 409);
 
 const MIN_TEACHER_AGE = 18;
 const VALIDITY_MONTHS = 6; // BAO-10
@@ -108,7 +112,7 @@ const compareOcr = (read, declared, now = new Date()) => {
 
 // BAO-03: OCR the CCCD front and record the comparison. Any failure is recorded as UNAVAILABLE, never thrown:
 // the Admin then compares by eye, as before OCR existed.
-const runIdentityOcr = async (identityDocument, declared) => {
+const readIdentityOcr = async (identityDocument, declared) => {
   const front = identityDocument.files.find((file) => file.side === "FRONT") || identityDocument.files[0];
   let ocr;
   try {
@@ -129,7 +133,7 @@ const runIdentityOcr = async (identityDocument, declared) => {
   } catch (err) {
     ocr = { status: "UNAVAILABLE", provider: ocrProvider.getMode(), note: `OCR failed: ${err.message}`.slice(0, 300) };
   }
-  await VerificationDocument.updateOne({ _id: identityDocument._id }, { $set: { ocr: { ...ocr, checkedAt: new Date() } } });
+  return { ...ocr, checkedAt: new Date() };
 };
 
 const optionalString = (value, field, max) => {
@@ -244,8 +248,8 @@ const parseDocuments = (documents) => {
 const presentStatus = async (teacher) => {
   const profile = teacher.teacherProfile;
   const documents = await VerificationDocument.find({
+    ...dossierDocuments,
     userId: teacher._id,
-    documentType: { $in: TEACHER_DOCUMENT_TYPES },
   })
     .sort({ uploadedAt: -1 })
     .lean();
@@ -261,6 +265,7 @@ const presentStatus = async (teacher) => {
     teachingProfile: profile.teachingProfile || null,
     identity: presentIdentity(profile.identity),
     verificationStatus: profile.verificationStatus,
+    verificationRevision: profile.verificationRevision ?? 0,
     verifiedUntil: isReverificationEnabled() ? profile.verifiedUntil || null : null,
     reverificationStatus: isReverificationEnabled() ? profile.reverificationStatus || null : null,
     reverificationOpen: isReverificationOpen(profile),
@@ -273,22 +278,61 @@ const presentStatus = async (teacher) => {
 
 // ---------- Teacher (UC-TEA-01) ----------
 
-const submitVerification = async (teacherId, body) => {
-  const teacher = await User.findById(teacherId);
+const saveVerification = async (teacherId, body, editingPending) => {
+  const teacher = await User.findOne({ _id: teacherId, ...NOT_DELETED });
   if (!teacher || teacher.role !== "TEACHER" || !teacher.teacherProfile) {
     throw FORBIDDEN("Only TEACHER can perform this action");
   }
-  const current = teacher.teacherProfile.verificationStatus;
+  const profile = teacher.teacherProfile;
+  const current = profile.verificationStatus;
+  const revision = profile.verificationRevision ?? 0;
   const isReverification = current === "VERIFIED";
-  if (current === "PENDING" || teacher.teacherProfile.reverificationStatus === "PENDING") {
+  if (editingPending && (current !== "PENDING" || body.verificationRevision !== revision)) {
+    throw submissionConflict();
+  }
+  if (!editingPending && (current === "PENDING" || profile.reverificationStatus === "PENDING")) {
     throw new AppError("Verification is already pending review", "VERIFICATION_PENDING", 409);
   }
-  if (isReverification && !isReverificationOpen(teacher.teacherProfile)) {
+  if (!editingPending && body.verificationRevision !== undefined && (
+    current !== "REJECTED" || body.verificationRevision !== revision
+  )) {
+    throw submissionConflict();
+  }
+  if (isReverification && !isReverificationOpen(profile)) {
     throw new AppError("Teacher is already verified", "ALREADY_VERIFIED", 409);
   }
 
   const documents = parseDocuments(body.documents);
-  const identity = parseIdentity(body.identity);
+  const identityDocument = documents.find((document) => document.documentType === "IDENTITY");
+  const previousDocuments = {
+    ...dossierDocuments,
+    userId: teacher._id,
+    verificationRevision: revisionFilter(revision),
+  };
+  let previousIdentityDocument;
+  if (body.identity === undefined && profile.identity && (editingPending || current === "REJECTED")) {
+    previousIdentityDocument = await VerificationDocument.findOne({
+      ...previousDocuments,
+      documentType: "IDENTITY",
+      status: editingPending ? "PENDING" : "REJECTED",
+    }).sort({ uploadedAt: -1 }).lean();
+    const previousFiles = previousIdentityDocument?.files ?? [];
+    if (documents.filter((document) => document.documentType === "IDENTITY").length !== 1 ||
+        identityDocument.files.length !== previousFiles.length ||
+        !previousFiles.every((file) => identityDocument.files.some(
+          (candidate) => candidate.side === file.side && candidate.storageKey === file.storageKey
+        ))) {
+      throw validationError("identity is required when changing the CCCD files");
+    }
+  }
+  const identity = previousIdentityDocument ? profile.identity : parseIdentity(body.identity);
+  if (identity.expiryDate && identity.expiryDate <= new Date()) {
+    throw new AppError("The CCCD has expired", "IDENTITY_DOCUMENT_EXPIRED", 400);
+  }
+  const fullName = optionalString(body.fullName, "fullName", 120);
+  if (body.fullName !== undefined && !fullName) throw validationError("fullName is required");
+  const qualificationSummary = optionalString(body.qualificationSummary, "qualificationSummary", 2000);
+  const biography = optionalString(body.biography, "biography", 5000);
   const teachingProfile = parseTeachingProfile(body.teachingProfile);
   if (teachingProfile && !teachingProfile.gradeLevels.length) {
     const language = await Category.findOne({ slug: LANGUAGE_CATEGORY_SLUG, status: "ACTIVE", ...NOT_DELETED }).select("_id").lean();
@@ -300,33 +344,70 @@ const submitVerification = async (teacherId, body) => {
       throw new AppError("Teaching school subjects requires at least one grade", "GRADE_LEVEL_REQUIRED", 400);
     }
   }
-  const declared = {
-    fullName: identity.fullName,
-    idNumber: String(body.identity.idNumber).trim(),
-    dateOfBirth: identity.dateOfBirth,
-    expiryDate: identity.expiryDate,
-  };
   if (await User.exists({ _id: { $ne: teacher._id }, "teacherProfile.identity.idNumberHash": identity.idNumberHash })) {
     throw identityNumberInUse();
   }
+  for (const document of documents) {
+    if (document.files.some((file) => storage.parsePrivateKey(file.storageKey)?.purpose !== document.documentType)) {
+      throw validationError("storageKey must match the type of verification document");
+    }
+  }
   await storage.assertOwnedKeys(teacher._id, documents.flatMap((document) => document.files.map((file) => file.storageKey)));
 
-  let created;
+  identityDocument.ocr = previousIdentityDocument?.ocr ?? await readIdentityOcr(identityDocument, {
+    fullName: identity.fullName,
+    idNumber: pii.decrypt(identity.idNumberEnc),
+    dateOfBirth: identity.dateOfBirth,
+    expiryDate: identity.expiryDate,
+  });
+  const nextRevision = Math.max(revision + 1, current === "UNVERIFIED" ? 1 : 2);
+  const now = new Date();
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      created = await VerificationDocument.create(
-        documents.map((document) => ({ ...document, userId: teacher._id })),
+      const updated = await User.updateOne(
+        {
+          _id: teacher._id,
+          role: "TEACHER",
+          status: "ACTIVE",
+          ...NOT_DELETED,
+          "teacherProfile.verificationStatus": current,
+          "teacherProfile.reverificationStatus": profile.reverificationStatus ?? null,
+          "teacherProfile.verificationRevision": revisionFilter(revision),
+        },
+        { $set: {
+          "teacherProfile.verificationRevision": nextRevision,
+          [isReverification ? "teacherProfile.reverificationStatus" : "teacherProfile.verificationStatus"]: "PENDING",
+          ...(body.fullName !== undefined ? { "teacherProfile.fullName": fullName } : {}),
+          ...(body.qualificationSummary !== undefined ? { "teacherProfile.qualificationSummary": qualificationSummary } : {}),
+          ...(body.biography !== undefined ? { "teacherProfile.biography": biography } : {}),
+          ...(body.identity !== undefined ? { "teacherProfile.identity": identity } : {}),
+          ...(teachingProfile ? { "teacherProfile.teachingProfile": teachingProfile } : {}),
+        } },
+        { session, runValidators: true }
+      );
+      if (updated.modifiedCount !== 1) throw submissionConflict();
+
+      const created = await VerificationDocument.create(
+        documents.map((document) => ({
+          ...document,
+          userId: teacher._id,
+          verificationRevision: nextRevision,
+          uploadedAt: now,
+        })),
         { session, ordered: true }
       );
-      if (body.qualificationSummary !== undefined) teacher.teacherProfile.qualificationSummary = body.qualificationSummary;
-      if (body.biography !== undefined) teacher.teacherProfile.biography = body.biography;
-      teacher.teacherProfile.identity = identity;
-      if (teachingProfile) teacher.teacherProfile.teachingProfile = teachingProfile;
-      // A re-verification keeps the teacher VERIFIED (existing classes go on) while it is reviewed
-      if (isReverification) teacher.teacherProfile.reverificationStatus = "PENDING";
-      else teacher.teacherProfile.verificationStatus = "PENDING";
-      await teacher.save({ session });
+      for (const documentType of TEACHER_DOCUMENT_TYPES) {
+        await VerificationDocument.updateMany(
+          { ...previousDocuments, documentType, status: "PENDING" },
+          { $set: {
+            status: "SUPERSEDED",
+            supersededAt: now,
+            supersededByDocumentId: created.find((document) => document.documentType === documentType)._id,
+          } },
+          { session }
+        );
+      }
     });
   } catch (err) {
     if (err && err.code === 11000 && String(err.message).includes("idNumberHash")) throw identityNumberInUse();
@@ -335,13 +416,35 @@ const submitVerification = async (teacherId, body) => {
     session.endSession();
   }
 
-  await runIdentityOcr(created.find((document) => document.documentType === "IDENTITY"), declared);
   await notifyAdmins(
-    isReverification ? "Hồ sơ tái xác minh giáo viên" : "Hồ sơ giáo viên chờ xác minh",
-    `${teacher.teacherProfile.fullName} đã gửi hồ sơ ${isReverification ? "tái xác minh" : "xác minh"}.`,
+    editingPending ? "Giáo viên đã cập nhật hồ sơ chờ duyệt" : isReverification ? "Hồ sơ tái xác minh giáo viên" : "Hồ sơ giáo viên chờ xác minh",
+    `${fullName ?? profile.fullName} đã gửi ${editingPending ? "bản cập nhật hồ sơ" : isReverification ? "hồ sơ tái xác minh" : "hồ sơ xác minh"}.`,
     "TEACHER_VERIFICATION_SUBMITTED"
   );
-  return presentStatus(teacher);
+  return getMyVerification(teacherId);
+};
+const submitVerification = (teacherId, body) => saveVerification(teacherId, body, false);
+const updatePendingVerification = (teacherId, body) => saveVerification(teacherId, body, true);
+
+// The regular profile API can also change fields displayed in a pending dossier.
+// Advance the revision with the existing documents so an earlier Admin view cannot be reviewed.
+const savePendingProfile = async (teacher) => {
+  const revision = teacher.teacherProfile.verificationRevision ?? 0;
+  const nextRevision = Math.max(2, revision + 1);
+  teacher.$where = {
+    "teacherProfile.verificationStatus": "PENDING",
+    "teacherProfile.verificationRevision": revisionFilter(revision),
+  };
+  teacher.teacherProfile.verificationRevision = nextRevision;
+
+  await mongoose.connection.transaction(async (session) => {
+    await teacher.save({ session });
+    await VerificationDocument.updateMany(
+      { ...dossierDocuments, userId: teacher._id, verificationRevision: revisionFilter(revision), status: "PENDING" },
+      { $set: { verificationRevision: nextRevision } },
+      { session }
+    );
+  });
 };
 
 // The OCR comparison is an Admin review aid, not shown to the teacher
@@ -416,11 +519,23 @@ const reviewVerification = async (adminId, teacherId, body, status) => {
   if (profile.verificationStatus !== "PENDING" && !isReverification) {
     throw new AppError("Teacher verification is not pending", "VERIFICATION_NOT_PENDING", 409);
   }
+  const revision = profile.verificationRevision ?? 0;
+  // Older clients can still review an original submission or a re-verification.
+  const requiresRevision = revision > 1 && !isReverification;
+  if (body.verificationRevision !== revision && (body.verificationRevision !== undefined || requiresRevision)) {
+    throw submissionConflict();
+  }
   if (status === "REJECTED" && isBlank(body.reviewNote)) {
     throw validationError("reviewNote is required when rejecting a verification");
   }
 
-  const pending = await VerificationDocument.find({ userId: teacher._id, documentType: { $in: TEACHER_DOCUMENT_TYPES }, status: "PENDING" })
+  const pendingFilter = {
+    ...dossierDocuments,
+    userId: teacher._id,
+    status: "PENDING",
+    verificationRevision: revisionFilter(revision),
+  };
+  const pending = await VerificationDocument.find(pendingFilter)
     .select("_id ocr")
     .lean();
   // BAO-05: approving despite an OCR mismatch must be a deliberate, explained decision
@@ -450,9 +565,13 @@ const reviewVerification = async (adminId, teacherId, body, status) => {
             ? { "teacherProfile.reverificationStatus": "REJECTED" } // stays VERIFIED; verifiedUntil still runs out
             : { "teacherProfile.verificationStatus": "REJECTED" };
       const updated = await User.updateOne(
-        isReverification
-          ? { _id: teacher._id, "teacherProfile.reverificationStatus": "PENDING" }
-          : { _id: teacher._id, "teacherProfile.verificationStatus": "PENDING" },
+        {
+          _id: teacher._id,
+          ...NOT_DELETED,
+          "teacherProfile.verificationStatus": profile.verificationStatus,
+          "teacherProfile.reverificationStatus": profile.reverificationStatus ?? null,
+          "teacherProfile.verificationRevision": revisionFilter(revision),
+        },
         {
           $set: {
             ...outcome,
@@ -464,11 +583,11 @@ const reviewVerification = async (adminId, teacherId, body, status) => {
         { session }
       );
       if (updated.modifiedCount !== 1) {
-        throw new AppError("Teacher verification is not pending", "VERIFICATION_NOT_PENDING", 409);
+        throw submissionConflict();
       }
 
       await VerificationDocument.updateMany(
-        { userId: teacher._id, documentType: { $in: TEACHER_DOCUMENT_TYPES }, status: "PENDING" },
+        pendingFilter,
         {
           $set: {
             status: status === "VERIFIED" ? "APPROVED" : "REJECTED",
@@ -494,7 +613,7 @@ const reviewVerification = async (adminId, teacherId, body, status) => {
           targetType: "User",
           targetId: teacher._id,
           beforeState: { verificationStatus: profile.verificationStatus, isReverification },
-          afterState: { verificationStatus: status, reviewNote: body.reviewNote || null },
+          afterState: { verificationStatus: status, verificationRevision: revision, reviewNote: body.reviewNote || null },
         },
         session
       );
@@ -582,6 +701,8 @@ const rejectVerification = (adminId, teacherId, body) => reviewVerification(admi
 
 module.exports = {
   submitVerification,
+  updatePendingVerification,
+  savePendingProfile,
   getMyVerification,
   adminListVerifications,
   adminGetVerification,

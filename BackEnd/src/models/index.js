@@ -1,4 +1,8 @@
 module.exports = {
+  DemoConfiguration: require("./DemoConfiguration"),
+  SessionEarlyEnd: require("./SessionEarlyEnd"),
+  ClassScheduleChange: require("./ClassScheduleChange"),
+  ClassScheduleConsent: require("./ClassScheduleConsent"),
   User: require("./User"),
   RefreshToken: require("./RefreshToken"),
   Category: require("./Category"),
@@ -37,6 +41,7 @@ module.exports = {
   AuditLog: require("./AuditLog"),
   PlatformSetting: require("./PlatformSetting"),
   SessionPresenceInterval: require("./SessionPresenceInterval"),
+  SessionPresenceCheck: require("./SessionPresenceCheck"),
   TeacherViolation: require("./TeacherViolation"),
   TeacherDisciplineCase: require("./TeacherDisciplineCase"),
   TeacherIncidentReport: require("./TeacherIncidentReport"),

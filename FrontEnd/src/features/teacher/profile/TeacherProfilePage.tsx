@@ -6,15 +6,10 @@ import {
   EditOutlined,
   UploadOutlined,
   UserOutlined,
-  InboxOutlined,
   CheckCircleFilled,
   CloseCircleFilled,
   ClockCircleFilled,
   InfoCircleFilled,
-  DeleteOutlined,
-  FilePdfOutlined,
-  FileImageOutlined,
-  FileOutlined,
   StarFilled,
   ReloadOutlined,
 } from "@ant-design/icons";
@@ -24,19 +19,13 @@ import { teacherVerificationService } from "../../../services/teacherVerificatio
 import { useAuthStore } from "../../../stores/auth.store";
 import { invalidateTeacherVerificationState } from "../../../hooks/useTeacherVerification";
 import type { TeacherProfile, UpdateTeacherProfilePayload } from "../../../types/profile";
-import type { SubmitVerificationRequest } from "../../../types/teacherVerification";
+import type { TeacherVerificationStatus } from "../../../types/teacherVerification";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
 import { groupVerificationSubmissions } from "../../../utils/verificationSubmissions";
 import TeacherContractCard from "./TeacherContractCard";
 import TeacherSubjectAuthorizationCard from "./TeacherSubjectAuthorizationCard";
-import IdentityFields from "../../../components/verification/IdentityFields";
-import { toIdentityPayload, type IdentityFormValues } from "../../../utils/identityPayload";
-import {
-  AVATAR_ACCEPT,
-  PRIVATE_DOCUMENT_ACCEPT,
-  validateAvatar,
-  validatePrivateDocument,
-} from "../../../utils/fileValidation";
+import VerificationEditModal from "../../../components/verification/VerificationEditModal";
+import { AVATAR_ACCEPT, validateAvatar } from "../../../utils/fileValidation";
 
 export default function TeacherProfilePage() {
   const { user, updateUser } = useAuthStore();
@@ -44,13 +33,7 @@ export default function TeacherProfilePage() {
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
   const [form] = Form.useForm();
-
-  // Verification Modal State
-  const [isVerificationModalVisible, setIsVerificationModalVisible] = useState(false);
-  const [verificationForm] = Form.useForm();
-  const [identityFrontFile, setIdentityFrontFile] = useState<File | null>(null);
-  const [identityBackFile, setIdentityBackFile] = useState<File | null>(null);
-  const [qualificationFiles, setQualificationFiles] = useState<File[]>([]);
+  const [editingDossier, setEditingDossier] = useState<TeacherVerificationStatus | null>(null);
 
   // Password Modal State
   const [isPasswordModalVisible, setIsPasswordModalVisible] = useState(false);
@@ -106,96 +89,6 @@ export default function TeacherProfilePage() {
     },
     onError: (err: any) => {
       message.error(getFriendlyErrorMessage(err, "Có lỗi xảy ra khi cập nhật ảnh đại diện."));
-    },
-  });
-
-  // Verification Submit Mutation
-  const submitVerificationMutation = useMutation({
-    mutationFn: async (values: { qualificationSummary?: string; biography?: string; identity: IdentityFormValues }) => {
-      if (!identityFrontFile) {
-        throw new Error("Vui lòng tải lên mặt trước CCCD.");
-      }
-      if (!identityBackFile) {
-        throw new Error("Vui lòng tải lên mặt sau CCCD.");
-      }
-      if (qualificationFiles.length === 0) {
-        throw new Error("Vui lòng tải lên ít nhất một bằng cấp hoặc chứng chỉ chuyên môn.");
-      }
-
-      // 1. Upload Front Identity
-      let frontKey: string;
-      let frontMime: string;
-      try {
-        const res = await teacherVerificationService.uploadPrivateFile("IDENTITY", identityFrontFile);
-        frontKey = res.storageKey;
-        frontMime = res.mimeType;
-      } catch (err) {
-        throw new Error(`Tải tệp định danh mặt trước thất bại: ${getFriendlyErrorMessage(err)}`);
-      }
-
-      // 2. Upload Back Identity (if provided)
-      let backKey: string | undefined;
-      let backMime: string | undefined;
-      if (identityBackFile) {
-        try {
-          const res = await teacherVerificationService.uploadPrivateFile("IDENTITY", identityBackFile);
-          backKey = res.storageKey;
-          backMime = res.mimeType;
-        } catch (err) {
-          throw new Error(`Tải tệp định danh mặt sau thất bại: ${getFriendlyErrorMessage(err)}`);
-        }
-      }
-
-      // 3. Upload Qualification files
-      const qualKeyList: { storageKey: string; mimeType: string }[] = [];
-      for (let i = 0; i < qualificationFiles.length; i++) {
-        const qFile = qualificationFiles[i];
-        try {
-          const res = await teacherVerificationService.uploadPrivateFile("QUALIFICATION", qFile);
-          qualKeyList.push({ storageKey: res.storageKey, mimeType: res.mimeType });
-        } catch (err) {
-          throw new Error(`Tải chứng chỉ #${i + 1} (${qFile.name}) thất bại: ${getFriendlyErrorMessage(err)}`);
-        }
-      }
-
-      // 4. Construct verification request payload
-      const identityFilesList = backKey
-        ? [
-            { storageKey: frontKey, side: "FRONT" as const, mimeType: frontMime },
-            { storageKey: backKey, side: "BACK" as const, mimeType: backMime },
-          ]
-        : [{ storageKey: frontKey, side: "SINGLE" as const, mimeType: frontMime }];
-
-      const payload: SubmitVerificationRequest = {
-        documents: [
-          {
-            documentType: "IDENTITY",
-            files: identityFilesList,
-          },
-          {
-            documentType: "QUALIFICATION",
-            files: qualKeyList.map((k) => ({ storageKey: k.storageKey, side: "SINGLE" as const, mimeType: k.mimeType })),
-          },
-        ],
-        identity: toIdentityPayload(values.identity),
-        qualificationSummary: values.qualificationSummary?.trim() || undefined,
-        biography: values.biography?.trim() || undefined,
-      };
-
-      return teacherVerificationService.submitVerification(payload);
-    },
-    onSuccess: async (data) => {
-      queryClient.setQueryData(["teacherVerification", user?.userId], data);
-      await invalidateTeacherVerificationState(queryClient, user?.userId);
-      setIsVerificationModalVisible(false);
-      setIdentityFrontFile(null);
-      setIdentityBackFile(null);
-      setQualificationFiles([]);
-      verificationForm.resetFields();
-      message.success("Đã gửi hồ sơ xác minh thành công! Vui lòng chờ quản trị viên phê duyệt.");
-    },
-    onError: (err: any) => {
-      message.error(getFriendlyErrorMessage(err, "Gửi hồ sơ xác minh thất bại."));
     },
   });
 
@@ -261,26 +154,11 @@ export default function TeacherProfilePage() {
     showUploadList: false,
   };
 
-  // Pre-validate Private Documents
-  const validatePrivateDocFile = (file: File): boolean => {
-    const error = validatePrivateDocument(file);
-    if (error) {
-      message.error(error);
-      return false;
-    }
-    return true;
+  const openVerificationEditor = () => {
+    if (verificationStatus) setEditingDossier(verificationStatus);
   };
-
-  const getFileIcon = (file: File) => {
-    const ext = "." + (file.name.split(".").pop() || "").toLowerCase();
-    if (file.type === "application/pdf" || ext === ".pdf") {
-      return <FilePdfOutlined className="text-rose-500 text-lg" />;
-    }
-    if (file.type.startsWith("image/") || [".jpg", ".jpeg", ".png", ".webp"].includes(ext)) {
-      return <FileImageOutlined className="text-teal-500 text-lg" />;
-    }
-    return <FileOutlined className="text-slate-400 text-lg" />;
-  };
+  const isDossierPending = (verificationStatus?.verificationStatus ?? profile.verificationStatus) === "PENDING";
+  const showProfileEditor = isEditing && !isDossierPending;
 
   const renderVerificationStatus = () => {
     if (isErrorVerification && !verificationStatus) {
@@ -335,8 +213,11 @@ export default function TeacherProfilePage() {
           <div className="flex-1">
             <h4 className="text-amber-800 font-bold m-0 text-base">Hồ sơ đang chờ duyệt</h4>
             <p className="text-amber-700 text-sm mt-1 mb-0">
-              Edunity đang xem xét hồ sơ của bạn. Quá trình xét duyệt diễn ra trong 1-3 ngày làm việc. Bạn không cần gửi lại hồ sơ trong thời gian này.
+              Bạn có thể sửa thông tin và thay giấy tờ trong thời gian chờ xét duyệt.
             </p>
+            <Button className="mt-3" icon={<EditOutlined />} onClick={openVerificationEditor} disabled={!verificationStatus}>
+              Chỉnh sửa hồ sơ chờ duyệt
+            </Button>
           </div>
         </div>
       );
@@ -362,13 +243,8 @@ export default function TeacherProfilePage() {
           <Button
             type="primary"
             danger
-            onClick={() => {
-              verificationForm.setFieldsValue({
-                qualificationSummary: profile.qualificationSummary || "",
-                biography: profile.biography || "",
-              });
-              setIsVerificationModalVisible(true);
-            }}
+            onClick={openVerificationEditor}
+            disabled={!verificationStatus}
             className="self-start mt-1"
           >
             Cập nhật và nộp lại hồ sơ
@@ -390,13 +266,8 @@ export default function TeacherProfilePage() {
         </div>
         <Button
           type="primary"
-          onClick={() => {
-            verificationForm.setFieldsValue({
-              qualificationSummary: profile.qualificationSummary || "",
-              biography: profile.biography || "",
-            });
-            setIsVerificationModalVisible(true);
-          }}
+          onClick={openVerificationEditor}
+          disabled={!verificationStatus}
           className="bg-teal-600 hover:bg-teal-700 font-semibold shrink-0"
         >
           Nộp hồ sơ xác minh
@@ -459,17 +330,17 @@ export default function TeacherProfilePage() {
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden flex flex-col">
         <div className="p-5 sm:px-6 border-b border-slate-100 flex items-center justify-between">
           <h3 className="text-[17px] font-bold text-slate-800 m-0">Thông tin chuyên môn & Giới thiệu</h3>
-          {!isEditing && (
+          {!showProfileEditor && (
             <div className="flex gap-2">
               <Button onClick={() => setIsPasswordModalVisible(true)}>Đổi mật khẩu</Button>
-              <Button icon={<EditOutlined />} type="primary" ghost onClick={() => setIsEditing(true)}>
+              <Button icon={<EditOutlined />} type="primary" ghost disabled={isDossierPending && !verificationStatus} onClick={isDossierPending ? openVerificationEditor : () => setIsEditing(true)}>
                 Chỉnh sửa
               </Button>
             </div>
           )}
         </div>
         <div className="p-5 sm:px-6">
-          {!isEditing ? (
+          {!showProfileEditor ? (
             <div className="flex flex-col gap-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-slate-50 rounded-xl p-4 flex flex-col justify-center border border-slate-100">
@@ -572,7 +443,9 @@ export default function TeacherProfilePage() {
                             ? "Từ chối"
                             : submission.status === "PENDING"
                               ? "Chờ duyệt"
-                              : "Không rõ"}
+                              : submission.status === "SUPERSEDED"
+                                ? "Đã thay thế"
+                                : "Không rõ"}
                       </Tag>
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
@@ -601,232 +474,7 @@ export default function TeacherProfilePage() {
         </div>
       )}
 
-      {/* Verification Submission Modal */}
-      <Modal
-        title={<span className="font-bold text-lg text-slate-800">Nộp hồ sơ xác minh giảng viên</span>}
-        open={isVerificationModalVisible}
-        onCancel={() => !submitVerificationMutation.isPending && setIsVerificationModalVisible(false)}
-        footer={null}
-        width={680}
-        maskClosable={false}
-      >
-        <Alert
-          message="Yêu cầu tài liệu bắt buộc"
-          description="Hồ sơ xác minh bao gồm: (1) Căn cước công dân (CCCD, cả hai mặt) và (2) Bằng cấp/Chứng chỉ chuyên môn. Định dạng hỗ trợ: PDF, JPG, PNG, WebP (Tối đa 10MB mỗi tệp)."
-          type="info"
-          showIcon
-          className="mb-5"
-        />
-
-        <Form
-          form={verificationForm}
-          layout="vertical"
-          onFinish={(values) => submitVerificationMutation.mutate(values)}
-        >
-          {/* Section 1: Identity Documents */}
-          <div className="mb-5 p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <h4 className="font-bold text-slate-800 mb-1 flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-teal-600 text-white flex items-center justify-center text-xs">1</span>
-              Căn cước công dân (CCCD) *
-            </h4>
-            <p className="text-xs text-slate-500 mb-3">
-              Tải lên cả mặt trước và mặt sau CCCD.
-            </p>
-            <IdentityFields frontImage={identityFrontFile} />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Front Side */}
-              <div data-testid="upload-id-front" className="border border-slate-200 rounded-lg p-3 bg-white flex flex-col justify-between">
-                <div className="text-xs font-semibold text-slate-700 mb-2">Mặt trước (Bắt buộc)</div>
-                {identityFrontFile ? (
-                  <div className="flex items-center justify-between p-2 rounded bg-teal-50/50 border border-teal-100">
-                    <div className="flex items-center gap-2 overflow-hidden">
-                      {getFileIcon(identityFrontFile)}
-                      <div className="overflow-hidden">
-                        <div className="text-xs font-medium text-slate-800 truncate" title={identityFrontFile.name}>
-                          {identityFrontFile.name}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {(identityFrontFile.size / 1024 / 1024).toFixed(2)} MB
-                        </div>
-                      </div>
-                    </div>
-                    <Button
-                      type="text"
-                      danger
-                      size="small"
-                      icon={<DeleteOutlined />}
-                      onClick={() => setIdentityFrontFile(null)}
-                      title="Xóa tệp"
-                    />
-                  </div>
-                ) : (
-                  <Upload
-                    accept={PRIVATE_DOCUMENT_ACCEPT}
-                    beforeUpload={(file) => {
-                      if (validatePrivateDocFile(file)) setIdentityFrontFile(file);
-                      return false;
-                    }}
-                    showUploadList={false}
-                    maxCount={1}
-                  >
-                    <Button icon={<UploadOutlined />} size="small" className="w-full text-xs">
-                      Chọn tệp mặt trước
-                    </Button>
-                  </Upload>
-                )}
-              </div>
-
-              {/* Back Side */}
-              <div data-testid="upload-id-back" className="border border-slate-200 rounded-lg p-3 bg-white flex flex-col justify-between">
-                <div className="text-xs font-semibold text-slate-700 mb-2">Mặt sau (Bắt buộc)</div>
-                {identityBackFile ? (
-                  <div className="flex items-center justify-between p-2 rounded bg-teal-50/50 border border-teal-100">
-                    <div className="flex items-center gap-2 overflow-hidden">
-                      {getFileIcon(identityBackFile)}
-                      <div className="overflow-hidden">
-                        <div className="text-xs font-medium text-slate-800 truncate" title={identityBackFile.name}>
-                          {identityBackFile.name}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {(identityBackFile.size / 1024 / 1024).toFixed(2)} MB
-                        </div>
-                      </div>
-                    </div>
-                    <Button
-                      type="text"
-                      danger
-                      size="small"
-                      icon={<DeleteOutlined />}
-                      onClick={() => setIdentityBackFile(null)}
-                      title="Xóa tệp"
-                    />
-                  </div>
-                ) : (
-                  <Upload
-                    accept={PRIVATE_DOCUMENT_ACCEPT}
-                    beforeUpload={(file) => {
-                      if (validatePrivateDocFile(file)) setIdentityBackFile(file);
-                      return false;
-                    }}
-                    showUploadList={false}
-                    maxCount={1}
-                  >
-                    <Button icon={<UploadOutlined />} size="small" className="w-full text-xs">
-                      Chọn tệp mặt sau
-                    </Button>
-                  </Upload>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2: Qualification Documents */}
-          <div data-testid="upload-qual" className="mb-5 p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <h4 className="font-bold text-slate-800 mb-1 flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-teal-600 text-white flex items-center justify-center text-xs">2</span>
-              Bằng cấp / Chứng chỉ chuyên môn (Tối đa 5 tệp) *
-            </h4>
-            <p className="text-xs text-slate-500 mb-3">
-              Bằng tốt nghiệp đại học, chứng chỉ sư phạm hoặc chứng chỉ chuyên môn liên quan.
-            </p>
-
-            <Upload.Dragger
-              accept={PRIVATE_DOCUMENT_ACCEPT}
-              beforeUpload={(file) => {
-                if (qualificationFiles.length >= 5) {
-                  message.warning("Bạn chỉ có thể tải lên tối đa 5 tài liệu chứng chỉ.");
-                  return false;
-                }
-                if (validatePrivateDocFile(file)) {
-                  setQualificationFiles((prev) => {
-                    if (prev.some((f) => f.name === file.name && f.size === file.size)) return prev;
-                    return [...prev, file];
-                  });
-                }
-                return false;
-              }}
-              showUploadList={false}
-              multiple
-              disabled={qualificationFiles.length >= 5}
-            >
-              <p className="ant-upload-drag-icon !mb-1 text-teal-500"><InboxOutlined /></p>
-              <p className="ant-upload-text text-xs font-semibold text-slate-700">
-                Kéo thả hoặc nhấn để chọn tệp bằng cấp (PDF, JPG, PNG, WebP)
-              </p>
-              <p className="ant-upload-hint text-[11px] text-slate-400">
-                Tối đa 5 tệp, dung lượng tối đa 10MB/tệp
-              </p>
-            </Upload.Dragger>
-
-            {qualificationFiles.length > 0 && (
-              <div className="mt-3 space-y-2">
-                {qualificationFiles.map((file, idx) => (
-                  <div
-                    key={`${file.name}-${idx}`}
-                    className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200"
-                  >
-                    <div className="flex items-center gap-2.5 overflow-hidden">
-                      {getFileIcon(file)}
-                      <div className="overflow-hidden">
-                        <div className="text-xs font-semibold text-slate-800 truncate" title={file.name}>
-                          {file.name}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {(file.size / 1024 / 1024).toFixed(2)} MB
-                        </div>
-                      </div>
-                    </div>
-                    <Button
-                      type="text"
-                      danger
-                      size="small"
-                      icon={<DeleteOutlined />}
-                      onClick={() => setQualificationFiles((prev) => prev.filter((_, i) => i !== idx))}
-                      title="Xóa tệp"
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Section 3: Profile details */}
-          <Form.Item
-            label={<span className="font-semibold text-slate-700">Tóm tắt chuyên môn cập nhật (Tùy chọn)</span>}
-            name="qualificationSummary"
-            rules={[{ max: 2000, message: "Tối đa 2000 ký tự" }]}
-          >
-            <Input placeholder="Ví dụ: Giảng viên chuyên ngành CNTT, 5 năm kinh nghiệm" />
-          </Form.Item>
-
-          <Form.Item
-            label={<span className="font-semibold text-slate-700">Tiểu sử & Cam kết giảng dạy (Tùy chọn)</span>}
-            name="biography"
-            rules={[{ max: 5000, message: "Tối đa 5000 ký tự" }]}
-          >
-            <Input.TextArea rows={3} placeholder="Mô tả kinh nghiệm và cam kết chất lượng..." />
-          </Form.Item>
-
-          <div className="flex justify-end gap-3 mt-6 pt-3 border-t border-slate-100">
-            <Button
-              onClick={() => setIsVerificationModalVisible(false)}
-              disabled={submitVerificationMutation.isPending}
-            >
-              Hủy
-            </Button>
-            <Button
-              type="primary"
-              htmlType="submit"
-              loading={submitVerificationMutation.isPending}
-              disabled={!identityFrontFile || qualificationFiles.length === 0}
-              className="bg-teal-600 hover:bg-teal-700 font-semibold"
-            >
-              {submitVerificationMutation.isPending ? "Đang tải tệp & gửi hồ sơ..." : "Gửi hồ sơ xác minh"}
-            </Button>
-          </div>
-        </Form>
-      </Modal>
+      {editingDossier && <VerificationEditModal dossier={editingDossier} onClose={() => setEditingDossier(null)} />}
 
       {/* Change Password Modal */}
       <Modal

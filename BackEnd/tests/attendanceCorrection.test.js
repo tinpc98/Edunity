@@ -105,3 +105,65 @@ test("recomputes from closed LiveKit intervals and keeps the original evidence",
   expect(updated).toMatchObject({ attendanceStatus: "PRESENT", attendancePercentage: 80, correctionRequest: { method: "LIVEKIT" } });
   expect(await SessionPresenceInterval.countDocuments({ sessionId: session._id })).toBe(2);
 });
+
+test("teacher presence checks are scoped, idempotent and independent of attendance", async () => {
+  const teacherPath = `/teacher/sessions/${session.id}/presence-checks`;
+  const studentPath = `/student/sessions/${session.id}/presence-checks`;
+  await call(teacher, "post", teacherPath).expect(409);
+  await Session.updateOne({ _id: session._id }, { $set: { status: "IN_PROGRESS", roomState: "LIVE", actualEndAt: null } });
+  await call(otherTeacher, "post", teacherPath).expect(403);
+  await call(teacher, "post", teacherPath).expect(409);
+  await SessionPresenceInterval.create({
+    classId: row.classId, sessionId: session._id, userId: student._id, role: "STUDENT",
+    connectionSessionId: "verified-participant", source: "LIVEKIT_WEBHOOK", connectedAt: new Date(),
+  });
+  const opens = await Promise.all([call(teacher, "post", teacherPath), call(teacher, "post", teacherPath)]);
+  expect(opens.map(({ status }) => status)).toEqual([201, 201]);
+  const check = opens[0].body.data;
+  expect(opens[1].body.data._id).toBe(check._id);
+  await call(otherStudent, "get", `${studentPath}/active`).expect(403);
+  await call(otherStudent, "post", `${studentPath}/${check._id}/confirm`).expect(403);
+  const active = (await call(student, "get", `${studentPath}/active`).expect(200)).body.data;
+  expect(active).toEqual({ id: check._id, openedAt: check.openedAt, confirmedAt: null });
+  const confirm = () => call(student, "post", `${studentPath}/${check._id}/confirm`).expect(200);
+  const [first, repeat] = await Promise.all([confirm(), confirm()]);
+  expect(first.body.data.confirmedAt).toBeTruthy();
+  expect(repeat.body.data).toEqual(first.body.data);
+  await call(teacher, "post", `${teacherPath}/${check._id}/close`).expect(200);
+  const next = (await call(teacher, "post", teacherPath).expect(201)).body.data;
+  await SessionPresenceInterval.updateOne({ sessionId: session._id, userId: student._id }, { $set: { disconnectedAt: new Date() } });
+  const offline = await call(student, "post", `${studentPath}/${next._id}/confirm`).expect(409);
+  expect(offline.body.error).toBe("PRESENCE_CHECK_NOT_CONNECTED");
+  await call(teacher, "post", `/teacher/sessions/${session.id}/end`).expect(200);
+  await call(student, "post", `${studentPath}/${next._id}/confirm`).expect(409);
+  const saved = (await call(teacher, "get", teacherPath).expect(200)).body.data;
+  expect(saved.total).toBe(2);
+  expect(saved.items[0]).toMatchObject({ closedAt: expect.any(String), recipients: [{ confirmedAt: null }] });
+  const attendance = await SessionAttendance.findById(row._id).lean();
+  expect(attendance.attendanceStatus).toBe("ABSENT");
+  await propose().expect(201);
+  const queue = await call(admin, "get", "/admin/attendance-corrections").expect(200);
+  expect(queue.body.data.items[0].presenceChecks).toMatchObject({ requested: 2, confirmed: 1 });
+});
+
+test("teacher early end preserves the measured percentage and protects an attendee still connected at close", async () => {
+  const end = new Date(session.startDatetime.getTime() + 30 * 60_000);
+  await Session.updateOne({ _id: session._id }, { $set: { actualEndAt: end, endReason: "TEACHER_ENDED" } });
+  await Enrollment.create({ classId: row.classId, courseId: (await Class.findById(row.classId)).courseId,
+    studentId: otherStudent._id, teacherId: teacher._id, enrollmentStatus: "CONFIRMED", paymentSource: "FREE" });
+  const interval = (userId, disconnectedAt) => ({
+    classId: row.classId, sessionId: session._id, userId, role: "STUDENT", connectionSessionId: "verified",
+    connectedAt: session.startDatetime, disconnectedAt, source: "LIVEKIT_WEBHOOK",
+  });
+  await SessionPresenceInterval.create([interval(student._id, null), interval(otherStudent._id, new Date(end.getTime() - 60_000))]);
+  await finalizeSessionAttendance(session._id, { now: end });
+  const protectedRow = await SessionAttendance.findById(row._id).lean();
+  expect(protectedRow).toMatchObject({ attendanceStatus: "NOT_EVALUATED", earlyEndReviewRequired: true, attendancePercentage: 50 });
+  expect(await SessionAttendance.findOne({ sessionId: session._id, studentId: otherStudent._id }).lean())
+    .toMatchObject({ attendanceStatus: "ABSENT", earlyEndReviewRequired: false });
+  const correction = (await propose().expect(201)).body.data.id;
+  await call(admin, "post", reviewPath(correction), { decision: "LIVEKIT", reviewNote: "Đối chiếu kết nối." }).expect(409);
+  await call(admin, "post", reviewPath(correction), { decision: "MANUAL", attendanceStatus: "PRESENT", reviewNote: "Đã đối chiếu." }).expect(200);
+  expect(await SessionAttendance.findById(row._id).lean())
+    .toMatchObject({ attendanceStatus: "PRESENT", earlyEndReviewRequired: false, attendancePercentage: 50 });
+});

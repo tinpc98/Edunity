@@ -22,6 +22,7 @@ router.post("/admin/reviews/:id/restore", admin, controller.restoreReview);
 
 // Teacher verification (BR-01)
 router.post("/teacher/verification", teacher, controller.submitVerification);
+router.patch("/teacher/verification", teacher, controller.updatePendingVerification);
 router.get("/teacher/verification", teacher, controller.getMyVerification);
 router.get("/admin/teacher-verifications", admin, controller.adminListVerifications);
 router.get("/admin/teacher-verifications/:teacherId", admin, controller.adminGetVerification);

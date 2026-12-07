@@ -18,6 +18,36 @@ export interface ScheduleEntry {
   endTime: string;   // "HH:mm"
 }
 
+export type EnrollmentPlanAction = "CONTINUE" | "CANCEL" | "RESCHEDULE";
+
+export interface ClassEnrollmentPlan {
+  _id: string;
+  action: EnrollmentPlanAction;
+  status: "CHOSEN" | "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+  reason?: string;
+  delayDays?: number;
+  proposedFirstSessionAt?: string;
+  proposedEnrollmentEnd?: string;
+  confirmedCount: number;
+  minimumEnrollment: number;
+  firstSessionAt?: string;
+  requestedAt?: string;
+  reviewNote?: string;
+}
+
+export interface ClassEnrollmentPolicy {
+  minimumEnrollment: number;
+  confirmedCount: number;
+  cutoff?: string | null;
+  firstSessionAt?: string | null;
+  canChoosePlan: boolean;
+  canReschedule?: boolean;
+  canContinue?: boolean;
+  missingCount?: number;
+  pendingConfirmations?: number;
+  policy?: { cutoffHours: number; responseHours: number; maxDelayDays: number; maxReschedules: number };
+}
+
 export interface TeacherSummary {
   id: string;
   fullName: string;
@@ -46,7 +76,13 @@ export interface ApiClass {
   classType: ClassType;
   price: number | string;
   capacity: number;
+  minimumEnrollment?: number | null;
+  enrollmentPolicy?: ClassEnrollmentPolicy | null;
+  enrollmentPlan?: ClassEnrollmentPlan | null;
+  enrollmentCancellation?: { reason: string; confirmedCount: number; cancelledAt: string } | null;
   enrolledCount: number;
+  confirmedCount?: number;
+  scheduleVersion?: number;
   enrollmentStart?: string | null;
   enrollmentEnd?: string | null;
   startDate?: string | null;
@@ -58,6 +94,9 @@ export interface ApiClass {
   schedule?: ScheduleEntry[];
   ratingAverage?: number;
   ratingCount?: number;
+  /** Only on Home ranking responses (sort=recommended, /classes/recommended): the teacher's valid-review stats */
+  teacherRatingAverage?: number;
+  teacherRatingCount?: number;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
   reviewNote?: string | null;
@@ -77,6 +116,7 @@ export interface ApiClass {
     status?: string;
   } | null;
   sessions?: any[];
+  standardSessionCount?: number | null;
   sessionCount?: number;
 }
 
@@ -96,7 +136,13 @@ export interface ClassModel {
   price: number;
   formattedPrice: string;
   capacity: number;
+  minimumEnrollment?: number | null;
+  enrollmentPolicy?: ClassEnrollmentPolicy | null;
+  enrollmentPlan?: ClassEnrollmentPlan | null;
+  enrollmentCancellation?: ApiClass["enrollmentCancellation"];
   enrolledCount: number;
+  confirmedCount?: number;
+  scheduleVersion?: number;
   seatsLeft: number;
   isFull: boolean;
   enrollmentStart?: string | null;
@@ -110,6 +156,8 @@ export interface ClassModel {
   schedule: ScheduleEntry[];
   ratingAverage: number;
   ratingCount: number;
+  teacherRatingAverage?: number;
+  teacherRatingCount?: number;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
   reviewNote?: string | null;
@@ -118,6 +166,7 @@ export interface ClassModel {
   teacher?: TeacherSummary | null;
   course?: ApiClass["course"];
   sessions?: any[];
+  standardSessionCount?: number | null;
   sessionCount?: number;
 }
 
@@ -138,6 +187,7 @@ export interface CreateClassPayload {
   classType: ClassType;
   price?: number;
   capacity: number;
+  minimumEnrollment?: number;
   enrollmentStart?: string | null;
   enrollmentEnd?: string | null;
   startDate?: string | null;
@@ -153,6 +203,7 @@ export interface UpdateClassPayload {
   classType?: ClassType;
   price?: number;
   capacity?: number;
+  minimumEnrollment?: number;
   enrollmentStart?: string | null;
   enrollmentEnd?: string | null;
   startDate?: string | null;
@@ -189,6 +240,29 @@ export interface ClassReadiness {
   checks: ReadinessCheck[];
 }
 
+/** GET /teacher/classes/:id/recommendation-status (EDU-CORE-P2-01F) */
+export interface RecommendationScorePart {
+  score: number;
+  points: number;
+  maxPoints: number;
+}
+
+export interface ClassRecommendationStatus {
+  classId: string;
+  state: "RECOMMENDED" | "ELIGIBLE_NOT_SELECTED" | "INELIGIBLE";
+  eligible: boolean;
+  reasons: Array<{ code: string; message: string }>;
+  notSelectedReason: "TEACHER_LIMIT" | "LOW_SCORE" | null;
+  teacherRating: { ratingAverage: number; ratingCount: number; hasRatings: boolean };
+  reputationScore: number;
+  breakdown: Record<"reputation" | "urgency" | "need" | "freshness", RecommendationScorePart>;
+  recommendationScore: number;
+  minimumEnrollment: number | null;
+  confirmedCount: number | null;
+  limits: { homeLimit: number; perTeacherLimit: number };
+  evaluatedAt: string;
+}
+
 export interface ReviewClassPayload {
   reviewNote?: string;
 }
@@ -202,7 +276,7 @@ export interface ClassListFilters {
   classTypes?: string;
   minPrice?: number;
   maxPrice?: number;
-  sort?: "price_asc" | "price_desc" | "upcoming" | "createdAt";
+  sort?: "price_asc" | "price_desc" | "upcoming" | "createdAt" | "recommended";
   page?: number;
   pageSize?: number;
 }

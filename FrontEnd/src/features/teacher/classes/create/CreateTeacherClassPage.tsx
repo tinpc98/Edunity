@@ -15,6 +15,7 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ROUTES } from '../../../../routes/routePaths';
+import { apiClient } from '../../../../api/apiClient';
 import { courseService } from '../../../../services/course.service';
 import { catalogKeys, catalogService } from '../../../../services/catalog.service';
 import { teacherContractService } from '../../../../services/teacherContract.service';
@@ -214,7 +215,13 @@ export default function CreateTeacherClassPage() {
     (isSelectedCourseError || !selectedCourse);
 
   // Form watches
-  const plan = useClassPlan(form, scheduleList);
+  const syllabus = useQuery({
+    queryKey: ["class-creation-syllabus", selectedCourseId],
+    queryFn: () => apiClient<{ source: string; units: unknown[] }>(`/courses/${selectedCourseId}/syllabus`),
+    enabled: Boolean(selectedCourseId),
+  });
+  const standardSessionCount = syllabus.data?.source === "VERSIONED" ? syllabus.data.units.length : null;
+  const plan = useClassPlan(form, scheduleList, undefined, standardSessionCount);
   const plannedSessions = plan.sessions;
   const lastSession = plan.last;
 
@@ -520,7 +527,7 @@ export default function CreateTeacherClassPage() {
   // ---------------- Render Step 1: Cấu hình & lịch học ----------------
   const renderStep1 = () => (
     <div className="mt-6 max-w-[800px] mx-auto">
-      <ClassConfigForm form={form} schedule={scheduleList} onScheduleChange={setScheduleList} plan={plan} />
+      <ClassConfigForm form={form} schedule={scheduleList} onScheduleChange={setScheduleList} plan={plan} standardSessionCount={standardSessionCount} />
     </div>
   );
 
@@ -559,7 +566,7 @@ export default function CreateTeacherClassPage() {
             </Col>
             <Col span={12}>
               <div className="text-sm text-gray-500 mb-0.5">Sĩ số tối đa</div>
-              <div className="font-semibold text-gray-900">{values.capacity} học viên</div>
+              <div className="font-semibold text-gray-900">{values.minimumEnrollment}–{values.capacity} học viên</div>
             </Col>
             <Col span={12}>
               <div className="text-sm text-gray-500 mb-0.5">Số buổi</div>

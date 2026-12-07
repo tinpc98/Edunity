@@ -462,11 +462,35 @@ export const financeService = {
   },
 
   /** Admin: Approve refund case. POST /api/admin/finance/refunds/:id/approve */
-  async approveRefundCase(id: string, payload: { approvedAmount?: number; note?: string } = {}): Promise<any> {
+  async approveRefundCase(id: string, payload: {
+    approvedAmount?: number;
+    note?: string;
+    beneficiaryBankAccount?: { bankName: string; accountNumber: string; accountHolderName: string };
+    expectedBeneficiaryUpdatedAt?: string;
+  } = {}): Promise<any> {
     return apiClient(`/admin/finance/refunds/${id}/approve`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  },
+
+  async requestRefundBeneficiary(id: string) {
+    return apiClient(`/admin/refunds/${id}/request-beneficiary`, { method: "POST" });
+  },
+
+  async refundTransferAction(id: string, action: "START" | "CONFIRMED_NOT_SENT" | "RETRY", note?: string) {
+    return apiClient(`/admin/refunds/${id}/transfer-action`, { method: "POST", body: JSON.stringify({ action, note }) });
+  },
+
+  async uploadRefundProof(file: File) {
+    const form = new FormData();
+    form.append("purpose", "REFUND_PROOF");
+    form.append("file", file);
+    return apiClient<{ storageKey: string }>("/uploads/private", { method: "POST", body: form });
+  },
+
+  async getTeacherTuitionRefunds() {
+    return apiClient<{ paid: number; refunded: number; pending: number; remaining: number }>("/teacher/tuition-refunds");
   },
 
   /** Admin: Reject refund case. POST /api/admin/finance/refunds/:id/reject */

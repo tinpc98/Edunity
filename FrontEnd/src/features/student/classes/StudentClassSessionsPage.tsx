@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { App as AntdApp, Button, Skeleton } from "antd";
+import { Alert, App as AntdApp, Button, Skeleton } from "antd";
 import {
   UserOutlined,
   CalendarOutlined,
@@ -92,16 +92,6 @@ export default function StudentClassSessionsPage() {
   });
   const enrollments = useMemo(() => enrollmentsData?.items || [], [enrollmentsData]);
 
-  // Check valid confirmed learning enrollment
-  const hasAccess = useMemo(() => {
-    if (!enrollments.length || !classId) return false;
-    return enrollments.some(
-      (e) =>
-        e.classId === classId &&
-        (e.enrollmentStatus === "CONFIRMED" || e.enrollmentStatus === "COMPLETED")
-    );
-  }, [enrollments, classId]);
-
   // 2. Fetch Class Details
   const {
     data: classItem,
@@ -112,6 +102,11 @@ export default function StudentClassSessionsPage() {
     queryFn: () => (classId ? classDiscoveryService.fetchClassById(classId) : null),
     enabled: Boolean(classId),
   });
+  const version = classItem?.scheduleVersion ?? 0;
+  const classEnrollments = enrollments.filter((e) => e.classId === classId &&
+    (e.enrollmentStatus === "CONFIRMED" || e.enrollmentStatus === "COMPLETED"));
+  const hasAccess = classEnrollments.some((e) => version === 0 || e.scheduleVersion === version);
+  const pendingSchedule = classEnrollments.length > 0 && !hasAccess;
 
   // 3. Fetch Class Sessions
   const {
@@ -121,7 +116,7 @@ export default function StudentClassSessionsPage() {
   } = useQuery<SessionEntity[]>({
     queryKey: ["classSessions", classId],
     queryFn: () => (classId ? classDiscoveryService.fetchSessionsByClassId(classId) : []),
-    enabled: Boolean(classId),
+    enabled: Boolean(classId && hasAccess),
     // The Teacher's Start / End and the automatic end change the status: keep the LIVE badge current
     refetchInterval: 15000,
     refetchOnWindowFocus: true,
@@ -195,7 +190,8 @@ export default function StudentClassSessionsPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      {!hasAccess && (
+      {pendingSchedule && <Alert showIcon type="warning" message="Lịch khai giảng mới đang chờ bạn xác nhận." />}
+      {!hasAccess && !pendingSchedule && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <BookOutlined className="text-amber-600 text-lg" />

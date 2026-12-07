@@ -1,8 +1,15 @@
 const express = require("express");
 const enrollmentController = require("../controllers/enrollmentController");
 const authMiddleware = require("../middlewares/authMiddleware");
+const requireRole = require("../middlewares/requireRole");
+const { handle } = require("../utils/http");
+const scheduleConsent = require("../services/classScheduleConsentService");
 
 const router = express.Router();
+const student = [authMiddleware, requireRole("STUDENT")];
+router.get("/student/schedule-confirmations", student, handle((req) => scheduleConsent.listPending(req.user.id)));
+router.post("/student/schedule-confirmations/:id/respond", student,
+  handle((req) => scheduleConsent.respond(req.user.id, req.params.id, req.body || {})));
 
 // GET /api/classes/:classId/availability (Public)
 router.get("/classes/:classId/availability", enrollmentController.getClassAvailability);

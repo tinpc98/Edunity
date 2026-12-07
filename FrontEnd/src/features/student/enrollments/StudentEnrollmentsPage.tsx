@@ -25,6 +25,7 @@ import {
   StarFilled,
 } from "@ant-design/icons";
 import { CreateReviewModal } from "../../reviews/components/CreateReviewModal";
+import StudentScheduleConfirmations from "./StudentScheduleConfirmations";
 import { enrollmentService, enrollmentKeys } from "../../../services/enrollment.service";
 import { classKeys } from "../../../services/class.service";
 import { sessionKeys } from "../../../services/session.service";
@@ -138,6 +139,7 @@ export default function StudentEnrollmentsPage() {
         </Title>
       </div>
 
+      <StudentScheduleConfirmations />
       {/* Tabs */}
       <Tabs
         activeKey={activeTab}

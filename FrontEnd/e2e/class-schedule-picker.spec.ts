@@ -65,12 +65,12 @@ test("teacher selects weekly times and saves the selected minutes in a new class
   await selectTime("bắt đầu ca 2", "14", "05");
   await selectTime("kết thúc ca 2", "15", "00");
 
-  const enrollmentEnd = page.getByLabel("Hạn chót tuyển sinh");
-  await enrollmentEnd.fill("29/11/2026");
-  await enrollmentEnd.press("Tab");
   const startDate = page.getByLabel("Ngày bắt đầu lớp");
   await startDate.fill("30/11/2026");
   await startDate.press("Tab");
+  await expect(page.getByLabel("Hạn chót tuyển sinh")).toHaveValue("09:15 29/11/2026");
+  await expect(page.getByLabel("Sĩ số tối thiểu")).toHaveValue("3");
+  await page.getByLabel("Sĩ số tối thiểu").fill("4");
   await page.getByLabel("Mô tả lớp học & Mục tiêu đào tạo").fill("Lớp luyện tập Toán lớp 8.");
   await expect(page.getByText("09:15 – 10:17", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("14:05 – 15:00", { exact: true }).first()).toBeVisible();
@@ -79,4 +79,5 @@ test("teacher selects weekly times and saves the selected minutes in a new class
     { dayOfWeek: 1, startTime: "09:15", endTime: "10:17" },
     { dayOfWeek: 2, startTime: "14:05", endTime: "15:00" },
   ]);
+  expect(saved?.minimumEnrollment).toBe(4);
 });

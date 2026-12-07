@@ -1,11 +1,12 @@
 import { Form, type FormInstance } from 'antd';
 import type { Dayjs } from 'dayjs';
+import dayjs from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
 import { sessionService, type BusySession } from '../../../../services/session.service';
 import type { ScheduleEntry } from '../../../../types/class';
 import { hasInvalidSlot, MAX_CLASS_SESSIONS, MIN_CLASS_PRICE, parsePrice, planSessions, type PlannedSession } from '../../../../utils/classForm';
 
-export const CLASS_FORM_DEFAULTS = { classType: 'PAID', capacity: 20, price: MIN_CLASS_PRICE, sessionCount: 12 };
+export const CLASS_FORM_DEFAULTS = { classType: 'PAID', capacity: 20, minimumEnrollment: 3, price: MIN_CLASS_PRICE, sessionCount: 12 };
 
 export interface PlanConflict {
   session: PlannedSession;
@@ -15,6 +16,7 @@ export interface PlanConflict {
 export interface ClassPlan {
   sessions: PlannedSession[];
   last?: PlannedSession;
+  enrollmentCutoff?: Dayjs;
   /** As many sessions as asked for could be placed */
   isComplete: boolean;
   /** Planned sessions overlapping a session of another of the teacher's classes */
@@ -32,11 +34,13 @@ const at = (date: Dayjs, time: string) => {
  * The sessions the form will create, and those of them clashing with the teacher's other classes.
  * `excludeClassId`: the class being edited, whose own sessions are rebuilt on save.
  */
-export function useClassPlan(form: FormInstance, schedule: ScheduleEntry[], excludeClassId?: string): ClassPlan {
+export function useClassPlan(form: FormInstance, schedule: ScheduleEntry[], excludeClassId?: string, standardSessionCount?: number | null): ClassPlan {
   const startDate = Form.useWatch('startDate', form) as Dayjs | null | undefined;
-  const sessionCount = (Form.useWatch('sessionCount', form) as number | null | undefined) ?? 0;
+  const enteredSessionCount = Form.useWatch('sessionCount', form) as number | null | undefined;
+  const sessionCount = standardSessionCount || enteredSessionCount || 0;
   const sessions = planSessions(startDate, schedule, sessionCount);
   const last = sessions[sessions.length - 1];
+  const first = sessions[0];
   const from = sessions[0]?.date.startOf('day').toISOString();
   const to = last?.date.endOf('day').toISOString();
 
@@ -59,6 +63,7 @@ export function useClassPlan(form: FormInstance, schedule: ScheduleEntry[], excl
   return {
     sessions,
     last,
+    enrollmentCutoff: first && dayjs(at(first.date, first.slot.startTime)).subtract(24, 'hour'),
     isComplete: sessions.length > 0 && sessions.length === Math.min(sessionCount, MAX_CLASS_SESSIONS),
     conflicts,
     isCheckingConflicts: busyQuery.isFetching,
@@ -81,6 +86,7 @@ export const classFormPayload = (form: FormInstance, schedule: ScheduleEntry[], 
     description: values.description || undefined,
     price: values.classType === 'FREE' ? 0 : parsePrice(values.price),
     capacity: Number(values.capacity || 20),
+    minimumEnrollment: values.minimumEnrollment ?? undefined,
     enrollmentStart: values.enrollmentStart ? values.enrollmentStart.startOf('day').toISOString() : null,
     enrollmentEnd: values.enrollmentEnd ? values.enrollmentEnd.endOf('day').toISOString() : null,
     startDate: values.startDate ? values.startDate.startOf('day').toISOString() : null,

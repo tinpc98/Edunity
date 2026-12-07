@@ -560,7 +560,10 @@ const settleVerifiedTransfer = async (routeChannelKey, verifiedData, options = {
         const intentStatus =
           matchedIntent.paymentStatus || matchedIntent.contributionStatus || "PENDING";
 
-        if (intentStatus === "FAILED" || intentStatus === "REFUNDED") {
+        const cancelledByClassPolicy = await require("./refundService").isPolicyCancelledEnrollment(linkedEnrollment);
+        if (cancelledByClassPolicy) {
+          eventStatus = "READY_FOR_DISPATCH";
+        } else if (intentStatus === "FAILED" || intentStatus === "REFUNDED") {
           eventStatus = "LATE_SUCCESS_AFTER_FAILED";
           reconciliationReason = "LATE_SUCCESS_AFTER_FAILED";
           normalizedError = `Transfer succeeded after intent was already marked ${intentStatus}`;
@@ -751,6 +754,19 @@ const settleVerifiedTransfer = async (routeChannelKey, verifiedData, options = {
             ],
             { session }
           );
+          if (!verifyOnly && isTuitionMatch && reconciliationReason === "LATE_PAYMENT_REVIEW") {
+            const current = await Enrollment.findById(matchedIntent.enrollmentId).session(session).lean();
+            const refunds = require("./refundService");
+            if (await refunds.isPolicyCancelledEnrollment(current, session)) {
+              const cls = await require("../models/Class").findById(current.classId).select("className").session(session).lean();
+              const [receiptId, obligationId] = eventDoc.linkedTransactionIds;
+              if (cls && receiptId) await refunds.queueTuitionRefund({
+                enrollment: current, cls, payment: matchedIntent, receipt: { _id: receiptId }, amount: parsed.amountNum,
+                reason: "LATE_PAYMENT_AFTER_CANCELLATION", eventId: eventDoc._id,
+                reconciliationId: reconDoc._id, obligationId, now,
+              }, session);
+            }
+          }
           createdRecon = reconDoc;
         }
       });

@@ -39,6 +39,7 @@ export interface ApiEnrollment {
   teacherId: string | any;
   studentId: string | any;
   enrollmentStatus: EnrollmentStatus;
+  scheduleVersion?: number;
   paymentSource: PaymentSource;
   tuitionAmount: number | { $numberDecimal?: string } | string;
   amountPaidViaPayment: number | { $numberDecimal?: string } | string;
@@ -58,6 +59,7 @@ export interface Enrollment {
   teacherId: string;
   studentId: string;
   enrollmentStatus: EnrollmentStatus;
+  scheduleVersion?: number;
   paymentSource: PaymentSource;
   tuitionAmount: number;
   amountPaidViaPayment: number;

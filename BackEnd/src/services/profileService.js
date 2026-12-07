@@ -5,6 +5,7 @@ const { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH, hashPasswordAsync, verifyPassw
 const { getAccessTtl } = require("../utils/jwt");
 const storage = require("./storageService");
 const authTokenService = require("./authTokenService");
+const { savePendingProfile } = require("./teacherVerificationService");
 
 const PROFILE_KEY = { STUDENT: "studentProfile", TEACHER: "teacherProfile", SPONSOR: "sponsorProfile" };
 const SPONSOR_TYPES = ["INDIVIDUAL", "ORGANIZATION"];
@@ -88,6 +89,7 @@ const updateMyProfile = async (userId, body) => {
   const user = await getUser(userId);
   const { profile } = ensureProfile(user);
   const previousName = user.role === "TEACHER" ? profile.fullName : null;
+  let editsPendingDossier = false;
 
   if (body.avatarUrl !== undefined) profile.avatarUrl = parseImageUrl(body.avatarUrl, "avatarUrl");
 
@@ -100,6 +102,15 @@ const updateMyProfile = async (userId, body) => {
       profile.dateOfBirth = dateOfBirth || undefined;
     }
   } else if (user.role === "TEACHER") {
+    const editsDossier = ["fullName", "biography", "qualificationSummary"].some((field) => body[field] !== undefined);
+    if (editsDossier) {
+      editsPendingDossier = profile.verificationStatus === "PENDING";
+      user.$where = {
+        "teacherProfile.verificationStatus": profile.verificationStatus === "UNVERIFIED"
+          ? { $in: ["UNVERIFIED", null] }
+          : profile.verificationStatus,
+      };
+    }
     if (body.fullName !== undefined) profile.fullName = requiredName(body.fullName, "fullName");
     if (body.biography !== undefined) profile.biography = optionalText(body.biography, "biography", 5000);
     if (body.qualificationSummary !== undefined) {
@@ -116,7 +127,15 @@ const updateMyProfile = async (userId, body) => {
     if (body.description !== undefined) profile.description = optionalText(body.description, "description", 5000);
   }
 
-  await user.save();
+  try {
+    if (editsPendingDossier) await savePendingProfile(user);
+    else await user.save();
+  } catch (err) {
+    if (user.$where && err.name === "DocumentNotFoundError") {
+      throw new AppError("The verification has changed", "VERIFICATION_SUBMISSION_CONFLICT", 409);
+    }
+    throw err;
+  }
 
   if (previousName !== null && previousName !== user.teacherProfile.fullName) {
     // teacherName is denormalized in Class

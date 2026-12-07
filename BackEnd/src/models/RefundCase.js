@@ -10,12 +10,18 @@ const REFUND_STATUSES = [
   "AWAITING_BANK_VERIFICATION",
   "COMPLETED",
   "CANCELLED",
+  "TRANSFER_FAILED",
+  "TRANSFER_IN_PROGRESS",
 ];
 
 const REFUND_REASONS = [
   "LATE_PAYMENT",
   "OVERPAYMENT",
   "CLASS_CANCELLED",
+  "CLASS_CANCELLED_LOW_ENROLLMENT",
+  "SCHEDULE_CHANGE_DECLINED",
+  "SCHEDULE_CHANGE_EXPIRED",
+  "LATE_PAYMENT_AFTER_CANCELLATION",
   "STUDENT_DROPPED",
   "TEACHER_NO_SHOW",
   "SESSION_CANCELLED",
@@ -94,6 +100,14 @@ const refundCaseSchema = new Schema(
       ref: "Session",
       default: null,
     },
+    originKey: String,
+    sourceReceiptId: { type: Schema.Types.ObjectId, ref: "Transaction" },
+    sendFailureNote: String,
+    failureRecordedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    transferStartedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    transferStartedAt: Date,
+    beneficiaryUpdatedAt: Date,
+    beneficiaryRequestedAt: Date,
 
     recipientUserId: {
       type: Schema.Types.ObjectId,
@@ -101,9 +115,12 @@ const refundCaseSchema = new Schema(
       required: true,
     },
     beneficiaryBankAccount: {
-      bankName: { type: String, required: true, trim: true },
-      accountNumber: { type: String, required: true, trim: true },
-      accountHolderName: { type: String, required: true, trim: true },
+      type: new Schema({
+        bankName: { type: String, required: true, trim: true },
+        accountNumber: { type: String, required: true, trim: true },
+        accountHolderName: { type: String, required: true, trim: true },
+      }, { _id: false }),
+      required() { return !this.originKey && this.reason !== "CLASS_CANCELLED_LOW_ENROLLMENT"; },
     },
 
     originalAmount: {
@@ -207,6 +224,7 @@ refundCaseSchema.index({ status: 1, createdAt: -1 });
 refundCaseSchema.index({ sourcePaymentId: 1, status: 1 });
 refundCaseSchema.index({ recipientUserId: 1, status: 1 });
 refundCaseSchema.index({ relatedEnrollmentId: 1 });
+refundCaseSchema.index({ originKey: 1 }, { unique: true, sparse: true });
 refundCaseSchema.index({ "bankTransferProof.referenceNumber": 1 }, { sparse: true });
 
 refundCaseSchema.set("toJSON", {

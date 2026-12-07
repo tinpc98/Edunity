@@ -446,14 +446,14 @@ describe("LiveSession lifecycle fix: heartbeat presence, connection mapping, Liv
       const lk = mockLiveKit();
       const s = await startLive(lk);
       videoProvider.closeRoom.mockResolvedValue(false);
-      const res = await request(app).post(`/api/teacher/sessions/${s._id}/end`).set(as(teacher));
+      const res = await request(app).post(`/api/teacher/sessions/${s._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
       expect(res.status).toBe(200);
       const ended = await reload(s);
       expect(ended.status).toBe("COMPLETED");
       expect(ended.endReason).toBe("TEACHER_ENDED");
       expect(ended.roomCleanupPendingAt).toBeTruthy();
 
-      const again = await request(app).post(`/api/teacher/sessions/${s._id}/end`).set(as(teacher));
+      const again = await request(app).post(`/api/teacher/sessions/${s._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
       expect(again.status).toBe(409);
       expect(again.body.error).toBe("SESSION_NOT_IN_PROGRESS");
       expect((await reload(s)).actualEndAt.getTime()).toBe(ended.actualEndAt.getTime());

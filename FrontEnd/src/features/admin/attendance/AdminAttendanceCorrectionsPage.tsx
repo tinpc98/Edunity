@@ -91,10 +91,18 @@ export default function AdminAttendanceCorrectionsPage() {
             <div><strong>{selected.correctionRequest.requestedBy?.teacherProfile?.fullName || "Giáo viên"}</strong></div>
             <div className="whitespace-pre-wrap break-words">{selected.correctionRequest.reason}</div>
             <Space wrap>
+              {selected.sessionId?.isDemo && <Tag color="cyan">Demo</Tag>}
               <Tag>Đang ghi nhận: {ATTENDANCE_STATUS_LABELS[selected.attendanceStatus]}</Tag>
               <Tag color="blue">Đề xuất: {ATTENDANCE_STATUS_LABELS[selected.correctionRequest.requestedStatus]}</Tag>
               {selected.attendancePercentage != null && <Tag>LiveKit ghi nhận {selected.attendancePercentage}%</Tag>}
+              {selected.presenceChecks && <Tag>
+                Xác nhận hiện diện {selected.presenceChecks.confirmed}/{selected.presenceChecks.requested}
+              </Tag>}
             </Space>
+            {selected.presenceChecks?.lastConfirmedAt && <div>
+              Xác nhận lần cuối lúc {new Date(selected.presenceChecks.lastConfirmedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}
+            </div>}
+            {selected.earlyEndReviewRequired && <Alert type="warning" showIcon title="Học sinh có mặt khi buổi kết thúc sớm" />}
             {(selected.correctionHistory ?? []).length > 0 && (
               <details>
                 <summary className="cursor-pointer font-medium">Lịch sử xử lý</summary>
@@ -114,7 +122,7 @@ export default function AdminAttendanceCorrectionsPage() {
                 {review.isError && <Alert className="mb-4" type="error" showIcon title={error} />}
                 <Form.Item name="decision" label="Quyết định" rules={[{ required: true, message: "Chọn cách xử lý." }]}>
                   <Select options={[
-                    { value: "LIVEKIT", label: "Tính lại theo nhật ký LiveKit và duyệt" },
+                    { value: "LIVEKIT", label: "Tính lại theo nhật ký LiveKit và duyệt", disabled: selected.earlyEndReviewRequired },
                     { value: "MANUAL", label: "Duyệt thủ công" },
                     { value: "REJECT", label: "Từ chối yêu cầu" },
                   ]} />

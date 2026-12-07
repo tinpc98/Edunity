@@ -1,5 +1,5 @@
 const mongoose = require("mongoose");
-const { Class, Course, Session, Enrollment, User } = require("../models");
+const { Class, Course, CurriculumUnit, Session, Enrollment, User } = require("../models");
 const { AppError, FORBIDDEN, CLASS_NOT_FOUND } = require("../utils/errors");
 const { paged, validationError, parseDate, isBlank, parseImageUrl } = require("../utils/http");
 const { toNum, toDec, parseAmount } = require("../utils/money");
@@ -22,6 +22,7 @@ const auditService = require("./auditService");
 const { notifyAdmins } = require("./notificationService");
 const { withoutReviewer } = require("../utils/publicView");
 const { assertSupportedGradeLevel, isForeignLanguageCategory } = require("../utils/gradeLevel");
+const { DEFAULT_MINIMUM_ENROLLMENT, hasEnrollmentPolicy, classEnrollmentWindow, firstSessionStart } = require("../utils/classEnrollmentPolicy");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const EDITABLE_STATUSES = ["DRAFT", "NEED_CHANGES"]; // BE-01: REJECTED is final terminal status
@@ -43,7 +44,7 @@ const getVerifiedTeacher = async (teacherId) => {
 // BR-15: Teacher chỉ được quản lý Class do mình phụ trách
 const getOwnClass = async (teacherId, classId) => {
   if (!mongoose.isValidObjectId(classId)) throw CLASS_NOT_FOUND();
-  const cls = await Class.findOne({ _id: classId, ...NOT_DELETED });
+  const cls = await Class.findOne({ _id: classId, isDemo: { $ne: true }, ...NOT_DELETED });
   if (!cls) throw CLASS_NOT_FOUND();
   if (cls.teacherId.toString() !== teacherId.toString()) {
     throw FORBIDDEN("You can only manage your own classes");
@@ -156,8 +157,18 @@ const applyClassInput = (cls, body) => {
     cls.capacity = capacity;
   }
 
+  if (body.minimumEnrollment !== undefined) {
+    const minimum = parseStrictInteger(body.minimumEnrollment);
+    if (!Number.isInteger(minimum) || minimum < 1) throw validationError("minimumEnrollment must be an integer >= 1");
+    cls.minimumEnrollment = minimum;
+  }
+  if (hasEnrollmentPolicy(cls) && cls.minimumEnrollment > cls.capacity) {
+    throw validationError("Sĩ số tối thiểu không được vượt sĩ số tối đa.");
+  }
+
   const timeZone = validateTimeZone(body.timezone);
   for (const field of DATE_FIELDS) {
+    if (field === "enrollmentEnd" && hasEnrollmentPolicy(cls)) continue;
     if (body[field] !== undefined) cls[field] = parseDateTimeInZone(body[field], field, timeZone);
   }
   if (body.schedule !== undefined) cls.schedule = parseSchedule(body.schedule);
@@ -168,7 +179,7 @@ const applyClassInput = (cls, body) => {
 
   assertClassPrice(cls.classType, toNum(cls.price));
 
-  if (cls.enrollmentStart && cls.enrollmentEnd && cls.enrollmentStart > cls.enrollmentEnd) {
+  if (!hasEnrollmentPolicy(cls) && cls.enrollmentStart && cls.enrollmentEnd && cls.enrollmentStart > cls.enrollmentEnd) {
     throw validationError("enrollmentStart must be before enrollmentEnd");
   }
   if (cls.startDate && cls.endDate && cls.startDate > cls.endDate) {
@@ -255,6 +266,7 @@ const createClass = async (teacherId, body = {}, options = {}) => {
         teacherId: teacher._id,
         teacherName: teacher.teacherProfile.fullName,
         status: "DRAFT", // BR-47
+        minimumEnrollment: DEFAULT_MINIMUM_ENROLLMENT,
         updatedBy: teacher._id,
       });
       applyCourse(cls, course);
@@ -335,16 +347,19 @@ const isSessionWithinClass = (cls, startDatetime, endDatetime) => {
 };
 
 const incomplete = (missing) => new AppError("Class is not complete", "CLASS_INCOMPLETE", 400, { missing });
+const standardSessionCount = async (courseId, versionId) =>
+  versionId ? await CurriculumUnit.countDocuments({ courseId, syllabusVersionId: versionId, ...NOT_DELETED }) : 0;
 
 const assertClassInformation = (cls, now) => {
   const missing = [];
   if (isBlank(cls.description)) missing.push("description");
   for (const field of DATE_FIELDS) {
+    if (field === "enrollmentEnd" && hasEnrollmentPolicy(cls)) continue;
     if (!cls[field]) missing.push(field);
   }
   if (missing.length) throw incomplete(missing);
 
-  if (cls.startDate > cls.endDate || cls.enrollmentStart > cls.enrollmentEnd) {
+  if (cls.startDate > cls.endDate || (!hasEnrollmentPolicy(cls) && cls.enrollmentStart > cls.enrollmentEnd)) {
     throw new AppError("Class start dates must be before their end dates", "CLASS_DATES_INVALID", 400);
   }
   if (isClassStartDateReached(cls.startDate, now, resolveTzOffsetMinutes())) {
@@ -386,6 +401,7 @@ const evaluateClass = async (cls, options = {}) => {
   const scope = course || cls;
 
   let level = null;
+  let enrollmentEnd = null;
   const checks = await runClassChecks([
     [
       "TEACHER_VERIFICATION",
@@ -402,7 +418,14 @@ const evaluateClass = async (cls, options = {}) => {
       },
     ],
     ["CLASS_INFORMATION", true, async () => assertClassInformation(cls, now)],
-    ["SCHEDULE_SESSIONS", true, () => assertScheduleAndSessions({ cls, sessions })],
+    ["SCHEDULE_SESSIONS", true, async () => {
+      assertScheduleAndSessions({ cls, sessions });
+      const standard = hasEnrollmentPolicy(cls) && await standardSessionCount(cls.courseId, course?.publishedSyllabusVersionId);
+      if (standard && sessions.length !== standard) {
+        throw new AppError(`Giáo trình chuẩn yêu cầu đúng ${standard} buổi.`, "CLASS_SESSION_COUNT_MISMATCH", 400);
+      }
+      enrollmentEnd = classEnrollmentWindow(cls, sessions, now);
+    }],
     [
       "TEACHING_AUTHORIZATION",
       true,
@@ -422,7 +445,7 @@ const evaluateClass = async (cls, options = {}) => {
     ],
   ]);
 
-  return { checks, course, level };
+  return { checks, course, level, enrollmentEnd, firstSessionAt: firstSessionStart(sessions) };
 };
 
 const getReadiness = async (cls) => {
@@ -451,7 +474,7 @@ const submitClass = async (teacherId, classId, options = {}) => {
   }
 
   const course = await getActiveCourse(cls.courseId);
-  const { checks, level } = await evaluateClass(cls, { ...options, teacher, course });
+  const { checks, level, enrollmentEnd } = await evaluateClass(cls, { ...options, teacher, course });
   throwFailedChecks(checks.filter((check) => check.blocksSubmit));
 
   const approvalWarnings = checks.filter((check) => check.error).map(presentCheck);
@@ -461,7 +484,7 @@ const submitClass = async (teacherId, classId, options = {}) => {
     const doc = await Class.findOneAndUpdate(
       // updatedAt: what was validated above is exactly what gets submitted
       { _id: cls._id, status: { $in: EDITABLE_STATUSES }, updatedAt: cls.updatedAt },
-      { $set: { status: "PENDING_APPROVAL", level, updatedBy: teacherId, ...snapshots } },
+      { $set: { status: "PENDING_APPROVAL", level, updatedBy: teacherId, ...snapshots, ...(enrollmentEnd && { enrollmentEnd }) } },
       { session, returnDocument: "after" }
     ).lean();
     if (!doc) throw new AppError("Only DRAFT or NEED_CHANGES classes can be submitted", "CLASS_NOT_SUBMITTABLE", 409);
@@ -497,7 +520,7 @@ const submitClass = async (teacherId, classId, options = {}) => {
 };
 
 const listMyClasses = async (teacherId, query, paging) => {
-  const filter = { teacherId, ...NOT_DELETED };
+  const filter = { teacherId, isDemo: { $ne: true }, ...NOT_DELETED };
   if (query.status) filter.status = { $in: String(query.status).split(",") };
   const [items, total] = await Promise.all([
     Class.find(filter).sort({ createdAt: -1 }).skip(paging.skip).limit(paging.pageSize).lean(),
@@ -509,7 +532,11 @@ const listMyClasses = async (teacherId, query, paging) => {
 const getMyClass = async (teacherId, classId) => {
   const cls = await getOwnClass(teacherId, classId);
   const sessions = await Session.find({ classId: cls._id }).sort({ startDatetime: 1 }).lean();
-  return { ...withoutReviewer(cls.toObject()), sessions };
+  const enrollmentPolicy = await require("./classEnrollmentService").describeEnrollmentPolicy(cls, sessions);
+  return {
+    ...withoutReviewer(cls.toObject()), sessions, enrollmentPolicy,
+    standardSessionCount: hasEnrollmentPolicy(cls) ? await standardSessionCount(cls.courseId, cls.syllabusVersionId) || null : null,
+  };
 };
 
 // FR-TEA-13 / FR-TEA-14

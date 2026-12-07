@@ -39,7 +39,7 @@ const signLiveKitToken = (config, { identity, name, metadata, grant, ttlSeconds 
  * HOST (Teacher) can moderate the room; PARTICIPANT (Student) can publish and subscribe.
  * The token expires when the Session ends (NFR-12).
  */
-const createJoinToken = ({ roomId, sessionId, userId, displayName, role, expiresAt, firstJoinDeadlineAt = null }) => {
+const createJoinToken = ({ roomId, sessionId, userId, displayName, role, expiresAt, firstJoinDeadlineAt = null, canModerate = role === "HOST" }) => {
   const config = getLiveKitConfig();
   if (!config) {
     return {
@@ -65,7 +65,7 @@ const createJoinToken = ({ roomId, sessionId, userId, displayName, role, expires
       grant: {
         room: roomId,
         roomJoin: true,
-        roomAdmin: role === "HOST",
+        roomAdmin: canModerate,
         canPublish: true,
         canSubscribe: true,
         canPublishData: true,

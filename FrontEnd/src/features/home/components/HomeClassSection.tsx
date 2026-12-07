@@ -7,6 +7,12 @@ import ClassCard from "./ClassCard";
 import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
 import { getInitials, toHomeClassItem } from "../hooks/useHomeData";
 
+// The teacher's real rating when the Backend ranked the list; never a neutral prior shown as stars
+const featuredRating = (item: ClassDiscoveryItem) => {
+  const { rating, ratingCount } = toHomeClassItem(item);
+  return ratingCount ? `${rating.toFixed(1)} (${ratingCount} đánh giá)` : "Chưa có đánh giá";
+};
+
 export interface HomeClassFilter {
   label: string;
   match: (item: ClassDiscoveryItem) => boolean;
@@ -84,7 +90,7 @@ export default function HomeClassSection({
               to={`/classes/${featured.id}`}
               badge={featuredBadge}
               levelBadge={(featured.gradeLevel ? featured.gradeLabel : featured.subjectName || "Lớp live").toUpperCase()}
-              rating={`${featured.ratingAverage.toFixed(1)} (${featured.ratingCount} đánh giá)`}
+              rating={featuredRating(featured)}
               title={featured.className}
               teacherName={featured.teacherName}
               teacherInitials={getInitials(featured.teacherName)}
