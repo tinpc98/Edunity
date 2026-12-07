@@ -145,7 +145,7 @@ export function PaymentErrorState({
                   href={checkoutUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="bg-indigo-600 font-semibold rounded-lg"
+                  className="bg-[#0D9488] hover:bg-[#0F766E] font-semibold rounded-lg border-none"
                   data-testid="payment-error-open-checkout-url"
                 >
                   Mở trang thanh toán payOS

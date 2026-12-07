@@ -625,10 +625,12 @@ export default function AdminCoursesPage() {
             </Empty>
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <Table<Course>
             columns={columns}
             dataSource={coursesData.items}
             rowKey="id"
+            scroll={{ x: 960 }}
             tableLayout="fixed"
             pagination={{
               current: coursesData.page,
@@ -638,6 +640,7 @@ export default function AdminCoursesPage() {
               onChange: (p) => updateSearchParams({ page: String(p) }),
             }}
           />
+          </div>
         )}
       </AdminTableCard>
 
@@ -666,7 +669,7 @@ export default function AdminCoursesPage() {
           className="mt-4"
         >
           {!editingCourse && (
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Form.Item
                 name="categoryId"
                 label="Danh mục cha"
@@ -703,7 +706,7 @@ export default function AdminCoursesPage() {
             <Input placeholder="vd: Toán nâng cao lớp 10, Luyện thi IELTS 6.5+..." />
           </Form.Item>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Form.Item
               name="gradeLevel"
               label="Khối lớp"
@@ -756,8 +759,8 @@ export default function AdminCoursesPage() {
             <Form.Item name="status" label="Trạng thái khóa học">
               <Select
                 options={[
-                  { value: "ACTIVE", label: "Hoạt động (ACTIVE)" },
-                  { value: "INACTIVE", label: "Tạm ngưng (INACTIVE)" },
+                  { value: "ACTIVE", label: "Đang hoạt động" },
+                  { value: "INACTIVE", label: "Tạm ngưng" },
                 ]}
               />
             </Form.Item>

@@ -57,7 +57,7 @@ function Section({ index, title, hint, children }: { index: number; title: strin
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
       <h2 className="flex items-center gap-3 text-lg font-extrabold text-slate-900">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-bold text-white">{index}</span>
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0D9488] text-sm font-bold text-white">{index}</span>
         {title}
       </h2>
       {hint && <p className="mt-1 text-xs leading-5 text-slate-500">{hint}</p>}
@@ -222,8 +222,8 @@ export default function TeacherQualificationPage() {
   if (!isTeacher) {
     return (
       <main className="site-container flex min-h-[calc(100vh-72px)] items-center justify-center py-14">
-        <section className="w-full max-w-[560px] rounded-2xl border border-slate-100 bg-white p-9 text-center shadow-[0_18px_50px_rgba(79,70,229,0.10)]">
-          <FileTextOutlined className="text-4xl text-indigo-600" />
+        <section className="w-full max-w-[560px] rounded-2xl border border-[#D6E5E2] bg-white p-9 text-center shadow-[0_18px_50px_rgba(13,148,136,0.10)]">
+          <FileTextOutlined className="text-4xl text-[#0D9488]" />
           <h1 className="mt-4 text-2xl font-extrabold text-slate-900">Hồ sơ giảng dạy</h1>
           <p className="mt-2 text-sm leading-6 text-slate-500">
             {isAuthenticated
@@ -233,7 +233,7 @@ export default function TeacherQualificationPage() {
           {!isAuthenticated && (
             <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
               <Link to={`${ROUTES.AUTH.LOGIN}?redirect=${encodeURIComponent(ROUTES.AUTH.TEACHER_QUALIFICATION)}`}>
-                <Button type="primary" className="bg-indigo-600">Đăng nhập</Button>
+                <Button type="primary" className="bg-[#0D9488] hover:bg-[#0F766E] border-none">Đăng nhập</Button>
               </Link>
               <Link to={ROUTES.AUTH.TEACHER_REGISTER}><Button>Đăng ký giáo viên</Button></Link>
             </div>
@@ -256,7 +256,7 @@ export default function TeacherQualificationPage() {
     <main className="site-container py-10 sm:py-14">
       <div className="mx-auto w-full max-w-[820px]">
         <div className="mb-6">
-          <p className="mb-3 text-sm font-semibold tracking-wide text-indigo-600">Bước 2/2 · Hồ sơ giảng dạy</p>
+          <p className="mb-3 text-sm font-semibold tracking-wide text-[#0F766E]">Bước 2/2 · Hồ sơ giảng dạy</p>
           <h1 className="text-3xl font-black tracking-tight text-slate-900">Hồ sơ giảng dạy</h1>
           <p className="mt-2 max-w-[640px] text-sm leading-6 text-slate-500">
             Edunity xét duyệt hồ sơ này trước khi mở quyền tạo lớp. Ảnh CCCD và bằng cấp được lưu riêng tư, chỉ Ban quản trị xem được.
@@ -300,7 +300,7 @@ export default function TeacherQualificationPage() {
           >
             <Section index={1} title="Ảnh đại diện & giấy tờ xác thực" hint="Ảnh đại diện hiển thị công khai trên trang giáo viên. CCCD và bằng cấp chỉ Ban quản trị xem.">
               <Form.Item
-                label={<span><UserOutlined className="mr-1.5 text-indigo-600" />Ảnh đại diện</span>}
+                label={<span><UserOutlined className="mr-1.5 text-[#0D9488]" />Ảnh đại diện</span>}
                 name="avatar"
                 valuePropName="fileList"
                 getValueFromEvent={normFileList}
@@ -316,7 +316,7 @@ export default function TeacherQualificationPage() {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <Form.Item
-                  label={<span><IdcardOutlined className="mr-1.5 text-indigo-600" />CCCD mặt trước</span>}
+                  label={<span><IdcardOutlined className="mr-1.5 text-[#0D9488]" />CCCD mặt trước</span>}
                   name="identityFront"
                   valuePropName="fileList"
                   getValueFromEvent={normFileList}
@@ -340,7 +340,7 @@ export default function TeacherQualificationPage() {
               </div>
 
               <Form.Item
-                label={<span><SafetyCertificateOutlined className="mr-1.5 text-indigo-600" />Bằng tốt nghiệp / Thẻ sinh viên</span>}
+                label={<span><SafetyCertificateOutlined className="mr-1.5 text-[#0D9488]" />Bằng tốt nghiệp / Thẻ sinh viên</span>}
                 name="degreeFile"
                 valuePropName="fileList"
                 getValueFromEvent={normFileList}
@@ -349,7 +349,7 @@ export default function TeacherQualificationPage() {
                 className="mb-0"
               >
                 <Upload.Dragger accept={PRIVATE_DOCUMENT_ACCEPT} beforeUpload={beforeDocumentUpload} maxCount={1} listType="text">
-                  <p className="ant-upload-drag-icon"><InboxOutlined className="text-indigo-600" /></p>
+                  <p className="ant-upload-drag-icon"><InboxOutlined className="text-[#0D9488]" /></p>
                   <p className="ant-upload-text">Chọn hoặc kéo tệp vào đây</p>
                 </Upload.Dragger>
               </Form.Item>
@@ -492,13 +492,13 @@ export default function TeacherQualificationPage() {
                 loading={submitMutation.isPending}
                 disabled={saveDraftMutation.isPending}
                 size="large"
-                className="h-12 flex-1 rounded-lg bg-indigo-600 font-bold shadow-sm shadow-indigo-200 hover:bg-indigo-700"
+                className="h-12 flex-1 rounded-lg bg-[#0D9488] font-bold shadow-sm shadow-teal-200 hover:bg-[#0F766E] border-none"
               >
                 {submitMutation.isPending ? "Đang tải tài liệu & gửi hồ sơ..." : "Gửi hồ sơ xét duyệt"}
               </Button>
             </div>
             <p className="text-center text-xs text-slate-400">
-              Lưu nháp chỉ giữ dòng giới thiệu và phần giới thiệu chi tiết. Bạn có thể bổ sung sau tại <Link to={ROUTES.TEACHER.PROFILE} className="font-semibold text-indigo-600">Hồ sơ giáo viên</Link>.
+              Lưu nháp chỉ giữ dòng giới thiệu và phần giới thiệu chi tiết. Bạn có thể bổ sung sau tại <Link to={ROUTES.TEACHER.PROFILE} className="font-semibold text-[#0F766E]">Hồ sơ giáo viên</Link>.
             </p>
           </Form>
         )}

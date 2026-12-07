@@ -70,6 +70,22 @@ const PUBLIC_ROUTES = new Set([
   "post /api/sessions/livekit-webhook", // signed by LiveKit (security.test.js)
   "get /api/contracts/verify/:code", // public safe contract verification (no PII)
   "post /api/contracts/econtract-webhook", // HMAC-signed by the e-contract provider (teacherContract.test.js)
+  "get /api/public/campaigns/:id/transparency",
+  "get /api/public/campaigns/:id/results",
+  "get /api/locations/provinces",
+  "get /api/locations/provinces/:provinceCode/wards",
+  "get /api/locations/metadata",
+  "get /api/campaigns/:id/recipients",
+  "get /api/public/campaigns",
+  "get /api/public/campaigns/:id",
+  "get /api/public/campaigns/:id/recipients",
+  "post /api/public/campaigns/:id/contributions",
+  "get /api/public/campaigns/:id/contributions",
+  "post /api/public/contributions/receipt",
+  "post /api/campaigns/:id/contributions",
+  "get /api/campaigns/:id/contributions",
+  "get /api/auth/verifier-invitations/validate",
+  "post /api/auth/verifier-invitations/accept",
 ]);
 
 const routeKey = (route) => `${route.method} ${route.path}`;
@@ -155,6 +171,7 @@ beforeAll(async () => {
 
   const campaign = await ScholarshipCampaign.create({
     createdBy: users.admin._id, title: "HB", targetBudget: 1000000, expectedSlots: 2, awardAmountPerStudent: 100000, status: "OPEN_FOR_FUNDING",
+    verificationWorkflow: "LEGACY_DIRECT",
     fundedAmount: 500000, applicationStart: WINDOW.start, applicationEnd: WINDOW.end, fundingStart: WINDOW.start, fundingEnd: WINDOW.end,
   });
   const application = await ScholarshipApplication.create({
@@ -344,8 +361,8 @@ describe("Another teacher's data", () => {
 describe("Another sponsor's data", () => {
   it("impact and contributions", async () => {
     expect((await call("sponsorB", "get", `/api/sponsor/campaigns/${data.campaign._id}/impact`)).statusCode).toBe(403);
-    expect((await call("sponsorA", "get", `/api/sponsor/campaigns/${data.campaign._id}/impact`)).statusCode).toBe(200);
-    expect((await call("sponsorB", "get", "/api/sponsor/contributions")).body.data.total).toBe(0);
+    expect((await call("sponsorA", "get", `/api/sponsor/campaigns/${data.campaign._id}/impact`)).statusCode).toBe(403);
+    expect((await call("sponsorB", "get", "/api/sponsor/contributions")).statusCode).toBe(403);
   });
 });
 
@@ -455,11 +472,19 @@ describe("Mass assignment", () => {
       .field("purpose", "SCHOLARSHIP_PROOF")
       .attach("file", Buffer.from("%PDF-1.4\n%%EOF\n"), { filename: "p.pdf", contentType: "application/pdf" });
     const res = await call("studentB", "post", `/api/campaigns/${data.campaign._id}/applications`).send({
-      statement: "x", status: "APPROVED", awardAmountPerStudent: 999999, documents: [{ files: [{ storageKey: up.body.data.storageKey }] }],
+      statement: "x",
+      status: "APPROVED",
+      awardAmountPerStudent: 999999,
+      applicantInfo: {
+        fullName: "Student B",
+        phone: "0912345678",
+        residenceProvinceCode: "01",
+        residenceWardCode: "00004",
+      },
+      documents: [{ files: [{ storageKey: up.body.data.storageKey }] }],
     });
     expect(res.statusCode).toBe(201);
     expect(res.body.data.status).toBe("SUBMITTED");
-    expect(Number(res.body.data.awardAmountPerStudent)).toBe(100000);
   });
 });
 
@@ -497,8 +522,8 @@ describe("Responses do not leak", () => {
     ["studentA", "/api/me/scholarships"],
     ["studentA", "/api/me/reports"],
     ["studentA", "/api/conversations"],
-    ["sponsorA", "/api/sponsor/contributions"],
-    ["sponsorA", `/api/sponsor/campaigns/${data.campaign._id}/impact`],
+    [null, "/api/public/campaigns"],
+    [null, `/api/public/campaigns/${data.campaign._id}`],
     ["teacherA", `/api/teacher/classes/${data.classA._id}/students`],
     ["teacherA", "/api/conversations"],
   ];

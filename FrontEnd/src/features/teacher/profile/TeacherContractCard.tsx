@@ -190,7 +190,7 @@ export default function TeacherContractCard() {
                       {contract.contractCode}
                     </span>
                     <Tag color={meta.color} className="!m-0 font-bold text-xs">
-                      {meta.label} ({contract.lifecycleStatus || meta.lifecycleLabel})
+                      {meta.label}
                     </Tag>
                     <Tag color="cyan" className="!m-0 text-xs font-medium">
                       90% GV / 10% Edunity

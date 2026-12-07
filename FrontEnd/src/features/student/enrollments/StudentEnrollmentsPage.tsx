@@ -229,18 +229,18 @@ export default function StudentEnrollmentsPage() {
                           </Tag>
                         )}
                         {enrollment.paymentSource === "DIRECT_PAYMENT" && (
-                          <Tag color="purple" className="text-[10px] font-bold border-none">
+                          <Tag color="cyan" className="text-[10px] font-bold border-none">
                             THANH TOÁN TRỰC TIẾP
                           </Tag>
                         )}
                         {enrollment.paymentSource === "SCHOLARSHIP" && (
-                          <Tag color="emerald" className="text-[10px] font-bold border-none">
+                          <Tag color="green" className="text-[10px] font-bold border-none">
                             HỌC BỔNG TOÀN PHẦN
                           </Tag>
                         )}
                         {enrollment.paymentSource === "MIXED" && (
                           <Tag color="gold" className="text-[10px] font-bold border-none">
-                            ĐỒNG CHI TRẢ (MIXED)
+                            ĐỒNG CHI TRẢ
                           </Tag>
                         )}
                       </div>
@@ -289,7 +289,7 @@ export default function StudentEnrollmentsPage() {
                   </div>
 
                   {/* Right: Actions */}
-                  <div className="flex items-center gap-2.5 self-end md:self-center shrink-0">
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 self-end md:self-center shrink-0">
                     {isConfirmed && (
                       <Link to={`/student/classes/${enrollment.classId}`}>
                         <Button

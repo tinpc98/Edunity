@@ -14,7 +14,7 @@ export function PaymentInstructions({ purpose = "TUITION" }: PaymentInstructions
       data-testid="payment-instructions"
     >
       <div className="font-bold text-slate-800 flex items-center gap-1.5 text-[13px]">
-        <InfoCircleOutlined className="text-indigo-600" />
+        <InfoCircleOutlined className="text-[#0D9488]" />
         Hướng dẫn chuyển khoản VietQR an toàn
       </div>
       <ol className="list-decimal list-inside space-y-1.5 leading-relaxed">

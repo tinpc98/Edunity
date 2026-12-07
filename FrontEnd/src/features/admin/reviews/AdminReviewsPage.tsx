@@ -1,9 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  Card,
   Table,
-  Tag,
   Button,
   Input,
   Select,
@@ -31,9 +29,17 @@ import {
   HistoryOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
-import AdminPageHeader from "../../../components/admin/AdminPageHeader";
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 import { reviewService } from "../../../services/review.service";
 import type { AdminReviewItem, AdminReviewDetail } from "../../../types/communication";
+
+const AUDIT_REVIEW_ACTION_LABELS: Record<string, string> = {
+  HIDE: "Ẩn bình luận",
+  UNHIDE: "Hiển thị lại",
+  DELETE: "Chuyển vào thùng rác",
+};
 
 export default function AdminReviewsPage() {
   const queryClient = useQueryClient();
@@ -184,6 +190,7 @@ export default function AdminReviewsPage() {
     {
       title: "Nội dung bình luận",
       key: "comment",
+      width: 260,
       render: (_: any, record: AdminReviewItem) => (
         <div className="space-y-1 max-w-md">
           <div className="text-xs text-slate-700 line-clamp-2">
@@ -206,51 +213,43 @@ export default function AdminReviewsPage() {
       title: "Đánh giá",
       dataIndex: "rating",
       key: "rating",
-      width: 100,
+      width: 125,
       align: "center" as const,
       render: (rating: number) => (
-        <Tag color="gold" className="font-bold flex items-center justify-center gap-1 w-14 mx-auto">
-          <StarFilled className="text-amber-500 text-xs" />
+        <span className="inline-flex items-center justify-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold text-xs tabular-nums">
+          <StarFilled className="text-amber-500 text-[11px]" />
           <span>{rating}/5</span>
-        </Tag>
+        </span>
       ),
     },
     {
       title: "Trạng thái",
       key: "status",
-      width: 130,
+      width: 135,
       align: "center" as const,
       render: (_: any, record: AdminReviewItem) => {
         if (record.isDeleted) {
-          return (
-            <Tag color="red" className="font-semibold text-xs">
-              Thùng rác
-            </Tag>
-          );
+          return <AdminStatusBadge label="Thùng rác" type="error" />;
         }
         if (record.isHidden) {
           return (
             <Tooltip title={record.hideReason ? `Lý do: ${record.hideReason}` : "Đang bị ẩn"}>
-              <Tag color="orange" icon={<EyeInvisibleOutlined />} className="font-semibold text-xs">
-                Đã ẩn
-              </Tag>
+              <span>
+                <AdminStatusBadge label="Đã ẩn" type="warning" />
+              </span>
             </Tooltip>
           );
         }
-        return (
-          <Tag color="cyan" icon={<CheckCircleOutlined />} className="font-semibold text-xs">
-            Hiển thị
-          </Tag>
-        );
+        return <AdminStatusBadge label="Hiển thị" type="success" />;
       },
     },
     {
       title: "Ngày đăng",
       dataIndex: "createdAt",
       key: "createdAt",
-      width: 140,
+      width: 145,
       render: (val: string) => (
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-[#64748B] tabular-nums whitespace-nowrap">
           {val ? dayjs(val).format("DD/MM/YYYY HH:mm") : "—"}
         </span>
       ),
@@ -258,19 +257,19 @@ export default function AdminReviewsPage() {
     {
       title: "Thao tác",
       key: "actions",
-      width: 190,
+      width: 210,
       align: "center" as const,
       render: (_: any, record: AdminReviewItem) => (
-        <div className="flex items-center justify-center gap-1">
+        <div className="flex items-center justify-center gap-1.5">
           <Tooltip title="Xem chi tiết & lịch sử kiểm duyệt">
-            <Button
-              size="small"
-              icon={<EyeOutlined />}
+            <button
+              type="button"
               onClick={() => handleOpenDetail(record)}
-              className="border-[#D6E5E2] text-slate-700 hover:text-[#0D9488] hover:border-[#0D9488] rounded-lg text-xs"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
             >
-              Chi tiết
-            </Button>
+              <EyeOutlined className="text-[11px]" />
+              <span>Chi tiết</span>
+            </button>
           </Tooltip>
 
           {!record.isDeleted && (
@@ -284,7 +283,7 @@ export default function AdminReviewsPage() {
                       setUnhideTarget(record);
                       setIsUnhideModalOpen(true);
                     }}
-                    className="bg-[#0D9488] hover:bg-[#0B746C] text-white rounded-lg text-xs font-medium"
+                    className="rounded-lg text-xs font-medium"
                   >
                     Hiện lại
                   </Button>
@@ -326,46 +325,59 @@ export default function AdminReviewsPage() {
   ];
 
   return (
-    <div className="flex flex-col gap-6 w-full pb-10">
-      {/* Header */}
-      <AdminPageHeader
-        eyebrow="Vận hành lớp học"
-        eyebrowIcon={<CommentOutlined />}
-        title="Quản lý đánh giá và bình luận"
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<CommentOutlined />}
+        title="Đánh giá & Bình luận"
+        crumb="Đánh giá & Bình luận"
         description="Kiểm duyệt, ẩn hoặc khôi phục các đánh giá và bình luận của học viên đối với lớp học và giảng viên."
         extra={
           <Button
             icon={<ReloadOutlined spin={isFetching} />}
             onClick={() => refetch()}
-            className="border-[#D6E5E2] text-[#0F766E] hover:border-[#0D9488] font-medium rounded-xl h-10"
+            loading={isFetching}
+            className="rounded-xl"
           >
             Làm mới
           </Button>
         }
       />
 
-      {/* Main Filter & Table Card */}
-      <Card className="rounded-2xl shadow-xs border-[#D6E5E2] p-2 bg-white">
-        {/* Filter Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-[#F0FDFA]">
-          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-            {/* Status Filter */}
+      <AdminTableCard>
+        <AdminFilterBar
+          title="Bộ lọc đánh giá và bình luận"
+          gridClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-[200px_180px_minmax(0,1fr)_auto]"
+          hasFilter={statusFilter !== "ALL" || Boolean(ratingFilter) || Boolean(searchKeyword)}
+          onReset={() => {
+            setStatusFilter("ALL");
+            setRatingFilter(undefined);
+            setSearchKeyword("");
+            setCurrentPage(1);
+          }}
+          summary={
+            <>
+              Tổng số <span className="font-semibold text-[#0F766E]">{data?.total ?? 0}</span> đánh giá
+            </>
+          }
+        >
+          <AdminFilterField label="Trạng thái">
             <Select
               value={statusFilter}
               onChange={(val) => {
                 setStatusFilter(val);
                 setCurrentPage(1);
               }}
-              className="w-full sm:w-[180px] h-10 font-semibold"
+              className="w-full"
               options={[
                 { value: "ALL", label: "Tất cả trạng thái" },
-                { value: "VISIBLE", label: "🟢 Đang hiển thị" },
-                { value: "HIDDEN", label: "🟡 Đã ẩn" },
-                { value: "REPORTED", label: "🔴 Bị báo cáo vi phạm" },
+                { value: "VISIBLE", label: "Đang hiển thị" },
+                { value: "HIDDEN", label: "Đã ẩn" },
+                { value: "REPORTED", label: "Bị báo cáo vi phạm" },
               ]}
             />
+          </AdminFilterField>
 
-            {/* Rating Filter */}
+          <AdminFilterField label="Số sao">
             <Select
               value={ratingFilter}
               onChange={(val) => {
@@ -373,89 +385,87 @@ export default function AdminReviewsPage() {
                 setCurrentPage(1);
               }}
               allowClear
-              placeholder="Lọc theo số sao"
-              className="w-full sm:w-[150px] h-10"
+              placeholder="Tất cả mức sao"
+              className="w-full"
               options={[
-                { value: 5, label: "⭐⭐⭐⭐⭐ (5 sao)" },
-                { value: 4, label: "⭐⭐⭐⭐ (4 sao)" },
-                { value: 3, label: "⭐⭐⭐ (3 sao)" },
-                { value: 2, label: "⭐⭐ (2 sao)" },
-                { value: 1, label: "⭐ (1 sao)" },
+                { value: 5, label: "5 sao" },
+                { value: 4, label: "4 sao" },
+                { value: 3, label: "3 sao" },
+                { value: 2, label: "2 sao" },
+                { value: 1, label: "1 sao" },
               ]}
             />
+          </AdminFilterField>
 
-            {/* Keyword Search */}
+          <AdminFilterField label="Từ khóa">
             <Input
               placeholder="Tìm theo nội dung bình luận..."
-              prefix={<SearchOutlined className="text-[#0D9488] mr-1" />}
+              prefix={<SearchOutlined className="text-[#64748B]" />}
               value={searchKeyword}
               onChange={(e) => {
                 setSearchKeyword(e.target.value);
                 setCurrentPage(1);
               }}
               allowClear
-              className="w-full sm:w-[280px] h-10 rounded-xl border-[#D6E5E2]"
+              className="w-full rounded-xl"
             />
-          </div>
+          </AdminFilterField>
+        </AdminFilterBar>
 
-          <div className="text-xs text-slate-500 font-medium">
-            Tổng số đánh giá:{" "}
-            <strong className="text-[#0D9488] text-sm font-bold">{data?.total ?? 0}</strong>
-          </div>
+        <div className="overflow-x-auto">
+          <Table
+            rowKey="id"
+            columns={columns}
+            dataSource={data?.items || []}
+            loading={isLoading}
+            scroll={{ x: 960 }}
+            locale={{
+              emptyText: isError ? (
+                <div className="py-12 text-center">
+                  <ExclamationCircleOutlined className="text-3xl text-red-500 mb-2" />
+                  <div className="font-bold text-[#163B40] text-base">Không thể tải danh sách đánh giá</div>
+                  <div className="text-xs text-[#64748B] mt-1 max-w-sm mx-auto">
+                    Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại sau.
+                  </div>
+                  <Button
+                    type="primary"
+                    size="small"
+                    onClick={() => refetch()}
+                    className="mt-4 rounded-lg"
+                  >
+                    Thử lại
+                  </Button>
+                </div>
+              ) : searchKeyword.trim() || statusFilter !== "ALL" || ratingFilter ? (
+                <div className="py-12 text-center">
+                  <SearchOutlined className="text-3xl text-[#94A3B8] mb-2" />
+                  <div className="font-bold text-[#163B40] text-base">Không tìm thấy đánh giá phù hợp</div>
+                  <div className="text-xs text-[#64748B] mt-1">
+                    Không có bản ghi nào khớp với điều kiện tìm kiếm hoặc bộ lọc.
+                  </div>
+                </div>
+              ) : (
+                <div className="py-12 text-center">
+                  <CommentOutlined className="text-3xl text-[#CBD5E1] mb-2" />
+                  <div className="font-bold text-[#163B40] text-base">Chưa có đánh giá nào</div>
+                  <div className="text-xs text-[#64748B] mt-1">Chưa có học viên nào gửi đánh giá hoặc bình luận.</div>
+                </div>
+              ),
+            }}
+            pagination={{
+              current: currentPage,
+              pageSize,
+              total: data?.total || 0,
+              onChange: (p, ps) => {
+                setCurrentPage(p);
+                if (ps) setPageSize(ps);
+              },
+              showTotal: (total) => `Tổng số ${total} đánh giá`,
+              className: "px-5 pb-4",
+            }}
+          />
         </div>
-
-        {/* Table */}
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={data?.items || []}
-          loading={isLoading}
-          locale={{
-            emptyText: isError ? (
-              <div className="py-12 text-center">
-                <ExclamationCircleOutlined className="text-3xl text-red-500 mb-2" />
-                <div className="font-bold text-slate-800 text-base">Không thể tải danh sách đánh giá</div>
-                <div className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                  Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại sau.
-                </div>
-                <Button
-                  type="primary"
-                  size="small"
-                  onClick={() => refetch()}
-                  className="mt-4 bg-[#0D9488] hover:bg-[#0B746C] text-white rounded-lg"
-                >
-                  Thử lại
-                </Button>
-              </div>
-            ) : searchKeyword.trim() || statusFilter !== "ALL" || ratingFilter ? (
-              <div className="py-12 text-center">
-                <SearchOutlined className="text-3xl text-slate-400 mb-2" />
-                <div className="font-bold text-slate-800 text-base">Không tìm thấy đánh giá phù hợp</div>
-                <div className="text-xs text-slate-500 mt-1">
-                  Không có bản ghi nào khớp với điều kiện tìm kiếm hoặc bộ lọc.
-                </div>
-              </div>
-            ) : (
-              <div className="py-12 text-center">
-                <CommentOutlined className="text-3xl text-slate-300 mb-2" />
-                <div className="font-bold text-slate-800 text-base">Chưa có đánh giá nào</div>
-                <div className="text-xs text-slate-500 mt-1">Chưa có học viên nào gửi đánh giá hoặc bình luận.</div>
-              </div>
-            ),
-          }}
-          pagination={{
-            current: currentPage,
-            pageSize,
-            total: data?.total || 0,
-            onChange: (p, ps) => {
-              setCurrentPage(p);
-              if (ps) setPageSize(ps);
-            },
-            showTotal: (total) => `Tổng số ${total} đánh giá`,
-          }}
-          className="overflow-x-auto"
-        />
-      </Card>
+      </AdminTableCard>
 
       {/* Detail Modal */}
       <Modal
@@ -523,7 +533,7 @@ export default function AdminReviewsPage() {
               <Alert
                 type="error"
                 showIcon
-                message="Đánh giá đang nằm trong Thùng rác (Xóa mềm)"
+                title="Đánh giá đang nằm trong Thùng rác (Xóa mềm)"
                 description={`Xóa bởi: ${detailItem.deletedBy?.fullName || "Quản trị viên"}. Lý do: ${detailItem.deleteReason || "Chưa có lý do"}`}
                 className="rounded-xl border-red-200"
               />
@@ -532,7 +542,7 @@ export default function AdminReviewsPage() {
                 type="warning"
                 showIcon
                 icon={<EyeInvisibleOutlined />}
-                message="Đánh giá này đang bị Ẩn khỏi trang công khai"
+                title="Đánh giá này đang bị Ẩn khỏi trang công khai"
                 description={`Người ẩn: ${detailItem.hiddenBy?.fullName || "Quản trị viên"} lúc ${detailItem.hiddenAt ? dayjs(detailItem.hiddenAt).format("DD/MM/YYYY HH:mm") : "—"}. Lý do: ${detailItem.hideReason || "Nội dung không phù hợp"}`}
                 className="rounded-xl border-amber-200 bg-amber-50 text-amber-900"
               />
@@ -541,7 +551,7 @@ export default function AdminReviewsPage() {
                 type="success"
                 showIcon
                 icon={<CheckCircleOutlined />}
-                message="Đang hiển thị công khai"
+                title="Đang hiển thị công khai"
                 description="Học viên và công chúng có thể nhìn thấy đánh giá này trên trang chi tiết lớp học và giảng viên."
                 className="rounded-xl border-emerald-200"
               />
@@ -592,8 +602,21 @@ export default function AdminReviewsPage() {
                   {detailItem.reports.map((rep) => (
                     <div key={rep.id} className="p-2 rounded-lg bg-red-50 border border-red-200 text-xs space-y-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-red-800">{rep.type}</span>
-                        <Tag color={rep.status === "OPEN" ? "red" : "default"}>{rep.status}</Tag>
+                        <span className="font-bold text-red-800">
+                          {rep.type === "INAPPROPRIATE_BEHAVIOR"
+                            ? "Hành vi không phù hợp"
+                            : rep.type === "FRAUD"
+                            ? "Gian lận"
+                            : rep.type === "SPAM"
+                            ? "Nội dung rác"
+                            : rep.type === "HARASSMENT"
+                            ? "Quấy rối"
+                            : "Báo cáo vi phạm"}
+                        </span>
+                        <AdminStatusBadge
+                          label={rep.status === "OPEN" ? "Chờ xử lý" : "Đã xử lý"}
+                          type={rep.status === "OPEN" ? "error" : "neutral"}
+                        />
                       </div>
                       <div className="text-slate-700">{rep.description}</div>
                       <div className="text-[11px] text-slate-500">
@@ -614,12 +637,15 @@ export default function AdminReviewsPage() {
                 </div>
                 <div className="space-y-1.5 max-h-40 overflow-y-auto">
                   {detailItem.auditLogs.map((log) => (
-                    <div key={log.id} className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs flex items-center justify-between">
-                      <div>
-                        <Tag color="blue" className="font-mono">{log.action}</Tag>
-                        <span className="text-slate-600 ml-1">bởi {log.adminEmail}</span>
+                    <div key={log.id} className="p-2 rounded-lg bg-[#F5FAF9] border border-[#D6E5E2] text-xs flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <AdminStatusBadge
+                          label={AUDIT_REVIEW_ACTION_LABELS[log.action] || log.action}
+                          type="teal"
+                        />
+                        <span className="text-[#64748B]">bởi {log.adminEmail}</span>
                       </div>
-                      <span className="text-slate-400 text-[11px]">{dayjs(log.createdAt).format("DD/MM/YYYY HH:mm:ss")}</span>
+                      <span className="text-[#94A3B8] text-[11px] tabular-nums">{dayjs(log.createdAt).format("DD/MM/YYYY HH:mm:ss")}</span>
                     </div>
                   ))}
                 </div>
@@ -664,7 +690,7 @@ export default function AdminReviewsPage() {
             <Alert
               type="info"
               showIcon
-              message="Tự động tính lại điểm đánh giá"
+              title="Tự động tính lại điểm đánh giá"
               description="Nội dung sẽ không xuất hiện công khai. Điểm đánh giá trung bình của lớp và giảng viên sẽ được tự động cập nhật trừ bớt đánh giá này."
               className="rounded-xl border-amber-200 bg-amber-50 text-xs text-amber-900"
             />
@@ -715,7 +741,7 @@ export default function AdminReviewsPage() {
             <Alert
               type="info"
               showIcon
-              message="Khôi phục điểm số công khai"
+              title="Khôi phục điểm số công khai"
               description="Bình luận sẽ xuất hiện trở lại trên trang chi tiết lớp học và hồ sơ giảng viên. Điểm số sẽ được cộng dồn lại vào số liệu thống kê."
               className="rounded-xl border-[#CCFBF1] bg-[#F0FDFA] text-xs text-slate-700"
             />
@@ -758,8 +784,8 @@ export default function AdminReviewsPage() {
             <Alert
               type="warning"
               showIcon
-              message="Chính sách Xóa mềm an toàn"
-              description="Đánh giá sẽ được chuyển vào Thùng rác hệ thống và có thể khôi phục bất cứ lúc nào từ Admin -> Thùng rác."
+              title="Chính sách Xóa mềm an toàn"
+              description="Đánh giá sẽ được chuyển vào Thùng rác hệ thống và có thể khôi phục bất cứ lúc nào từ Quản trị -> Thùng rác."
               className="rounded-xl border-amber-200 bg-amber-50 text-xs text-amber-900"
             />
             <div>

@@ -74,7 +74,7 @@ export default function StudentScholarshipDetailPage() {
         <Alert
           type={notFound ? "warning" : "error"}
           showIcon
-          message={notFound ? "Không tìm thấy chiến dịch học bổng" : "Lỗi tải chiến dịch học bổng"}
+          title={notFound ? "Không tìm thấy chiến dịch học bổng" : "Lỗi tải chiến dịch học bổng"}
           description={notFound ? "Chiến dịch không tồn tại hoặc chưa được công bố." : "Vui lòng thử lại sau ít phút."}
           action={
             notFound ? (
@@ -149,7 +149,7 @@ export default function StudentScholarshipDetailPage() {
             {hasScope ? (
               <div className="space-y-3 text-sm">
                 {(scope?.categories?.length ?? 0) > 0 && (
-                  <div><span className="text-slate-500 mr-2">Danh mục:</span>{scope!.categories!.map((c) => <Tag key={c._id} color="purple">{c.name}</Tag>)}</div>
+                  <div><span className="text-slate-500 mr-2">Danh mục:</span>{scope!.categories!.map((c) => <Tag key={c._id} color="cyan">{c.name}</Tag>)}</div>
                 )}
                 {(scope?.subjects?.length ?? 0) > 0 && (
                   <div><span className="text-slate-500 mr-2">Môn học:</span>{scope!.subjects!.map((s) => <Tag key={s._id} color="blue">{formatSubjectLabel(s.name, s.slug)}</Tag>)}</div>
@@ -166,29 +166,33 @@ export default function StudentScholarshipDetailPage() {
 
           <Card className="rounded-2xl border-slate-200 shadow-2xs" title={<span className="text-sm font-bold">Mốc thời gian</span>}>
             <Steps
-              direction="vertical"
+              orientation="vertical"
               size="small"
               items={timeline.map((step) => ({
                 title: step.title,
-                description: `${formatDateVN(step.start)} – ${formatDateVN(step.end)}`,
+                content: `${formatDateVN(step.start)} – ${formatDateVN(step.end)}`,
                 status: getStepStatus(step.start, step.end),
               }))}
             />
           </Card>
 
-          <Card
-            className="rounded-2xl border-slate-200 shadow-2xs"
-            title={<span className="text-sm font-bold"><FileProtectOutlined className="text-teal-600 mr-2" />Hồ sơ cần chuẩn bị</span>}
-          >
-            <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700 !mb-0">
-              {REQUIRED_DOCUMENTS.map((doc) => <li key={doc}>{doc}</li>)}
-            </ul>
-          </Card>
+          {campaign.verificationWorkflow === "LEGACY_DIRECT" && (
+            <>
+              <Card
+                className="rounded-2xl border-slate-200 shadow-2xs"
+                title={<span className="text-sm font-bold"><FileProtectOutlined className="text-teal-600 mr-2" />Hồ sơ cần chuẩn bị</span>}
+              >
+                <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700 !mb-0">
+                  {REQUIRED_DOCUMENTS.map((doc) => <li key={doc}>{doc}</li>)}
+                </ul>
+              </Card>
 
-          <PaperDossierInstructionCard
-            applicationCode={blockingApp?.applicationCode}
-            compact
-          />
+              <PaperDossierInstructionCard
+                applicationCode={blockingApp?.applicationCode}
+                compact
+              />
+            </>
+          )}
         </div>
 
         <div className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
@@ -225,7 +229,7 @@ export default function StudentScholarshipDetailPage() {
                     type={blockingApp.status === "APPROVED" ? "success" : blockingApp.status === "NEED_MORE_INFORMATION" ? "warning" : "info"}
                     showIcon
                     className="rounded-xl text-xs"
-                    message={
+                    title={
                       <span>
                         Hồ sơ của bạn: <Tag color={SCHOLARSHIP_APP_STATUS_COLORS[blockingApp.status]} className="ml-1">{SCHOLARSHIP_APP_STATUS_LABELS[blockingApp.status]}</Tag>
                       </span>

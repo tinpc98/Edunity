@@ -40,6 +40,13 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   avatarUrl?: string;
+  mustChangePassword?: boolean;
+  verifierProfile?: {
+    fullName: string;
+    phone?: string;
+    position?: string;
+    avatarUrl?: string;
+  };
 }
 
 export interface LoginResponse {

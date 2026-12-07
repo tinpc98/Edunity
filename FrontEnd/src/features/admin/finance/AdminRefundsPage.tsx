@@ -19,26 +19,29 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   AuditOutlined,
-  SyncOutlined,
+  ReloadOutlined,
   SafetyCertificateOutlined,
   UploadOutlined,
   EyeOutlined,
   BankOutlined,
   TransactionOutlined,
   FileProtectOutlined,
+  ClockCircleOutlined,
+  SearchOutlined,
 } from "@ant-design/icons";
 import { financeService } from "../../../services/finance.service";
 import {
   formatVND,
   parseAmountValue,
   REFUND_REASON_LABELS,
-  REFUND_STATUS_COLORS,
   REFUND_STATUS_LABELS,
   type RefundCaseItem,
   type RefundStatus,
 } from "../../../types/payment";
-import AdminPageHeader from "../../../components/admin/AdminPageHeader";
-import AdminSectionCard from "../../../components/admin/AdminSectionCard";
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import AdminKpiCard from "../../../components/admin/AdminKpiCard";
+import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 
 const { Text, Paragraph } = Typography;
 
@@ -168,6 +171,15 @@ export default function AdminRefundsPage() {
     },
   });
 
+  const getRefundBadgeType = (st: RefundStatus) => {
+    if (st === "COMPLETED") return "success";
+    if (st === "REJECTED" || st === "CANCELLED") return "error";
+    if (st === "NEEDS_REVIEW" || st === "IN_REVIEW") return "warning";
+    if (st === "AWAITING_BANK_VERIFICATION") return "purple";
+    if (st === "APPROVED" || st === "PENDING_BANK_TRANSFER") return "teal";
+    return "neutral";
+  };
+
   // Table columns: Exactly 6 columns per requirements
   const columns = [
     {
@@ -176,13 +188,14 @@ export default function AdminRefundsPage() {
       key: "caseNumber",
       width: 175,
       render: (val: string, record: RefundCaseItem) => (
-        <Space direction="vertical" size={2}>
-          <Text strong copyable className="text-[#0F766E] font-mono text-xs whitespace-nowrap">
+        <Space orientation="vertical" size={4}>
+          <Text strong copyable className="text-[#0F766E] tabular-nums text-xs whitespace-nowrap">
             {val}
           </Text>
-          <Tag color={record.purpose === "TUITION" ? "cyan" : "purple"} className="text-[10px] px-1.5 py-0 rounded w-fit">
-            {record.purpose === "TUITION" ? "Học phí" : "Tài trợ"}
-          </Tag>
+          <AdminStatusBadge
+            label={record.purpose === "TUITION" ? "Học phí" : "Tài trợ"}
+            type={record.purpose === "TUITION" ? "teal" : "purple"}
+          />
         </Space>
       ),
     },
@@ -197,12 +210,12 @@ export default function AdminRefundsPage() {
           return <Text type="secondary" className="text-xs italic">Chưa xác minh người nhận</Text>;
         }
         return (
-          <Space direction="vertical" size={1} className="w-full">
-            <Text strong className="text-xs text-slate-800 uppercase block truncate">
+          <Space orientation="vertical" size={1} className="w-full">
+            <Text strong className="text-xs text-[#163B40] uppercase block truncate">
               {name}
             </Text>
-            <Text type="secondary" className="font-mono text-[11px] text-[#0D9488] block truncate">
-              {bank?.bankName ? `${bank.bankName} • ${maskAccountNumber(bank.accountNumber)}` : (record.recipientUserId?.email || "Chưa có STK")}
+            <Text type="secondary" className="tabular-nums text-[11px] text-[#0F766E] block truncate">
+              {bank?.bankName ? `${bank.bankName} • ${maskAccountNumber(bank.accountNumber)}` : (record.recipientUserId?.email || "Chưa có số tài khoản")}
             </Text>
           </Space>
         );
@@ -212,7 +225,7 @@ export default function AdminRefundsPage() {
       title: "Lý do hoàn tiền",
       dataIndex: "reason",
       key: "reason",
-      width: 160,
+      width: 165,
       render: (val: string) => (
         <Text strong className="text-xs text-[#163B40] block">
           {REFUND_REASON_LABELS[val] || val}
@@ -227,7 +240,7 @@ export default function AdminRefundsPage() {
       render: (_: any, record: RefundCaseItem) => {
         const amt = record.approvedAmount || record.eligibleAmount;
         return (
-          <Text strong className="text-xs text-[#0F766E] font-mono whitespace-nowrap block text-right">
+          <Text strong className="text-xs text-[#0F766E] tabular-nums whitespace-nowrap block text-right">
             {formatVND(amt)}
           </Text>
         );
@@ -237,84 +250,102 @@ export default function AdminRefundsPage() {
       title: "Trạng thái",
       dataIndex: "status",
       key: "status",
-      width: 170,
+      width: 175,
       render: (st: RefundStatus) => (
-        <Tag color={REFUND_STATUS_COLORS[st] || "default"} className="font-semibold text-xs whitespace-nowrap">
-          {REFUND_STATUS_LABELS[st] || st}
-        </Tag>
+        <AdminStatusBadge
+          label={REFUND_STATUS_LABELS[st] || st}
+          type={getRefundBadgeType(st)}
+        />
       ),
     },
     {
       title: "Thao tác",
       key: "actions",
-      width: 100,
+      width: 110,
       align: "center" as const,
       render: (_: any, record: RefundCaseItem) => (
-        <Button
-          size="small"
-          icon={<EyeOutlined />}
+        <button
+          type="button"
           onClick={() => setViewingCase(record)}
-          className="text-xs rounded-lg border-[#D6E5E2] text-[#0F766E] hover:border-[#0D9488] hover:text-[#0D9488]"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
         >
-          Chi tiết
-        </Button>
+          <EyeOutlined className="text-[11px]" />
+          <span>Chi tiết</span>
+        </button>
       ),
     },
   ];
 
   return (
-    <div className="flex flex-col gap-6 w-full pb-10">
-      {/* Mint/Teal Page Header - Streamlined without technical jargon */}
-      <AdminPageHeader
-        eyebrow="TÀI CHÍNH & ĐỐI SOÁT"
-        eyebrowIcon={<AuditOutlined />}
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<AuditOutlined />}
         title="Quản lý hoàn tiền"
+        crumb="Quản lý hoàn tiền"
         description="Theo dõi, xem xét và xử lý các hồ sơ hoàn tiền học phí và tài trợ."
         extra={
           <Button
-            icon={<SyncOutlined spin={isFetching} />}
+            icon={<ReloadOutlined spin={isFetching} />}
             onClick={() => refetch()}
             loading={isLoading}
-            className="rounded-xl border-[#D6E5E2] text-[#0F766E] hover:border-[#0D9488]"
+            className="rounded-xl"
           >
-            Làm mới danh sách
+            Làm mới
           </Button>
         }
       />
 
-      {/* Top 4 KPI Overview Cards - Streamlined Vietnamese */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Chờ xem xét</p>
-          <p className="text-2xl font-bold text-amber-600 mt-1">{needsReviewCount}</p>
-        </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Chờ chuyển tiền</p>
-          <p className="text-2xl font-bold text-orange-600 mt-1">{pendingTransferCount}</p>
-        </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Chờ xác minh hoàn tiền</p>
-          <p className="text-2xl font-bold text-purple-600 mt-1">{awaitingVerificationCount}</p>
-        </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Đã hoàn tất</p>
-          <p className="text-2xl font-bold text-emerald-600 mt-1">{completedCount}</p>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <AdminKpiCard
+          title="Chờ xem xét"
+          value={needsReviewCount}
+          icon={<ClockCircleOutlined />}
+          variant="amber"
+        />
+        <AdminKpiCard
+          title="Chờ chuyển tiền"
+          value={pendingTransferCount}
+          icon={<BankOutlined />}
+          variant="teal"
+        />
+        <AdminKpiCard
+          title="Chờ xác minh hoàn tiền"
+          value={awaitingVerificationCount}
+          icon={<SafetyCertificateOutlined />}
+          variant="sky"
+        />
+        <AdminKpiCard
+          title="Đã hoàn tất"
+          value={completedCount}
+          icon={<CheckCircleOutlined />}
+          variant="mint"
+        />
       </div>
 
-      {/* Filters & Search Toolbar */}
-      <AdminSectionCard title="Bộ lọc & Tìm kiếm hồ sơ hoàn tiền">
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2">
-            <Text strong className="text-xs text-slate-600">Trạng thái:</Text>
+      <AdminTableCard>
+        <AdminFilterBar
+          title="Bộ lọc hồ sơ hoàn tiền"
+          gridClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-[240px_minmax(0,1fr)_auto]"
+          hasFilter={status !== "ALL" || Boolean(search)}
+          onReset={() => {
+            setStatus("ALL");
+            setSearch("");
+            setPage(1);
+          }}
+          summary={
+            <>
+              Tổng số <span className="font-semibold text-[#0F766E]">{total}</span> hồ sơ hoàn tiền
+            </>
+          }
+        >
+          <AdminFilterField label="Trạng thái">
             <Select
               value={status}
               onChange={(val) => {
                 setStatus(val);
                 setPage(1);
               }}
-              style={{ width: 220 }}
-              className="rounded-xl"
+              className="w-full rounded-xl"
             >
               <Select.Option value="ALL">Tất cả trạng thái</Select.Option>
               <Select.Option value="NEEDS_REVIEW">Chờ xem xét</Select.Option>
@@ -324,38 +355,45 @@ export default function AdminRefundsPage() {
               <Select.Option value="COMPLETED">Đã hoàn tất</Select.Option>
               <Select.Option value="REJECTED">Từ chối</Select.Option>
             </Select>
-          </div>
+          </AdminFilterField>
 
-          <Input.Search
-            placeholder="Tìm theo mã hồ sơ, người nhận, số tài khoản..."
-            allowClear
-            onSearch={(val) => {
-              setSearch(val);
-              setPage(1);
+          <AdminFilterField label="Tìm kiếm">
+            <Input.Search
+              placeholder="Tìm theo mã hồ sơ, người nhận, số tài khoản..."
+              prefix={<SearchOutlined className="text-[#64748B]" />}
+              allowClear
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                if (!e.target.value) setPage(1);
+              }}
+              onSearch={(val) => {
+                setSearch(val);
+                setPage(1);
+              }}
+              className="w-full rounded-xl"
+            />
+          </AdminFilterField>
+        </AdminFilterBar>
+
+        <div className="overflow-x-auto">
+          <Table
+            dataSource={cases}
+            columns={columns}
+            rowKey="_id"
+            loading={isLoading}
+            scroll={{ x: 840 }}
+            pagination={{
+              current: page,
+              pageSize: 15,
+              total,
+              onChange: (p) => setPage(p),
+              showTotal: (tot) => `Tổng cộng ${tot} hồ sơ hoàn tiền`,
+              className: "px-5 pb-4",
             }}
-            style={{ width: 340 }}
-            className="rounded-xl"
           />
         </div>
-      </AdminSectionCard>
-
-      {/* Main Table: Clean 6 Columns */}
-      <AdminSectionCard title={`Danh sách hồ sơ hoàn tiền (${total} hồ sơ)`}>
-        <Table
-          dataSource={cases}
-          columns={columns}
-          rowKey="_id"
-          loading={isLoading}
-          scroll={{ x: 800 }}
-          pagination={{
-            current: page,
-            pageSize: 15,
-            total,
-            onChange: (p) => setPage(p),
-            showTotal: (tot) => `Tổng cộng ${tot} hồ sơ hoàn tiền`,
-          }}
-        />
-      </AdminSectionCard>
+      </AdminTableCard>
 
       {/* Redesigned Refund Detail Modal */}
       <Modal
@@ -415,21 +453,21 @@ export default function AdminRefundsPage() {
             <Button
               key="verify"
               type="primary"
-              style={{ backgroundColor: "#8b5cf6", borderColor: "#8b5cf6" }}
+              style={{ backgroundColor: "#0D9488", borderColor: "#0D9488" }}
               icon={<SafetyCertificateOutlined />}
               onClick={() => {
                 setVerifying(viewingCase);
                 setVerifyRef(viewingCase.bankTransferProof?.referenceNumber || "");
               }}
             >
-              Xác minh hoàn tiền (Four-Eyes)
+              Xác minh hoàn tiền (kiểm soát 2 cấp)
             </Button>
           ),
         ]}
         width={720}
       >
         {viewingCase && (
-          <Space direction="vertical" size="middle" style={{ width: "100%", marginTop: 8 }}>
+          <Space orientation="vertical" size="middle" style={{ width: "100%", marginTop: 8 }}>
             {/* PHẦN 1 — TỔNG QUAN */}
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#F0FDFA] border border-[#CCFBF1]">
               <div>
@@ -440,9 +478,10 @@ export default function AdminRefundsPage() {
               </div>
               <div className="text-right">
                 <span className="text-xs text-slate-500 block mb-1">Trạng thái hồ sơ:</span>
-                <Tag color={REFUND_STATUS_COLORS[viewingCase.status] || "default"} className="font-bold text-xs m-0">
-                  {REFUND_STATUS_LABELS[viewingCase.status] || viewingCase.status}
-                </Tag>
+                <AdminStatusBadge
+                  label={REFUND_STATUS_LABELS[viewingCase.status] || viewingCase.status}
+                  type={getRefundBadgeType(viewingCase.status)}
+                />
               </div>
             </div>
 
@@ -561,7 +600,7 @@ export default function AdminRefundsPage() {
                   type="warning"
                   showIcon
                   className="mt-3 text-xs"
-                  message="Không đủ điều kiện hoàn tiền mặt"
+                  title="Không đủ điều kiện hoàn tiền mặt"
                   description="Khoản thanh toán này đã được hoàn tất hoặc là suất học bổng toàn phần (chỉ hoàn nguyên hạn mức về quỹ, không hoàn tiền mặt cho học sinh)."
                 />
               )}
@@ -603,7 +642,7 @@ export default function AdminRefundsPage() {
                 <span className="text-xs font-bold text-slate-700 uppercase block mb-3">Lịch sử xử lý hồ sơ:</span>
                 <Timeline
                   items={viewingCase.auditLogs.map((log: any) => ({
-                    children: (
+                    content: (
                       <div className="text-xs">
                         <span className="font-bold text-slate-800">
                           {AUDIT_ACTION_LABELS[log.action] || log.action}
@@ -640,11 +679,11 @@ export default function AdminRefundsPage() {
         okText="Xác nhận phê duyệt"
         cancelText="Hủy"
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%", marginTop: 12 }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%", marginTop: 12 }}>
           <Alert
             type="warning"
             showIcon
-            message="Số tiền hoàn duyệt tối đa"
+            title="Số tiền hoàn duyệt tối đa"
             description={`Số tiền đủ điều kiện tối đa: ${formatVND(approving?.eligibleAmount)}. Không được duyệt vượt quá số tiền này.`}
           />
           <div>
@@ -692,7 +731,7 @@ export default function AdminRefundsPage() {
         okButtonProps={{ danger: true }}
         cancelText="Hủy"
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%", marginTop: 12 }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%", marginTop: 12 }}>
           <Text strong>Lý do từ chối (Bắt buộc):</Text>
           <Input.TextArea
             rows={4}
@@ -724,14 +763,14 @@ export default function AdminRefundsPage() {
         okText="Nộp chứng từ"
         cancelText="Hủy"
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%", marginTop: 12 }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%", marginTop: 12 }}>
           <Alert
             type="info"
-            message={`Tài khoản nhận: ${submittingProof?.beneficiaryBankAccount?.bankName} - ${submittingProof?.beneficiaryBankAccount?.accountNumber} (${submittingProof?.beneficiaryBankAccount?.accountHolderName})`}
+            title={`Tài khoản nhận: ${submittingProof?.beneficiaryBankAccount?.bankName} - ${submittingProof?.beneficiaryBankAccount?.accountNumber} (${submittingProof?.beneficiaryBankAccount?.accountHolderName})`}
             description={`Số tiền cần chuyển: ${formatVND(submittingProof?.approvedAmount || submittingProof?.eligibleAmount)}`}
           />
           <div>
-            <Text strong>Mã giao dịch ngân hàng (bankReference) *:</Text>
+            <Text strong>Mã giao dịch ngân hàng (bắt buộc):</Text>
             <Input
               placeholder="VD: FT2611100098234"
               value={bankReference}
@@ -780,11 +819,11 @@ export default function AdminRefundsPage() {
         okText="Xác nhận hoàn tất đối soát"
         cancelText="Hủy"
       >
-        <Space direction="vertical" size="middle" style={{ width: "100%", marginTop: 12 }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%", marginTop: 12 }}>
           <Alert
             type="success"
             showIcon
-            message="Xác minh chứng từ ngân hàng đối chiếu"
+            title="Xác minh chứng từ ngân hàng đối chiếu"
             description="Là người kiểm tra độc lập thứ hai, bạn xác nhận đã kiểm tra đối chiếu sao kê tài khoản ngân hàng và tiền đã thực sự được chuyển vào tài khoản người thụ hưởng."
           />
           <div>

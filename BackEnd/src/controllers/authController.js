@@ -13,8 +13,8 @@ const authTokenService = require("../services/authTokenService");
 const passwordReset = require("../services/passwordResetService");
 const { getAccessTtl } = require("../utils/jwt");
 
-// FR-STU-01, FR-TEA-01, FR-SPO-01. ADMIN accounts are never self-registered.
-const REGISTRABLE_ROLES = ["STUDENT", "TEACHER", "SPONSOR"];
+// FR-STU-01, FR-TEA-01. Role SPONSOR retired from registration. ADMIN accounts are never self-registered.
+const REGISTRABLE_ROLES = ["STUDENT", "TEACHER"];
 const SPONSOR_TYPES = ["INDIVIDUAL", "ORGANIZATION"];
 
 const buildProfile = (role, body) => {
@@ -52,6 +52,9 @@ const getProfile = (user) => {
   } else if (role === "SPONSOR" && user.sponsorProfile) {
     fullName = user.sponsorProfile.representativeName;
     avatarUrl = user.sponsorProfile.avatarUrl;
+  } else if (role === "VERIFIER" && user.verifierProfile) {
+    fullName = user.verifierProfile.fullName || user.email;
+    avatarUrl = user.verifierProfile.avatarUrl || null;
   }
 
   return { fullName, avatarUrl };
@@ -82,6 +85,13 @@ exports.resetPassword = async (req, res, next) => {
 exports.register = async (req, res, next) => {
   try {
     const { fullName, email, password, role } = req.body || {};
+    if (role === "SPONSOR") {
+      throw new AppError(
+        "Hệ thống không còn hỗ trợ đăng ký tài khoản Nhà tài trợ. Bạn có thể ủng hộ trực tiếp tại trang Chiến dịch mà không cần tạo tài khoản.",
+        "SPONSOR_REGISTRATION_RETIRED",
+        400
+      );
+    }
     if (
       isBlank(fullName) ||
       isBlank(email) ||
@@ -155,6 +165,17 @@ exports.loginWithRefreshToken = async (req, res, next) => {
     }
     authTokenService.assertAccountUsable(user);
 
+    // Prompt 03.1: Retire Sponsor login session
+    if (user.role === "SPONSOR") {
+      return res.status(403).json({
+        success: false,
+        code: "SPONSOR_PORTAL_RETIRED",
+        error: "SPONSOR_PORTAL_RETIRED",
+        message: "Phân hệ Nhà tài trợ đã được chuyển sang trang Từ thiện & Học bổng công khai. Bạn có thể quyên góp trực tiếp mà không cần đăng nhập.",
+        redirectUrl: "/charity",
+      });
+    }
+
     const { token } = await authTokenService.issueRefreshToken(user._id, requestMeta(req), user.tokenVersion || 0);
     const profile = getProfile(user);
 
@@ -169,7 +190,8 @@ exports.loginWithRefreshToken = async (req, res, next) => {
           fullName: profile.fullName,
           email: user.email,
           role: user.role,
-          avatarUrl: profile.avatarUrl
+          avatarUrl: profile.avatarUrl,
+          mustChangePassword: Boolean(user.mustChangePassword),
         }
       }
     });
@@ -231,7 +253,8 @@ exports.login = async (req, res, next) => {
           fullName: profile.fullName,
           email: user.email,
           role: user.role,
-          avatarUrl: profile.avatarUrl
+          avatarUrl: profile.avatarUrl,
+          mustChangePassword: Boolean(user.mustChangePassword),
         }
       }
     });
@@ -256,8 +279,71 @@ exports.getMe = async (req, res, next) => {
         fullName: profile.fullName,
         email: user.email,
         role: user.role,
-        avatarUrl: profile.avatarUrl
+        avatarUrl: profile.avatarUrl,
+        mustChangePassword: Boolean(user.mustChangePassword),
       }
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/change-password — Authenticated user changes own password (e.g. first-login temporary password)
+exports.changePassword = async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (
+      typeof currentPassword !== "string" ||
+      !currentPassword ||
+      typeof newPassword !== "string" ||
+      newPassword.length < MIN_PASSWORD_LENGTH ||
+      newPassword.length > MAX_PASSWORD_LENGTH
+    ) {
+      throw new AppError(
+        `Mật khẩu mới phải có từ ${MIN_PASSWORD_LENGTH} đến ${MAX_PASSWORD_LENGTH} ký tự`,
+        "VALIDATION_ERROR",
+        400,
+      );
+    }
+    if (currentPassword === newPassword) {
+      throw new AppError(
+        "Mật khẩu mới phải khác mật khẩu hiện tại",
+        "VALIDATION_ERROR",
+        400,
+      );
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      throw new AppError("User not found", "USER_NOT_FOUND", 404);
+    }
+    const valid = await verifyPasswordAsync(currentPassword, user.passwordHash);
+    if (!valid) {
+      throw new AppError(
+        "Mật khẩu hiện tại không chính xác",
+        "INVALID_CURRENT_PASSWORD",
+        400,
+      );
+    }
+
+    user.passwordHash = await hashPasswordAsync(newPassword);
+    user.mustChangePassword = false;
+    await user.save();
+
+    const profile = getProfile(user);
+    res.status(200).json({
+      success: true,
+      data: {
+        changed: true,
+        user: {
+          userId: user._id.toString(),
+          fullName: profile.fullName,
+          email: user.email,
+          role: user.role,
+          avatarUrl: profile.avatarUrl,
+          mustChangePassword: false,
+        },
+      },
     });
   } catch (err) {
     next(err);

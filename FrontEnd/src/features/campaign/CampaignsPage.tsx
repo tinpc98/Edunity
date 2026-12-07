@@ -26,10 +26,7 @@ import {
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { campaignService, campaignKeys } from "../../services/campaign.service";
-import {
-  CAMPAIGN_STATUS_LABELS,
-  CAMPAIGN_STATUS_COLORS,
-} from "../../types/campaign";
+import { getCampaignDisplayStatus } from "../../utils/campaign";
 import { formatVND } from "../../types/payment";
 
 const { Title, Paragraph } = Typography;
@@ -75,13 +72,13 @@ export default function CampaignsPage() {
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#0F766E] via-[#0D9488] to-[#14B8A6] text-white p-8 md:p-12 shadow-xl">
           <div className="relative z-10 max-w-3xl space-y-4">
             <Tag className="px-3 py-1 font-semibold text-xs tracking-wider uppercase border-0 bg-white/20 text-white">
-              Chương trình tài trợ cộng đồng
+              Chương trình từ thiện & học bổng cộng đồng
             </Tag>
             <Title level={1} className="!text-white !mb-2 font-black tracking-tight text-3xl md:text-5xl">
-              Chiến dịch Học bổng Edunity
+              Gieo yêu thương, tiếp bước đến trường
             </Title>
             <Paragraph className="!text-teal-50 text-base md:text-lg leading-relaxed">
-              Kết nối những tấm lòng nhân ái và các nhà tài trợ hảo tâm với các học sinh có hoàn cảnh khó khăn, cùng nhau xây dựng tương lai giáo dục bình đẳng và bền vững.
+              Kết nối những tấm lòng nhân ái với các em học sinh có hoàn cảnh khó khăn. Bất kỳ ai cũng có thể quyên góp trực tiếp, minh bạch 100% qua cổng VietQR.
             </Paragraph>
           </div>
           <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none translate-x-12 translate-y-12">
@@ -100,7 +97,7 @@ export default function CampaignsPage() {
               }}
               className="[&_.ant-tabs-nav]:!mb-0"
               items={[
-                { key: "OPEN_FOR_FUNDING", label: "Đang gây quỹ" },
+                { key: "OPEN_FOR_FUNDING", label: "Đang hoạt động" },
                 { key: "CLOSED", label: "Đã hoàn thành" },
                 { key: "ALL", label: "Tất cả chiến dịch" },
               ]}
@@ -156,11 +153,8 @@ export default function CampaignsPage() {
           <Row gutter={[24, 24]}>
             {filteredItems.map((campaign) => {
               const percent = campaign.fundingProgress;
-              const isClosed = campaign.status === "CLOSED";
-              const isFundingOpen =
-                campaign.status === "OPEN_FOR_FUNDING" &&
-                campaign.fundingStatus === "OPEN" &&
-                (!campaign.fundingEnd || new Date(campaign.fundingEnd).getTime() > Date.now());
+              const displayStatus = getCampaignDisplayStatus(campaign);
+              const isFundingOpen = displayStatus.isFundingOpen;
 
               return (
                 <Col xs={24} md={12} lg={8} key={campaign.id}>
@@ -171,12 +165,14 @@ export default function CampaignsPage() {
                     <div>
                       {/* Status & Deadline Header */}
                       <div className="flex items-center justify-between gap-2 mb-3">
-                        <Tag
-                          color={CAMPAIGN_STATUS_COLORS[campaign.status]}
-                          className="rounded-full px-3 py-0.5 text-xs font-semibold"
-                        >
-                          {CAMPAIGN_STATUS_LABELS[campaign.status] || campaign.status}
-                        </Tag>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Tag
+                            color={displayStatus.color}
+                            className="rounded-full px-3 py-0.5 text-xs font-semibold m-0"
+                          >
+                            {displayStatus.label}
+                          </Tag>
+                        </div>
                         {campaign.fundingEnd && (
                           <span className="text-[11px] text-slate-500 flex items-center gap-1 font-medium">
                             <ClockCircleOutlined className="text-[#0D9488]" />
@@ -241,31 +237,39 @@ export default function CampaignsPage() {
                       </div>
                     </div>
 
-                    {/* Dual Action Buttons: Xem chi tiết & Quyên góp */}
+                    {/* Action Footer */}
                     <div className="pt-3 border-t border-[#D6E5E2]/60 flex items-center gap-2">
                       <Link to={`/campaigns/${campaign.id}`} className="flex-1">
                         <Button
                           block
-                          className="rounded-xl font-medium h-9 text-xs border-[#D6E5E2] text-slate-700 hover:text-[#0D9488]"
-                        >
-                          Xem chi tiết
-                        </Button>
-                      </Link>
-                      <Link to={`/campaigns/${campaign.id}`} className="flex-1">
-                        <Button
-                          type="primary"
-                          block
-                          disabled={!isFundingOpen}
-                          icon={<HeartOutlined />}
-                          className={`rounded-xl font-semibold h-9 text-xs border-none shadow-xs ${
+                          className={`rounded-xl font-semibold h-9 text-xs ${
                             isFundingOpen
-                              ? "bg-[#0D9488] hover:bg-[#0B746C]"
-                              : "bg-slate-200 text-slate-400 cursor-not-allowed"
+                              ? "border-[#D6E5E2] text-slate-700 hover:text-[#0D9488]"
+                              : "bg-[#F0FDFA] border-[#99F6E4] text-[#0F766E] hover:bg-[#CCFBF1]"
                           }`}
                         >
-                          {isFundingOpen ? "Quyên góp" : isClosed ? "Đã đóng" : "Tạm dừng"}
+                          {isFundingOpen
+                            ? "Xem chi tiết"
+                            : displayStatus.phaseKey === "REPORT_PUBLISHED" ||
+                                displayStatus.phaseKey === "DISBURSED"
+                              ? "Xem kết quả & Minh bạch"
+                              : displayStatus.isApplicationsOpen
+                                ? "Xem chi tiết & Nộp hồ sơ"
+                                : "Xem chi tiết chiến dịch"}
                         </Button>
                       </Link>
+                      {isFundingOpen && (
+                        <Link to={`/campaigns/${campaign.id}`} className="flex-1">
+                          <Button
+                            type="primary"
+                            block
+                            icon={<HeartOutlined />}
+                            className="rounded-xl font-semibold h-9 text-xs border-none shadow-xs bg-[#0D9488] hover:bg-[#0B746C]"
+                          >
+                            Quyên góp
+                          </Button>
+                        </Link>
+                      )}
                     </div>
                   </Card>
                 </Col>

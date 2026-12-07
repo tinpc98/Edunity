@@ -212,10 +212,11 @@ export default function AdminClassesPage() {
                 </Space>
               ),
               children: (
-                <div>
+                <div className="overflow-x-auto">
                   <Table
                     rowKey="id"
                     columns={columns}
+                    scroll={{ x: 960 }}
                     dataSource={pendingData?.items || []}
                     loading={isPendingLoading}
                     pagination={{
@@ -278,9 +279,11 @@ export default function AdminClassesPage() {
                     </AdminFilterField>
                   </AdminFilterBar>
 
+                  <div className="overflow-x-auto">
                   <Table
                     rowKey="id"
                     columns={columns}
+                    scroll={{ x: 960 }}
                     dataSource={allData?.items || []}
                     loading={isAllLoading}
                     pagination={{
@@ -291,6 +294,7 @@ export default function AdminClassesPage() {
                       showTotal: (total) => `Tổng số ${total} lớp học`,
                     }}
                   />
+                  </div>
                 </div>
               ),
             },
@@ -303,7 +307,7 @@ export default function AdminClassesPage() {
         title={
           <div className="flex items-center gap-2 text-rose-600 font-bold">
             <ExclamationCircleOutlined />
-            <span>Chuyển lớp học vào Thùng rác (Soft Delete)</span>
+            <span>Chuyển lớp học vào Thùng rác</span>
           </div>
         }
         open={isDeleteModalOpen}

@@ -140,6 +140,10 @@ const validateVerifiedWebhookData = (verifiedData, webhookBody) => {
     transactionDateTime:
       typeof verifiedData.transactionDateTime === "string" ? verifiedData.transactionDateTime : null,
     description: typeof verifiedData.description === "string" ? verifiedData.description : null,
+    counterAccountName:
+      typeof verifiedData.counterAccountName === "string" && verifiedData.counterAccountName.trim()
+        ? verifiedData.counterAccountName.trim()
+        : null,
   };
 };
 
@@ -289,6 +293,11 @@ const formatWebhookProcessorResult = (
     providerReference: eventDoc ? eventDoc.providerReference : null,
     eventStatus: idempotent ? "DUPLICATE" : eventDoc ? eventDoc.eventStatus : null,
     originalEventStatus: eventDoc ? eventDoc.eventStatus : null,
+    reconciliationRequired: Boolean(
+      reconciliationDoc ||
+      (dispatchResult && dispatchResult.reconciliationRequired) ||
+      (eventDoc && eventDoc.dispatchStatus === "RECONCILIATION_REQUIRED")
+    ),
     reconciliationId: reconciliationDoc ? reconciliationDoc._id : null,
     reconciliationReason: reconciliationDoc ? reconciliationDoc.reason : null,
     reconciliationStatus: reconciliationDoc ? reconciliationDoc.status : null,
@@ -580,9 +589,9 @@ const settleVerifiedTransfer = async (routeChannelKey, verifiedData, options = {
           !options?.allowReevaluation &&
           provenance !== "SERVER_PROVIDER_QUERY" &&
           matchedIntent.expiredAt &&
-          (parsed.transactionDateTime
-            ? new Date(parsed.transactionDateTime) > new Date(matchedIntent.expiredAt)
-            : new Date(matchedIntent.expiredAt) <= now)
+          (new Date(matchedIntent.expiredAt) <= now ||
+            (parsed.transactionDateTime &&
+              new Date(parsed.transactionDateTime) > new Date(matchedIntent.expiredAt)))
         ) {
           eventStatus = "EXPIRED_PAYMENT";
           reconciliationReason =
@@ -615,6 +624,7 @@ const settleVerifiedTransfer = async (routeChannelKey, verifiedData, options = {
       transactionDateTime: parsed.transactionDateTime,
       maskedReceiverAccount: maskAccountNumber(parsed.accountNumber),
       description: parsed.description ? String(parsed.description).slice(0, 50) : null,
+      counterAccountName: parsed.counterAccountName || null,
     };
 
     const isTuitionMatch = matchedIntent && actualIntentPurpose === "TUITION";

@@ -206,7 +206,7 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
 
     // 2. Role check -> must be STUDENT
     if (user.role !== "STUDENT") {
-      message.error("Chỉ tài khoản học viên (Student) mới có thể đăng ký lớp học.");
+      message.error("Chỉ tài khoản học viên mới có thể đăng ký lớp học.");
       return;
     }
 
@@ -346,7 +346,7 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
           disabled
           className="font-medium text-xs h-12 rounded-xl w-full bg-slate-100 text-slate-400"
         >
-          Chỉ dành cho tài khoản học viên (Student)
+          Chỉ dành cho tài khoản học viên
         </Button>
       ) : isFull ? (
         <Button

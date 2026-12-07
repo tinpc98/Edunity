@@ -16,6 +16,8 @@ const guardianInfoSchema = new Schema(
     relationship: { type: String, enum: GUARDIAN_RELATIONSHIPS },
     phone: { type: String, trim: true },
     email: { type: String, trim: true, lowercase: true, default: null },
+    photoUrl: { type: String, trim: true, default: null },
+    avatarUrl: { type: String, trim: true, default: null },
     occupation: { type: String, trim: true, default: null },
     address: { type: String, trim: true, default: null },
     nationalIdLast4: { type: String, trim: true, default: null },
@@ -29,12 +31,24 @@ const guardianInfoSchema = new Schema(
 const applicantInfoSchema = new Schema(
   {
     fullName: { type: String, trim: true, default: null },
+    dob: { type: Date, default: null },
     phone: { type: String, trim: true, default: null },
     email: { type: String, trim: true, lowercase: true, default: null },
+    photoUrl: { type: String, trim: true, default: null },
+    avatarUrl: { type: String, trim: true, default: null },
+    // Normalized residence boundaries (QĐ 19/2025/QĐ-TTg)
+    residenceProvinceCode: { type: String, trim: true, default: null },
+    residenceProvinceName: { type: String, trim: true, default: null },
+    residenceWardCode: { type: String, trim: true, default: null },
+    residenceWardName: { type: String, trim: true, default: null },
+    locationDatasetVersion: { type: String, trim: true, default: "QĐ-19/2025" },
+    // Historical / permanent residence
     permanentAddress: { type: String, trim: true, default: null },
     permanentProvince: { type: String, trim: true, default: null },
+    permanentProvinceCode: { type: String, trim: true, default: null },
     permanentDistrict: { type: String, trim: true, default: null },
     permanentCommune: { type: String, trim: true, default: null },
+    permanentWardCode: { type: String, trim: true, default: null },
     isDisadvantaged: { type: Boolean, default: false },
     hardshipCategories: {
       type: [{ type: String, enum: ["POOR_HOUSEHOLD", "NEAR_POOR_HOUSEHOLD", "REMOTE_AREA", "ORPHANED"] }],
@@ -124,6 +138,12 @@ const scholarshipApplicationSchema = new Schema(
   {
     campaignId: { type: Schema.Types.ObjectId, ref: "ScholarshipCampaign", required: true },
     studentId: { type: Schema.Types.ObjectId, ref: "User", required: true }, // = createdBy, không cần field riêng
+    verificationWorkflow: {
+      type: String,
+      enum: ["LEGACY_DIRECT", "ORGANIZATION_BASED"],
+      default: "LEGACY_DIRECT",
+    },
+    locationDatasetVersion: { type: String, trim: true, default: "QĐ-19/2025" },
     applicationCode: { type: String, trim: true, uppercase: true, default: null },
     submissionMode: { type: String, enum: DOSSIER_SUBMISSION_MODES, default: "HYBRID" },
 
@@ -131,6 +151,8 @@ const scholarshipApplicationSchema = new Schema(
     applicantInfo: { type: applicantInfoSchema, default: null },
     schoolInfo: { type: schoolInfoSchema, default: null },
     hasPovertyCertificate: { type: Boolean, default: false },
+    verificationConsent: { type: Boolean, default: false },
+    verificationConsentAt: { type: Date, default: null },
     consentSnapshot: { type: consentSnapshotSchema, default: () => ({ status: "NOT_REQUIRED" }) },
     checklistProgress: { type: [checklistProgressItemSchema], default: [] },
     dossierVerification: { type: dossierVerificationSchema, default: () => ({ status: "PENDING_REVIEW" }) },
@@ -175,6 +197,27 @@ const scholarshipApplicationSchema = new Schema(
       ),
       default: () => ({ consented: false }),
     },
+    // Granular transparency consent (allowPublicName, allowPublicPhoto)
+    consentInfo: {
+      type: new Schema(
+        {
+          allowPublicName: { type: Boolean, default: false },
+          allowPublicPhoto: { type: Boolean, default: false },
+          consentedAt: { type: Date, default: null },
+          revokedAt: { type: Date, default: null },
+        },
+        { _id: false }
+      ),
+      default: () => ({ allowPublicName: false, allowPublicPhoto: false }),
+    },
+    scholarshipId: {
+      type: Schema.Types.ObjectId,
+      ref: "Scholarship",
+      default: null,
+      index: true,
+    },
+    approvedAt: { type: Date, default: null },
+    approvedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     status: {
       type: String,
       enum: SCHOLARSHIP_APPLICATION_STATUSES,
@@ -219,5 +262,10 @@ scholarshipApplicationSchema.index(
   { unique: true, partialFilterExpression: { applicationCode: { $type: "string" } } }
 );
 scholarshipApplicationSchema.index({ campaignId: 1, status: 1, submittedAt: -1 });
+scholarshipApplicationSchema.index({
+  campaignId: 1,
+  "applicantInfo.residenceProvinceCode": 1,
+  "applicantInfo.residenceWardCode": 1,
+});
 
 module.exports = mongoose.model("ScholarshipApplication", scholarshipApplicationSchema);

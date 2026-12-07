@@ -101,7 +101,7 @@ export const DeclarePaperDispatchModal: React.FC<DeclarePaperDispatchModalProps>
       okText="Xác nhận đã gửi"
       cancelText="Hủy"
       okButtonProps={{ className: "bg-teal-600 hover:bg-teal-700 font-bold" }}
-      destroyOnClose
+      destroyOnHidden
       width={560}
     >
       <div className="py-2 space-y-4">
@@ -109,7 +109,7 @@ export const DeclarePaperDispatchModal: React.FC<DeclarePaperDispatchModalProps>
           <Alert
             type="info"
             showIcon
-            message={
+            title={
               <span>
                 Mã hồ sơ đối chiếu: <strong className="font-mono text-teal-800">{applicationCode}</strong>
               </span>

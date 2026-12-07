@@ -86,7 +86,7 @@ export default function GuardianConsentCard({ campaignId }: { campaignId: string
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold">{current.guardian.fullName}</span>
             <Tag color={GUARDIAN_CONSENT_STATUS_META[current.status]?.color || "default"} className="!m-0">
-              {GUARDIAN_CONSENT_STATUS_META[current.status]?.label || current.status || "Chưa rõ"}
+              {GUARDIAN_CONSENT_STATUS_META[current.status]?.label || "Chưa rõ"}
             </Tag>
             {current.allowPublicStory && <Tag className="!m-0">Cho phép chia sẻ câu chuyện ẩn danh</Tag>}
           </div>
@@ -108,9 +108,10 @@ export default function GuardianConsentCard({ campaignId }: { campaignId: string
         onCancel={() => !submitMutation.isPending && setOpen(false)}
         onOk={() => form.submit()}
         okText="Gửi"
+        cancelText="Hủy"
         confirmLoading={submitMutation.isPending}
       >
-        <Alert type="info" showIcon className="!mb-4" message="Giấy được lưu riêng tư; chỉ quản trị viên Edunity xem để xác nhận, mỗi lần xem đều được ghi lại." />
+        <Alert type="info" showIcon className="!mb-4" title="Giấy được lưu riêng tư; chỉ quản trị viên Edunity xem để xác nhận, mỗi lần xem đều được ghi lại." />
         <Form form={form} layout="vertical" onFinish={(values) => submitMutation.mutate(values)}>
           <Form.Item name="fullName" label="Họ tên phụ huynh/người giám hộ" rules={[{ required: true, whitespace: true, message: "Nhập họ tên" }]}>
             <Input maxLength={120} />

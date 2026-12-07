@@ -8,7 +8,7 @@ export default function App() {
     <Providers>
       <AntdApp>
         <AuthProvider>
-          <div className="min-h-screen bg-[#faf8ff] text-slate-800 flex flex-col antialiased selection:bg-indigo-500 selection:text-white">
+          <div className="min-h-screen bg-[#F5FAF9] text-[#163B40] flex flex-col antialiased selection:bg-[#0D9488] selection:text-white">
             <Router />
           </div>
         </AuthProvider>

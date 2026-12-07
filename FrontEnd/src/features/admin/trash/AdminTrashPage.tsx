@@ -1,9 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  Card,
   Table,
-  Tag,
   Button,
   Input,
   Tabs,
@@ -28,20 +26,30 @@ import {
   CommentOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
-import AdminPageHeader from "../../../components/admin/AdminPageHeader";
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 import { trashService } from "../../../services/trash.service";
 import type { TrashItem, TrashType } from "../../../types/trash";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
 
 const TYPE_CONFIG: Record<
   string,
-  { label: string; color: string; icon: React.ReactNode }
+  { label: string; badgeType: "teal" | "info" | "purple" | "warning" | "success" | "neutral"; icon: React.ReactNode }
 > = {
-  CATEGORY: { label: "Danh mục", color: "cyan", icon: <FolderOutlined /> },
-  SUBJECT: { label: "Môn học", color: "blue", icon: <ReadOutlined /> },
-  COURSE: { label: "Khóa học", color: "purple", icon: <BookOutlined /> },
-  CLASS: { label: "Lớp học", color: "orange", icon: <BookOutlined /> },
-  REVIEW: { label: "Đánh giá", color: "green", icon: <CommentOutlined /> },
+  CATEGORY: { label: "Danh mục", badgeType: "teal", icon: <FolderOutlined /> },
+  SUBJECT: { label: "Môn học", badgeType: "info", icon: <ReadOutlined /> },
+  COURSE: { label: "Khóa học", badgeType: "purple", icon: <BookOutlined /> },
+  CLASS: { label: "Lớp học", badgeType: "warning", icon: <BookOutlined /> },
+  REVIEW: { label: "Đánh giá", badgeType: "success", icon: <CommentOutlined /> },
+};
+
+const ORIGINAL_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: "Đang hoạt động",
+  INACTIVE: "Tạm ngưng",
+  DRAFT: "Bản nháp",
+  PUBLISHED: "Đã phát hành",
+  HIDDEN: "Đã ẩn",
 };
 
 export default function AdminTrashPage() {
@@ -190,16 +198,19 @@ export default function AdminTrashPage() {
           <div className="font-bold text-sm text-[#163B40] leading-snug">
             {/* The type tab already says it; "Tất cả" still needs to tell rows apart */}
             {selectedType === "ALL" && (
-              <Tag color={TYPE_CONFIG[record.type]?.color} className="mr-2 text-[11px] font-semibold">
-                {TYPE_CONFIG[record.type]?.label || record.type}
-              </Tag>
+              <span className="mr-2 inline-block align-middle">
+                <AdminStatusBadge
+                  label={TYPE_CONFIG[record.type]?.label || record.type}
+                  type={TYPE_CONFIG[record.type]?.badgeType || "neutral"}
+                />
+              </span>
             )}
             {record.title}
           </div>
-          <div className="text-xs text-slate-500 font-mono">
+          <div className="text-xs text-[#64748B] tabular-nums">
             {record.codeOrSlug}
             {record.parentInfo && (
-              <span className="text-teal-700 ml-2 font-sans font-medium">
+              <span className="text-[#0F766E] ml-2 font-medium">
                 • {record.parentInfo}
               </span>
             )}
@@ -252,14 +263,14 @@ export default function AdminTrashPage() {
       render: (_: any, record: TrashItem) => (
         <div className="flex flex-wrap items-center justify-center gap-1.5">
           <Tooltip title="Xem chi tiết và kiểm tra liên kết">
-            <Button
-              size="small"
-              icon={<EyeOutlined />}
+            <button
+              type="button"
               onClick={() => handleOpenDetail(record)}
-              className="border-[#D6E5E2] text-slate-700 hover:text-[#0D9488] hover:border-[#0D9488] rounded-lg text-xs"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
             >
-              Chi tiết
-            </Button>
+              <EyeOutlined className="text-[11px]" />
+              <span>Chi tiết</span>
+            </button>
           </Tooltip>
           <Tooltip title="Khôi phục về trạng thái hoạt động">
             <Button
@@ -267,7 +278,7 @@ export default function AdminTrashPage() {
               size="small"
               icon={<UndoOutlined />}
               onClick={() => handleOpenRestoreConfirm(record)}
-              className="bg-[#0D9488] hover:bg-[#0B746C] text-white border-none font-medium rounded-lg text-xs"
+              className="font-medium rounded-lg text-xs"
             >
               Khôi phục
             </Button>
@@ -296,117 +307,128 @@ export default function AdminTrashPage() {
   ];
 
   return (
-    <div className="flex flex-col gap-6 w-full pb-10">
-      {/* Header */}
-      <AdminPageHeader
-        eyebrow="Vận hành hệ thống"
-        eyebrowIcon={<DeleteOutlined />}
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<DeleteOutlined />}
         title="Thùng rác"
+        crumb="Thùng rác"
         description="Quản lý, khôi phục hoặc xóa vĩnh viễn các dữ liệu đã được chuyển vào Thùng rác."
         extra={
           <Button
             icon={<ReloadOutlined spin={isFetching} />}
             onClick={() => refetch()}
-            className="border-[#D6E5E2] text-[#0F766E] hover:border-[#0D9488] font-medium rounded-xl h-10"
+            loading={isFetching}
+            className="rounded-xl"
           >
             Làm mới
           </Button>
         }
       />
 
-      {/* Main Filter & Table Card */}
-      <Card className="rounded-2xl shadow-xs border-[#D6E5E2] p-2 bg-white">
-        <Tabs
-          activeKey={selectedType}
-          onChange={(key) => {
-            setSelectedType(key as TrashType);
+      <AdminTableCard>
+        <div className="px-4 sm:px-5 pt-2 border-b border-[#E6F0EE] bg-white">
+          <Tabs
+            activeKey={selectedType}
+            onChange={(key) => {
+              setSelectedType(key as TrashType);
+              setCurrentPage(1);
+            }}
+            className="font-medium [&>.ant-tabs-nav]:mb-0"
+            items={[
+              { key: "ALL", label: "Tất cả", icon: <DeleteOutlined /> },
+              ...Object.entries(TYPE_CONFIG).map(([key, config]) => ({
+                key,
+                label: config.label,
+                icon: config.icon,
+              })),
+            ]}
+          />
+        </div>
+
+        <AdminFilterBar
+          title="Tìm kiếm bản ghi"
+          gridClassName="grid-cols-1 sm:grid-cols-[minmax(0,360px)_auto]"
+          hasFilter={Boolean(searchKeyword) || selectedType !== "ALL"}
+          onReset={() => {
+            setSelectedType("ALL");
+            setSearchKeyword("");
             setCurrentPage(1);
           }}
-          className="font-medium"
-          items={[
-            { key: "ALL", label: "Tất cả", icon: <DeleteOutlined /> },
-            ...Object.entries(TYPE_CONFIG).map(([key, config]) => ({
-              key,
-              label: config.label,
-              icon: config.icon,
-            })),
-          ]}
-        />
-
-        {/* Filter Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-[#F0FDFA]">
-          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+          summary={
+            <>
+              Số bản ghi: <span className="font-semibold text-[#0F766E]">{data?.total ?? 0}</span>
+            </>
+          }
+        >
+          <AdminFilterField label="Từ khóa">
             <Input
               placeholder="Tìm theo tên bản ghi, slug, mã..."
-              prefix={<SearchOutlined className="text-[#0D9488] mr-1" />}
+              prefix={<SearchOutlined className="text-[#64748B]" />}
               value={searchKeyword}
               onChange={(e) => {
                 setSearchKeyword(e.target.value);
                 setCurrentPage(1);
               }}
               allowClear
-              className="w-full sm:w-[320px] h-10 rounded-xl border-[#D6E5E2]"
+              className="w-full rounded-xl"
             />
-          </div>
+          </AdminFilterField>
+        </AdminFilterBar>
 
-          <div className="text-xs text-slate-500 font-medium">
-            Số bản ghi:{" "}
-            <strong className="text-[#0D9488] text-sm font-bold">{data?.total ?? 0}</strong>
-          </div>
+        <div className="overflow-x-auto">
+          <Table
+            rowKey="id"
+            columns={columns}
+            dataSource={data?.items || []}
+            loading={isLoading}
+            scroll={{ x: 920 }}
+            locale={{
+              emptyText: isError ? (
+                <div className="py-12 text-center">
+                  <ExclamationCircleOutlined className="text-3xl text-red-500 mb-2" />
+                  <div className="font-bold text-[#163B40] text-base">Không thể tải dữ liệu Thùng rác</div>
+                  <div className="text-xs text-[#64748B] mt-1 max-w-sm mx-auto">
+                    Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại sau.
+                  </div>
+                  <Button
+                    type="primary"
+                    size="small"
+                    onClick={() => refetch()}
+                    className="mt-4 rounded-lg"
+                  >
+                    Thử lại
+                  </Button>
+                </div>
+              ) : searchKeyword.trim() || selectedType !== "ALL" ? (
+                <div className="py-12 text-center">
+                  <SearchOutlined className="text-3xl text-[#94A3B8] mb-2" />
+                  <div className="font-bold text-[#163B40] text-base">Không tìm thấy dữ liệu phù hợp</div>
+                  <div className="text-xs text-[#64748B] mt-1">
+                    Không có bản ghi nào khớp với điều kiện tìm kiếm hoặc bộ lọc.
+                  </div>
+                </div>
+              ) : (
+                <div className="py-12 text-center">
+                  <DeleteOutlined className="text-3xl text-[#CBD5E1] mb-2" />
+                  <div className="font-bold text-[#163B40] text-base">Thùng rác hiện trống</div>
+                  <div className="text-xs text-[#64748B] mt-1">Chưa có dữ liệu nào được xóa mềm.</div>
+                </div>
+              ),
+            }}
+            pagination={{
+              current: currentPage,
+              pageSize,
+              total: data?.total || 0,
+              onChange: (p, ps) => {
+                setCurrentPage(p);
+                if (ps) setPageSize(ps);
+              },
+              showTotal: (total) => `Tổng số ${total} bản ghi trong Thùng rác`,
+              className: "px-5 pb-4",
+            }}
+          />
         </div>
-
-        {/* Table with custom empty states */}
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={data?.items || []}
-          loading={isLoading}
-          locale={{
-            emptyText: isError ? (
-              <div className="py-12 text-center">
-                <ExclamationCircleOutlined className="text-3xl text-red-500 mb-2" />
-                <div className="font-bold text-slate-800 text-base">Không thể tải dữ liệu Thùng rác</div>
-                <div className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                  Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại sau.
-                </div>
-                <Button
-                  type="primary"
-                  size="small"
-                  onClick={() => refetch()}
-                  className="mt-4 bg-[#0D9488] hover:bg-[#0B746C] text-white rounded-lg"
-                >
-                  Thử lại
-                </Button>
-              </div>
-            ) : searchKeyword.trim() || selectedType !== "ALL" ? (
-              <div className="py-12 text-center">
-                <SearchOutlined className="text-3xl text-slate-400 mb-2" />
-                <div className="font-bold text-slate-800 text-base">Không tìm thấy dữ liệu phù hợp</div>
-                <div className="text-xs text-slate-500 mt-1">
-                  Không có bản ghi nào khớp với điều kiện tìm kiếm hoặc bộ lọc.
-                </div>
-              </div>
-            ) : (
-              <div className="py-12 text-center">
-                <DeleteOutlined className="text-3xl text-slate-300 mb-2" />
-                <div className="font-bold text-slate-800 text-base">Thùng rác hiện trống</div>
-                <div className="text-xs text-slate-500 mt-1">Chưa có dữ liệu nào được xóa mềm.</div>
-              </div>
-            ),
-          }}
-          pagination={{
-            current: currentPage,
-            pageSize,
-            total: data?.total || 0,
-            onChange: (p, ps) => {
-              setCurrentPage(p);
-              if (ps) setPageSize(ps);
-            },
-            showTotal: (total) => `Tổng số ${total} bản ghi trong Thùng rác`,
-          }}
-          className="overflow-x-auto"
-        />
-      </Card>
+      </AdminTableCard>
 
       {/* Detail Modal with Pre-flight Check */}
       <Modal
@@ -465,7 +487,7 @@ export default function AdminTrashPage() {
                 type="error"
                 showIcon
                 icon={<StopOutlined />}
-                message="Chưa đủ điều kiện khôi phục"
+                title="Chưa đủ điều kiện khôi phục"
                 description={detailItem.restoreBlockReason}
                 className="rounded-xl border-red-200"
               />
@@ -474,7 +496,7 @@ export default function AdminTrashPage() {
                 type="success"
                 showIcon
                 icon={<CheckCircleOutlined />}
-                message="Sẵn sàng khôi phục"
+                title="Sẵn sàng khôi phục"
                 description="Bản ghi đủ điều kiện khôi phục an toàn. Dữ liệu cha và mã định danh đều hợp lệ."
                 className="rounded-xl border-emerald-200"
               />
@@ -485,7 +507,7 @@ export default function AdminTrashPage() {
               <Alert
                 type="warning"
                 showIcon
-                message="Chưa đủ điều kiện xóa vĩnh viễn"
+                title="Chưa đủ điều kiện xóa vĩnh viễn"
                 description={detailItem.permanentDeleteBlockReason}
                 className="rounded-xl border-amber-200 bg-amber-50 text-amber-900"
               />
@@ -493,7 +515,7 @@ export default function AdminTrashPage() {
               <Alert
                 type="info"
                 showIcon
-                message="Có thể xóa vĩnh viễn"
+                title="Có thể xóa vĩnh viễn"
                 description="Bản ghi không còn bất kỳ dữ liệu liên kết hoặc nghĩa vụ tài chính nào. Đủ điều kiện xóa vĩnh viễn nếu được phê duyệt."
                 className="rounded-xl border-[#CCFBF1] bg-[#F0FDFA] text-slate-700"
               />
@@ -501,18 +523,16 @@ export default function AdminTrashPage() {
 
             <Descriptions bordered size="small" column={1} className="mt-2">
               <Descriptions.Item label="Loại dữ liệu">
-                <Tag
-                  color={TYPE_CONFIG[detailItem.type]?.color}
-                  className="font-bold uppercase"
-                >
-                  {TYPE_CONFIG[detailItem.type]?.label || detailItem.type}
-                </Tag>
+                <AdminStatusBadge
+                  label={TYPE_CONFIG[detailItem.type]?.label || detailItem.type}
+                  type={TYPE_CONFIG[detailItem.type]?.badgeType || "neutral"}
+                />
               </Descriptions.Item>
               <Descriptions.Item label="Tên bản ghi">
                 <strong className="text-[#163B40]">{detailItem.title}</strong>
               </Descriptions.Item>
               <Descriptions.Item label="Mã / Slug">
-                <span className="font-mono text-xs">{detailItem.codeOrSlug}</span>
+                <span className="tabular-nums text-xs">{detailItem.codeOrSlug}</span>
               </Descriptions.Item>
               {detailItem.parentInfo && (
                 <Descriptions.Item label="Dữ liệu liên kết">
@@ -520,7 +540,14 @@ export default function AdminTrashPage() {
                 </Descriptions.Item>
               )}
               <Descriptions.Item label="Trạng thái trước xóa">
-                <Tag>{detailItem.originalStatus || "ACTIVE"}</Tag>
+                <AdminStatusBadge
+                  label={
+                    ORIGINAL_STATUS_LABELS[detailItem.originalStatus || "ACTIVE"] ||
+                    detailItem.originalStatus ||
+                    "Đang hoạt động"
+                  }
+                  type="neutral"
+                />
               </Descriptions.Item>
               <Descriptions.Item label="Thời gian xóa">
                 {detailItem.deletedAt
@@ -582,9 +609,10 @@ export default function AdminTrashPage() {
               Bạn có chắc chắn muốn khôi phục mục{" "}
               <strong className="text-[#163B40]">&ldquo;{restoreTarget.title}&rdquo;</strong>{" "}
               thuộc loại{" "}
-              <Tag color={TYPE_CONFIG[restoreTarget.type]?.color} className="font-bold">
-                {TYPE_CONFIG[restoreTarget.type]?.label || restoreTarget.type}
-              </Tag>{" "}
+              <AdminStatusBadge
+                label={TYPE_CONFIG[restoreTarget.type]?.label || restoreTarget.type}
+                type={TYPE_CONFIG[restoreTarget.type]?.badgeType || "neutral"}
+              />{" "}
               không?
             </p>
 
@@ -592,7 +620,7 @@ export default function AdminTrashPage() {
               <Alert
                 type="error"
                 showIcon
-                message="Xung đột điều kiện khôi phục"
+                title="Xung đột điều kiện khôi phục"
                 description={restoreTarget.restoreBlockReason}
                 className="rounded-xl border-red-200"
               />
@@ -600,8 +628,8 @@ export default function AdminTrashPage() {
               <Alert
                 type="info"
                 showIcon
-                message="Chính sách khôi phục an toàn"
-                description="Bản ghi sẽ được chuyển trạng thái sang KHÔNG HOẠT ĐỘNG (INACTIVE) hoặc BẢN NHÁP (DRAFT) để Quản trị viên kiểm tra và chủ động kích hoạt lại khi sẵn sàng."
+                title="Chính sách khôi phục an toàn"
+                description="Bản ghi sẽ được chuyển sang trạng thái tạm ngưng hoặc bản nháp để Quản trị viên kiểm tra và chủ động kích hoạt lại khi sẵn sàng."
                 className="rounded-xl border-[#CCFBF1] bg-[#F0FDFA] text-xs text-slate-700"
               />
             )}
@@ -652,7 +680,7 @@ export default function AdminTrashPage() {
               type="error"
               showIcon
               icon={<ExclamationCircleOutlined />}
-              message="Cảnh báo: Hành động này không thể hoàn tác!"
+              title="Cảnh báo: Hành động này không thể hoàn tác!"
               description="Dữ liệu sau khi xóa vĩnh viễn sẽ bị loại bỏ hoàn toàn khỏi cơ sở dữ liệu và không thể khôi phục từ Thùng rác."
               className="rounded-xl border-red-200 bg-red-50 text-xs text-red-900"
             />
@@ -661,7 +689,7 @@ export default function AdminTrashPage() {
               <Alert
                 type="warning"
                 showIcon
-                message="Không thể xóa vĩnh viễn do ràng buộc dữ liệu"
+                title="Không thể xóa vĩnh viễn do ràng buộc dữ liệu"
                 description={
                   permanentTarget.permanentDeleteBlockReason ||
                   "Dữ liệu đang có liên kết phụ thuộc với các thực thể khác trong hệ thống."
@@ -672,18 +700,16 @@ export default function AdminTrashPage() {
 
             <Descriptions bordered size="small" column={1} className="mt-2">
               <Descriptions.Item label="Loại dữ liệu">
-                <Tag
-                  color={TYPE_CONFIG[permanentTarget.type]?.color}
-                  className="font-bold uppercase"
-                >
-                  {TYPE_CONFIG[permanentTarget.type]?.label || permanentTarget.type}
-                </Tag>
+                <AdminStatusBadge
+                  label={TYPE_CONFIG[permanentTarget.type]?.label || permanentTarget.type}
+                  type={TYPE_CONFIG[permanentTarget.type]?.badgeType || "neutral"}
+                />
               </Descriptions.Item>
               <Descriptions.Item label="Tên bản ghi">
                 <strong className="text-[#163B40]">{permanentTarget.title}</strong>
               </Descriptions.Item>
               <Descriptions.Item label="Mã / Slug">
-                <span className="font-mono text-xs">{permanentTarget.codeOrSlug}</span>
+                <span className="tabular-nums text-xs">{permanentTarget.codeOrSlug}</span>
               </Descriptions.Item>
               <Descriptions.Item label="Ngày xóa mềm">
                 {permanentTarget.deletedAt

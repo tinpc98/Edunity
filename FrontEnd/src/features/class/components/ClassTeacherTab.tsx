@@ -24,7 +24,7 @@ export default function ClassTeacherTab({ item }: ClassTeacherTabProps) {
           <img
             src={item.teacherAvatar}
             alt={item.teacherName}
-            className="w-16 h-16 rounded-full object-cover border-2 border-indigo-100 shrink-0"
+            className="w-16 h-16 rounded-full object-cover border-2 border-[#CCFBF1] shrink-0"
           />
         ) : (
           <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 text-xl shrink-0">
@@ -36,7 +36,7 @@ export default function ClassTeacherTab({ item }: ClassTeacherTabProps) {
           <h3 className="text-lg font-bold text-slate-900 m-0">{item.teacherName}</h3>
 
           {qualification && (
-            <div className="text-xs font-semibold text-indigo-600 mt-1">
+            <div className="text-xs font-semibold text-[#0F766E] mt-1">
               {qualification}
             </div>
           )}
@@ -60,7 +60,7 @@ export default function ClassTeacherTab({ item }: ClassTeacherTabProps) {
               <Link to={`/teachers/${item.teacherId}`}>
                 <Button
                   type="default"
-                  className="rounded-xl border-slate-200 text-slate-700 hover:text-indigo-600 hover:border-indigo-400 font-semibold text-xs h-9 px-4 inline-flex items-center gap-1.5 shadow-2xs"
+                  className="rounded-xl border-[#D6E5E2] text-slate-700 hover:text-[#0F766E] hover:border-[#0D9488] font-semibold text-xs h-9 px-4 inline-flex items-center gap-1.5 shadow-2xs"
                 >
                   <span>Xem hồ sơ giáo viên</span>
                   <ArrowRightOutlined className="text-[10px]" />

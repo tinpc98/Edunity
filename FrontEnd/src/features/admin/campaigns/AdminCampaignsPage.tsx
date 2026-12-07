@@ -8,7 +8,7 @@ import {
   Button,
   Select,
   Popconfirm,
-  message,
+  App,
   Skeleton,
   Empty,
   Space,
@@ -25,13 +25,12 @@ import {
 import { campaignService, campaignKeys } from "../../../services/campaign.service";
 import type { ScholarshipCampaign, CampaignStatus } from "../../../types/campaign";
 import {
-  CAMPAIGN_STATUS_LABELS,
-  CAMPAIGN_STATUS_COLORS,
   FUNDING_STATUS_LABELS,
   FUNDING_STATUS_COLORS,
   APPLICATION_STATUS_LABELS,
   APPLICATION_STATUS_COLORS,
 } from "../../../types/campaign";
+import { getCampaignDisplayStatus } from "../../../utils/campaign";
 import { formatVND } from "../../../types/payment";
 import { ROUTES } from "../../../routes/routePaths";
 import { AdminPageHero, AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin";
@@ -40,6 +39,7 @@ import { AdminPageHero, AdminFilterBar, AdminFilterField, AdminTableCard } from 
 export default function AdminCampaignsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { message } = App.useApp();
 
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
@@ -67,7 +67,7 @@ export default function AdminCampaignsPage() {
   const publishMutation = useMutation({
     mutationFn: (id: string) => campaignService.publishCampaign(id),
     onSuccess: () => {
-      message.success("Đã phát hành chiến dịch sang trạng thái Đang gây quỹ (OPEN_FOR_FUNDING).");
+      message.success("Đã phát hành chiến dịch sang trạng thái Đang gây quỹ.");
       queryClient.invalidateQueries({ queryKey: campaignKeys.all });
     },
     onError: (err: any) => {
@@ -83,7 +83,7 @@ export default function AdminCampaignsPage() {
   const closeMutation = useMutation({
     mutationFn: (id: string) => campaignService.closeCampaign(id),
     onSuccess: () => {
-      message.success("Đã đóng chiến dịch (CLOSED).");
+      message.success("Đã đóng chiến dịch.");
       queryClient.invalidateQueries({ queryKey: campaignKeys.all });
     },
     onError: (err: any) => {
@@ -166,23 +166,26 @@ export default function AdminCampaignsPage() {
       dataIndex: "status",
       key: "status",
       align: "center",
-      render: (status: CampaignStatus, record) => (
-        <div className="flex flex-col items-center gap-1">
-          <Tag color={CAMPAIGN_STATUS_COLORS[status]} className="font-semibold m-0">
-            {CAMPAIGN_STATUS_LABELS[status] || status}
-          </Tag>
-          {status !== "DRAFT" && record.fundingStatus && (
-            <Tag color={FUNDING_STATUS_COLORS[record.fundingStatus]} className="text-[11px] m-0">
-              Gây quỹ: {FUNDING_STATUS_LABELS[record.fundingStatus] || record.fundingStatus}
+      render: (status: CampaignStatus, record) => {
+        const displayStatus = getCampaignDisplayStatus(record);
+        return (
+          <div className="flex flex-col items-center gap-1">
+            <Tag color={displayStatus.color} className="font-semibold m-0">
+              {displayStatus.label}
             </Tag>
-          )}
-          {status !== "DRAFT" && record.applicationStatus && (
-            <Tag color={APPLICATION_STATUS_COLORS[record.applicationStatus]} className="text-[11px] m-0">
-              Hồ sơ: {APPLICATION_STATUS_LABELS[record.applicationStatus] || record.applicationStatus}
-            </Tag>
-          )}
-        </div>
-      ),
+            {status !== "DRAFT" && record.fundingStatus && (
+              <Tag color={FUNDING_STATUS_COLORS[record.fundingStatus]} className="text-[11px] m-0">
+                Gây quỹ: {FUNDING_STATUS_LABELS[record.fundingStatus] || record.fundingStatus}
+              </Tag>
+            )}
+            {status !== "DRAFT" && record.applicationStatus && (
+              <Tag color={APPLICATION_STATUS_COLORS[record.applicationStatus]} className="text-[11px] m-0">
+                Hồ sơ: {APPLICATION_STATUS_LABELS[record.applicationStatus] || record.applicationStatus}
+              </Tag>
+            )}
+          </div>
+        );
+      },
     },
     {
       title: "Thao tác",
@@ -203,9 +206,15 @@ export default function AdminCampaignsPage() {
             <>
               <Popconfirm
                 title="Phát hành chiến dịch?"
-                description="Chiến dịch cần có lịch vận động và lịch nhận hồ sơ. Nếu còn thiếu, hệ thống sẽ mở trang chi tiết để cấu hình trước khi phát hành."
+                description="Chiến dịch cần có đầy đủ lịch vận động, lịch nhận hồ sơ và tiêu chí xét duyệt. Nếu còn thiếu, hệ thống sẽ mở trang chi tiết để hoàn tất trước khi phát hành."
                 onConfirm={() => {
-                  const scheduleComplete = Boolean(record.fundingStart && record.fundingEnd && record.applicationStart && record.applicationEnd);
+                  const scheduleComplete = Boolean(
+                    record.fundingStart &&
+                    record.fundingEnd &&
+                    record.applicationStart &&
+                    record.applicationEnd &&
+                    record.eligibilityCriteria?.trim()
+                  );
                   if (!scheduleComplete) {
                     navigate(`/admin/campaigns/${record.id}`);
                     return;
@@ -318,9 +327,9 @@ export default function AdminCampaignsPage() {
               className="w-full rounded-xl"
               options={[
                 { value: "ALL", label: "Tất cả trạng thái" },
-                { value: "DRAFT", label: "Bản nháp (DRAFT)" },
-                { value: "OPEN_FOR_FUNDING", label: "Đang gây quỹ (OPEN_FOR_FUNDING)" },
-                { value: "CLOSED", label: "Đã đóng (CLOSED)" },
+                { value: "DRAFT", label: "Bản nháp" },
+                { value: "OPEN_FOR_FUNDING", label: "Đang hoạt động" },
+                { value: "CLOSED", label: "Đã đóng" },
               ]}
             />
           </AdminFilterField>
@@ -341,6 +350,7 @@ export default function AdminCampaignsPage() {
               columns={columns}
               dataSource={campaigns}
               rowKey="id"
+              scroll={{ x: 1020 }}
               pagination={{
                 current: page,
                 pageSize: pageSize,

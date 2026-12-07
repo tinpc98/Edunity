@@ -47,7 +47,8 @@ export const NotificationsPage: React.FC = () => {
   const [pageSize, setPageSize] = useState<number>(10);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user } = useAuthStore();
+  const { user, isAuthenticated, accessToken } = useAuthStore();
+  const canFetchNotifications = Boolean(isAuthenticated && accessToken && user);
 
   const unreadOnly = activeTab === "unread";
 
@@ -59,6 +60,11 @@ export const NotificationsPage: React.FC = () => {
         pageSize,
         unread: unreadOnly ? true : undefined,
       }),
+    enabled: canFetchNotifications,
+    retry: (failureCount, error) => {
+      if ((error as { status?: number } | null)?.status === 401) return false;
+      return failureCount < 2;
+    },
   });
 
   const markReadMutation = useMutation({

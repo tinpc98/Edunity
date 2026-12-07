@@ -65,7 +65,7 @@ const VIETNAMESE_CONTRIBUTION_STATUS: Record<
   RECONCILIATION_REQUIRED: { label: "Chờ đối soát", color: "warning" },
   FAILED: { label: "Đã hủy", color: "default" },
   CANCELLED: { label: "Đã hủy", color: "default" },
-  REFUNDED: { label: "Đã hoàn tiền", color: "purple" },
+  REFUNDED: { label: "Đã hoàn tiền", color: "default" },
 };
 
 export default function SponsorContributionsPage() {
@@ -466,6 +466,7 @@ export default function SponsorContributionsPage() {
               dataSource={items}
               rowKey="id"
               loading={isLoading}
+              scroll={{ x: 960 }}
               pagination={false}
               className="border-t border-slate-100"
               locale={{
@@ -693,7 +694,7 @@ export default function SponsorContributionsPage() {
               <div className="text-xs font-semibold text-teal-700 uppercase mb-2">
                 Đóng góp của bạn trong chiến dịch này
               </div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <div className="text-xs text-slate-500">Tổng đóng góp</div>
                   <div className="text-lg font-bold text-teal-700">

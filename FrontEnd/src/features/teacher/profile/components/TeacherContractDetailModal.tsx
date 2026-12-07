@@ -228,7 +228,7 @@ export default function TeacherContractDetailModal({
             </div>
             {statusMeta && (
               <Tag color={statusMeta.color} className="text-xs font-bold px-3 py-1 !m-0">
-                {statusMeta.label} ({contract?.lifecycleStatus || statusMeta.lifecycleLabel})
+                {statusMeta.label}
               </Tag>
             )}
           </div>

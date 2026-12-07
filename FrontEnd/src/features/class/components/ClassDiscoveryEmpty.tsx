@@ -10,7 +10,7 @@ export default function ClassDiscoveryEmpty({
 }: ClassDiscoveryEmptyProps) {
   return (
     <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center my-4 shadow-sm">
-      <div className="w-16 h-16 rounded-full bg-indigo-50 text-indigo-500 flex items-center justify-center mb-4 text-2xl">
+      <div className="w-16 h-16 rounded-full bg-[#CCFBF1] text-[#0D9488] flex items-center justify-center mb-4 text-2xl">
         <SearchOutlined />
       </div>
 
@@ -26,7 +26,7 @@ export default function ClassDiscoveryEmpty({
         type="primary"
         icon={<ReloadOutlined />}
         onClick={onResetFilters}
-        className="bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold rounded-lg h-9 px-5 border-none shadow-sm"
+        className="bg-[#0D9488] hover:bg-[#0F766E] text-xs font-semibold rounded-lg h-9 px-5 border-none shadow-sm"
       >
         Xóa tất cả bộ lọc
       </Button>

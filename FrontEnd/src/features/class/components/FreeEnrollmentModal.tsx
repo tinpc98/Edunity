@@ -56,7 +56,7 @@ export default function FreeEnrollmentModal({
 
           {classItem.courseTitle && (
             <div className="text-xs text-slate-600 flex items-center gap-2">
-              <BookOutlined className="text-indigo-600 shrink-0" />
+              <BookOutlined className="text-[#0D9488] shrink-0" />
               <span>
                 Thuộc khóa học: <strong>{classItem.courseTitle}</strong>
               </span>
@@ -65,7 +65,7 @@ export default function FreeEnrollmentModal({
 
           {classItem.teacherName && (
             <div className="text-xs text-slate-600 flex items-center gap-2">
-              <UserOutlined className="text-indigo-600 shrink-0" />
+              <UserOutlined className="text-[#0D9488] shrink-0" />
               <span>
                 Giảng viên: <strong>{classItem.teacherName}</strong>
               </span>
@@ -74,7 +74,7 @@ export default function FreeEnrollmentModal({
 
           {classItem.scheduleText && (
             <div className="text-xs text-slate-600 flex items-center gap-2">
-              <ClockCircleOutlined className="text-indigo-600 shrink-0" />
+              <ClockCircleOutlined className="text-[#0D9488] shrink-0" />
               <span>
                 Lịch học: <strong>{classItem.scheduleText}</strong>
               </span>
@@ -83,7 +83,7 @@ export default function FreeEnrollmentModal({
 
           <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs">
             <span className="text-slate-500 font-medium">Học phí:</span>
-            <span className={`font-bold text-sm ${isFree ? "text-emerald-600" : "text-indigo-600"}`}>
+            <span className={`font-bold text-sm ${isFree ? "text-emerald-600" : "text-[#0F766E]"}`}>
               {isFree ? "Miễn phí" : classItem.formattedPrice || "Có phí"}
             </span>
           </div>
@@ -99,7 +99,7 @@ export default function FreeEnrollmentModal({
             {onViewDetail && (
               <>
                 {" "}Muốn dùng học bổng?{" "}
-                <button type="button" onClick={onViewDetail} className="text-indigo-600 font-semibold hover:underline">
+                <button type="button" onClick={onViewDetail} className="text-[#0F766E] font-semibold hover:underline">
                   Xem chi tiết lớp
                 </button>
               </>
@@ -123,7 +123,7 @@ export default function FreeEnrollmentModal({
             loading={loading}
             disabled={loading}
             icon={<CheckCircleOutlined />}
-            className="bg-indigo-600 hover:bg-indigo-700 rounded-lg text-xs font-semibold h-9 px-5 shadow-xs border-none"
+            className="bg-[#0D9488] hover:bg-[#0F766E] rounded-lg text-xs font-semibold h-9 px-5 shadow-xs border-none"
           >
             {isFree ? "Xác nhận đăng ký" : "Đăng ký & thanh toán"}
           </Button>

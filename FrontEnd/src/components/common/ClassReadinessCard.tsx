@@ -61,7 +61,7 @@ export default function ClassReadinessCard({
                     <div className="text-xs text-gray-500">
                       {check.blocksSubmit
                         ? 'Bắt buộc hoàn thiện trước khi gửi duyệt.'
-                        : 'Vẫn gửi duyệt được; Admin sẽ kiểm tra trước khi mở lớp.'}
+                        : 'Vẫn gửi duyệt được; Ban quản trị sẽ kiểm tra trước khi mở lớp.'}
                     </div>
                   )}
                 </div>

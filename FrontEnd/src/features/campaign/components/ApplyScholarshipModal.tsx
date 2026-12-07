@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   App as AntdApp,
   Modal,
@@ -23,7 +23,10 @@ import {
   FileImageOutlined,
 } from "@ant-design/icons";
 import PaperDossierInstructionCard from "../../../components/scholarship/PaperDossierInstructionCard";
+import { ProvinceSelect } from "../../../components/location/ProvinceSelect";
+import { WardSelect } from "../../../components/location/WardSelect";
 import type { UploadFile } from "antd/es/upload/interface";
+import type { NamePath } from "antd/es/form/interface";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   scholarshipApplicationKeys,
@@ -59,6 +62,65 @@ const { Title, Text, Paragraph } = Typography;
 const { TextArea } = Input;
 const MAX_FILES_WITHOUT_CHECKLIST = 5;
 
+const SCHOLARSHIP_GRADE_OPTIONS = Array.from({ length: 7 }, (_, index) => ({
+  value: `GRADE_${index + 6}`,
+  label: `Lớp ${index + 6}`,
+}));
+
+const GUARDIAN_RELATIONSHIP_OPTIONS = [
+  { value: "FATHER", label: "Cha" },
+  { value: "MOTHER", label: "Mẹ" },
+  { value: "GRANDPARENT", label: "Ông/Bà" },
+  { value: "SIBLING", label: "Anh/Chị/Em" },
+  { value: "LEGAL_GUARDIAN", label: "Người giám hộ hợp pháp" },
+  { value: "OTHER", label: "Khác" },
+];
+
+const GUARDIAN_RELATIONSHIP_LABELS: Record<string, string> = Object.fromEntries(
+  GUARDIAN_RELATIONSHIP_OPTIONS.map((item) => [item.value, item.label]),
+);
+
+const HARDSHIP_CATEGORY_LABELS: Record<string, string> = {
+  POOR_HOUSEHOLD: "Hộ nghèo",
+  NEAR_POOR_HOUSEHOLD: "Hộ cận nghèo",
+  REMOTE_AREA: "Vùng sâu, vùng xa",
+  ORPHANED: "Mồ côi cha mẹ",
+};
+
+function formatGradeLevelLabel(value?: string | null): string {
+  if (!value) return "—";
+  const match = /^GRADE_(\d+)$/.exec(value);
+  if (match) return `Lớp ${match[1]}`;
+  if (value === "PRE_PRIMARY") return "Mầm non";
+  if (value === "UNIVERSITY") return "Đại học";
+  if (value === "COLLEGE") return "Cao đẳng";
+  return value;
+}
+
+function formatDobForInput(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value).trim());
+  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  const yyyy = parsed.getFullYear();
+  const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+  const dd = String(parsed.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function formatDobDisplay(value?: string | null): string {
+  if (!value) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value).trim());
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  const dd = String(parsed.getDate()).padStart(2, "0");
+  const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+  const yyyy = parsed.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
 interface ScholarshipDossierForm {
   statement?: string;
   hasPovertyCertificate?: boolean;
@@ -70,9 +132,11 @@ interface ScholarshipDossierForm {
   isDisadvantaged?: boolean;
   hardshipCategories?: ScholarshipHardshipCategory[];
   submissionMode?: DossierSubmissionMode;
+  verificationConsent?: boolean;
   guardianInfo?: Partial<ScholarshipGuardianInfo>;
   applicantInfo?: {
     fullName?: string | null;
+    dob?: string | null;
     cccd?: string;
     phone?: string | null;
     email?: string | null;
@@ -80,6 +144,11 @@ interface ScholarshipDossierForm {
     permanentProvince?: string | null;
     permanentDistrict?: string | null;
     permanentCommune?: string | null;
+    residenceProvinceCode?: string | null;
+    residenceProvinceName?: string | null;
+    residenceWardCode?: string | null;
+    residenceWardName?: string | null;
+    locationDatasetVersion?: string | null;
     isDisadvantaged?: boolean;
     hardshipCategories?: ScholarshipHardshipCategory[];
   };
@@ -137,6 +206,7 @@ export default function ApplyScholarshipModal({
   const [fileLists, setFileLists] = useState<Record<string, UploadFile[]>>({});
   const [removedDocumentIds, setRemovedDocumentIds] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [progressText, setProgressText] = useState<string | null>(null);
   const [submittedAppId, setSubmittedAppId] = useState<string | null>(null);
   const [submittedAppCode, setSubmittedAppCode] = useState<string | null>(null);
@@ -195,6 +265,10 @@ export default function ApplyScholarshipModal({
 
   const checklist = checklistQuery.data?.documentChecklist ?? [];
   const isDisadvantaged = Form.useWatch("isDisadvantaged", form);
+  const residenceProvinceCode = Form.useWatch(
+    ["applicantInfo", "residenceProvinceCode"],
+    form,
+  );
   const hasPovertyCertificate =
     Form.useWatch("hasPovertyCertificate", form) === true;
   const hasHardshipCert = Form.useWatch("hasHardshipCert", form) === true;
@@ -219,6 +293,7 @@ export default function ApplyScholarshipModal({
     form.setFieldsValue({
       statement: app.statement,
       hasPovertyCertificate: app.hasPovertyCertificate === true,
+      verificationConsent: app.verificationConsent === true,
       isDisadvantaged: app.isDisadvantaged ?? legacyDisadvantaged ?? false,
       hardshipCategories:
         app.hardshipCategories ?? legacyHardshipCategories ?? [],
@@ -226,15 +301,16 @@ export default function ApplyScholarshipModal({
       guardianInfo: app.guardianInfo ?? undefined,
       applicantInfo: {
         ...app.applicantInfo,
+        dob: formatDobForInput(app.applicantInfo?.dob),
         cccd: app.studentCccd || undefined,
       },
       schoolInfo: schoolInfo ?? undefined,
     });
   }, [draftQuery.data, form, savedDraftId]);
 
-  const handleModalClose = () => {
-    if (isSubmitting) return;
+  const resetAndClose = () => {
     setSubmittedAppId(null);
+    setSubmittedAppCode(null);
     setCurrentStep(0);
     setSavedDraftId(undefined);
     form.resetFields();
@@ -243,45 +319,76 @@ export default function ApplyScholarshipModal({
     onClose();
   };
 
+  const handleModalClose = () => {
+    if (isSubmitting || submittingRef.current) return;
+    resetAndClose();
+  };
+
   const buildPayload = async (
     saveAsDraft: boolean,
   ): Promise<CreateScholarshipDossierPayload> => {
     const values = form.getFieldsValue(true) as ScholarshipDossierForm;
-    const rawGuardianInfo = saveAsDraft
-      ? completeDraftGroup<ScholarshipGuardianInfo>(
-          values.guardianInfo,
-          ["fullName", "relationship", "phone"],
-          "người giám hộ",
-        )
-      : (values.guardianInfo as ScholarshipGuardianInfo);
+    const isOrgWorkflow =
+      (campaign.verificationWorkflow ??
+        checklistQuery.data?.verificationWorkflow) !== "LEGACY_DIRECT";
+    const rawGuardianInfo = isOrgWorkflow
+      ? isGroupEmpty(values.guardianInfo)
+        ? undefined
+        : (values.guardianInfo as ScholarshipGuardianInfo)
+      : saveAsDraft
+        ? completeDraftGroup<ScholarshipGuardianInfo>(
+            values.guardianInfo,
+            ["fullName", "relationship", "phone"],
+            "người giám hộ",
+          )
+        : (values.guardianInfo as ScholarshipGuardianInfo);
     const guardianInfo = rawGuardianInfo;
-    const schoolInfo = saveAsDraft
-      ? completeDraftGroup<ScholarshipSchoolInfo>(
-          values.schoolInfo,
-          [
-            "schoolName",
-            "gradeLevel",
-            "className",
-            "academicYear",
-            "province",
-            "district",
-            "principalName",
-            "principalTitle",
-            "homeroomTeacherName",
-            "homeroomTeacherPhone",
-          ],
-          "trường học",
-        )
-      : (values.schoolInfo as ScholarshipSchoolInfo);
+    const rawSchoolInfo = isOrgWorkflow
+      ? isGroupEmpty(values.schoolInfo)
+        ? undefined
+        : ({
+            ...(values.schoolInfo?.schoolName?.trim()
+              ? { schoolName: values.schoolInfo.schoolName.trim() }
+              : {}),
+            ...(values.schoolInfo?.gradeLevel
+              ? { gradeLevel: values.schoolInfo.gradeLevel }
+              : {}),
+            ...(values.schoolInfo?.className?.trim()
+              ? { className: values.schoolInfo.className.trim() }
+              : {}),
+          } as ScholarshipSchoolInfo)
+      : saveAsDraft
+        ? completeDraftGroup<ScholarshipSchoolInfo>(
+            values.schoolInfo,
+            [
+              "schoolName",
+              "gradeLevel",
+              "className",
+              "academicYear",
+              "province",
+              "district",
+              "principalName",
+              "principalTitle",
+              "homeroomTeacherName",
+              "homeroomTeacherPhone",
+            ],
+            "trường học",
+          )
+        : (values.schoolInfo as ScholarshipSchoolInfo);
+    const schoolInfo = rawSchoolInfo;
 
     const documents: NonNullable<CreateScholarshipDossierPayload["documents"]> =
       [];
-    const uploadEntries = Object.entries(fileLists).flatMap(([code, list]) =>
-      list.filter((file) => file.originFileObj).map((file) => ({ code, file })),
-    );
+    const uploadEntries = isOrgWorkflow
+      ? []
+      : Object.entries(fileLists).flatMap(([code, list]) =>
+          list
+            .filter((file) => file.originFileObj)
+            .map((file) => ({ code, file })),
+        );
     for (const [index, item] of uploadEntries.entries()) {
       if (!item.file.originFileObj) continue;
-      const currentPct = Math.round(((index) / uploadEntries.length) * 100);
+      const currentPct = Math.round((index / uploadEntries.length) * 100);
       setUploadPercent(currentPct);
       setProgressText(
         `Đang tải tài liệu ${index + 1}/${uploadEntries.length}...`,
@@ -313,15 +420,17 @@ export default function ApplyScholarshipModal({
 
     const hardshipCats =
       values.isDisadvantaged === true ? values.hardshipCategories || [] : [];
-    const isPoverty =
-      hasPovertyCertificate ||
-      hardshipCats.includes("POOR_HOUSEHOLD") ||
-      hardshipCats.includes("NEAR_POOR_HOUSEHOLD");
+    const isPoverty = isOrgWorkflow
+      ? false
+      : hasPovertyCertificate ||
+        hardshipCats.includes("POOR_HOUSEHOLD") ||
+        hardshipCats.includes("NEAR_POOR_HOUSEHOLD");
 
     const payload: CreateScholarshipDossierPayload = {
       saveAsDraft,
-      submissionMode: "HYBRID",
+      submissionMode: isOrgWorkflow ? "ONLINE" : "HYBRID",
       hasPovertyCertificate: isPoverty,
+      verificationConsent: values.verificationConsent === true,
     };
     if (values.statement !== undefined)
       payload.statement = values.statement.trim();
@@ -331,13 +440,16 @@ export default function ApplyScholarshipModal({
       const { cccd, ...applicantInfo } = values.applicantInfo;
       payload.applicantInfo = {
         ...applicantInfo,
+        locationDatasetVersion: "QĐ-19/2025",
         isDisadvantaged: values.isDisadvantaged === true,
         hardshipCategories: hardshipCats,
       };
-      payload.studentCccd = cccd || "";
+      if (!isOrgWorkflow) {
+        payload.studentCccd = cccd || "";
+      }
     }
     if (schoolInfo) payload.schoolInfo = schoolInfo as ScholarshipSchoolInfo;
-    if (documents.length > 0) payload.documents = documents;
+    if (!isOrgWorkflow && documents.length > 0) payload.documents = documents;
     return payload;
   };
 
@@ -350,6 +462,7 @@ export default function ApplyScholarshipModal({
         statement: payload.statement,
         submissionMode: payload.submissionMode,
         hasPovertyCertificate: payload.hasPovertyCertificate,
+        verificationConsent: payload.verificationConsent,
         guardianInfo: payload.guardianInfo,
         applicantInfo: payload.applicantInfo,
         studentCccd: payload.studentCccd,
@@ -362,7 +475,9 @@ export default function ApplyScholarshipModal({
   };
 
   const handleSaveDraft = async () => {
+    if (submittingRef.current) return;
     if (checklistQuery.isError || !checklistQuery.data) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const draft = await persistDraft(true);
@@ -394,18 +509,42 @@ export default function ApplyScholarshipModal({
         message.warning(
           "Bạn đã có hồ sơ cho chiến dịch này. Đang chuyển hướng...",
         );
-        handleModalClose();
+        resetAndClose();
         navigate(ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS);
         return;
       }
       message.error(getFriendlyErrorMessage(err, "Không thể lưu hồ sơ nháp."));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
       setProgressText(null);
     }
   };
 
+  const isOrgBased =
+    (campaign.verificationWorkflow ??
+      checklistQuery.data?.verificationWorkflow) !== "LEGACY_DIRECT";
+  const maxStep = isOrgBased ? 1 : 2;
+
+  const orgStep1Fields: NamePath<ScholarshipDossierForm>[] = [
+    ["applicantInfo", "fullName"],
+    ["applicantInfo", "phone"],
+    ["applicantInfo", "email"],
+    ["applicantInfo", "residenceProvinceCode"],
+    ["applicantInfo", "residenceWardCode"],
+    ["applicantInfo", "permanentAddress"],
+    ["schoolInfo", "schoolName"],
+    ["schoolInfo", "gradeLevel"],
+    ["guardianInfo", "fullName"],
+    ["guardianInfo", "relationship"],
+    ["guardianInfo", "phone"],
+    ...(isDisadvantaged
+      ? ([["hardshipCategories"]] as NamePath<ScholarshipDossierForm>[])
+      : []),
+  ];
+
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
     if (
       !checklistQuery.data ||
       checklistQuery.isError ||
@@ -413,19 +552,32 @@ export default function ApplyScholarshipModal({
     )
       return;
     try {
-      await form.validateFields();
+      if (isOrgBased) {
+        await form.validateFields([...orgStep1Fields, ["verificationConsent"]]);
+      } else {
+        await form.validateFields();
+      }
     } catch {
-      setCurrentStep(0);
+      if (!isOrgBased) {
+        setCurrentStep(0);
+      } else {
+        const hasStep1Errors = orgStep1Fields.some(
+          (namePath) => form.getFieldError(namePath).length > 0,
+        );
+        if (hasStep1Errors) setCurrentStep(0);
+      }
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       setProgressText("Đang gửi hồ sơ...");
       let result: ScholarshipApplication;
       if (
         !savedDraftId &&
-        checklistQuery.data.dossierPolicy.allowDraftSave === false
+        (isOrgBased ||
+          checklistQuery.data.dossierPolicy.allowDraftSave === false)
       ) {
         const payload = await buildPayload(false);
         result = await scholarshipApplicationService.createDossier(
@@ -440,16 +592,29 @@ export default function ApplyScholarshipModal({
         await queryClient.invalidateQueries({
           queryKey: scholarshipApplicationKeys.detail(draft.id),
         });
-        result = await scholarshipApplicationService.submitDossier(draft.id);
+        result = await scholarshipApplicationService.submitDossier(draft.id, {
+          verificationConsent:
+            form.getFieldValue("verificationConsent") === true,
+        });
       }
-      message.success("Nộp hồ sơ xin học bổng thành công!");
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: scholarshipApplicationKeys.all,
+        }),
+        queryClient.invalidateQueries({
+          queryKey: campaignKeys.detail(campaign.id),
+        }),
+      ]);
+      onSuccess?.();
+      if (isOrgBased) {
+        message.success("Nộp hồ sơ học bổng thành công");
+        resetAndClose();
+        return;
+      }
+      message.success("Nộp hồ sơ học bổng thành công");
       setSubmittedAppId(result.id);
       setSubmittedAppCode(result.applicationCode || null);
       form.resetFields();
-      await queryClient.invalidateQueries({
-        queryKey: scholarshipApplicationKeys.all,
-      });
-      onSuccess?.();
     } catch (err: unknown) {
       const anyErr = err as {
         code?: string;
@@ -465,23 +630,48 @@ export default function ApplyScholarshipModal({
         message.warning(
           "Bạn đã có hồ sơ cho chiến dịch này. Đang chuyển hướng...",
         );
-        handleModalClose();
+        resetAndClose();
         navigate(ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS);
         return;
       }
       message.error(
         getFriendlyErrorMessage(
           err,
-          "Nộp hồ sơ thất bại. Bản nháp vẫn được giữ để bạn thử lại.",
+          "Nộp hồ sơ thất bại. Vui lòng kiểm tra thông tin và thử lại.",
         ),
       );
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
       setProgressText(null);
     }
   };
 
   const handleStepForward = async () => {
+    if (isOrgBased) {
+      if (currentStep === 0) {
+        try {
+          await form.validateFields(orgStep1Fields);
+        } catch {
+          return;
+        }
+        const stuPhone = form.getFieldValue(["applicantInfo", "phone"]);
+        const guardPhone = form.getFieldValue(["guardianInfo", "phone"]);
+        if (!stuPhone?.trim() && !guardPhone?.trim()) {
+          form.setFields([
+            {
+              name: ["applicantInfo", "phone"],
+              errors: [
+                "Cần cung cấp ít nhất một số điện thoại liên hệ (của học sinh hoặc người giám hộ)",
+              ],
+            },
+          ]);
+          return;
+        }
+        setCurrentStep(1);
+      }
+      return;
+    }
     const fields =
       currentStep === 0
         ? [
@@ -529,7 +719,8 @@ export default function ApplyScholarshipModal({
         </span>
       }
       extra={
-        description || `Chấp nhận PDF hoặc ảnh (JPG, PNG, WEBP); tối đa 10MB/tệp, tối đa ${maxFiles} tệp.`
+        description ||
+        `Chấp nhận PDF hoặc ảnh (JPG, PNG, WEBP); tối đa 10MB/tệp, tối đa ${maxFiles} tệp.`
       }
     >
       <Upload
@@ -570,7 +761,7 @@ export default function ApplyScholarshipModal({
       width={760}
       destroyOnHidden
       centered
-      maskClosable={!isSubmitting}
+      mask={{ closable: !isSubmitting }}
       closable={!isSubmitting}
       className="rounded-3xl overflow-hidden"
     >
@@ -589,9 +780,20 @@ export default function ApplyScholarshipModal({
             </Paragraph>
           </div>
 
-          <div className="text-left my-4">
-            <PaperDossierInstructionCard applicationCode={submittedAppCode} />
-          </div>
+          {isOrgBased ? (
+            <div className="my-4 rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-left text-xs text-slate-700 space-y-1.5">
+              <div className="font-bold text-teal-900">
+                Mã hồ sơ: <span className="font-mono">{submittedAppCode || "—"}</span>
+              </div>
+              <p className="m-0">
+                Hồ sơ của bạn sẽ được phân công cho đơn vị xác minh tại địa phương hoặc nhà trường kiểm tra trực tiếp. Bạn không cần gửi hồ sơ giấy về Edunity.
+              </p>
+            </div>
+          ) : (
+            <div className="text-left my-4">
+              <PaperDossierInstructionCard applicationCode={submittedAppCode} />
+            </div>
+          )}
 
           <div className="flex items-center justify-center gap-3 pt-2">
             <Button onClick={handleModalClose} className="rounded-xl">
@@ -644,7 +846,7 @@ export default function ApplyScholarshipModal({
                 type="warning"
                 showIcon
                 className="text-xs mt-2"
-                message="Hồ sơ cần bổ sung thông tin"
+                title="Hồ sơ cần bổ sung thông tin"
                 description="Hồ sơ của bạn đang cần bổ sung thông tin hoặc tài liệu theo yêu cầu thẩm định. Vui lòng cập nhật trực tiếp trên hồ sơ này."
               />
             )}
@@ -669,7 +871,7 @@ export default function ApplyScholarshipModal({
       ) : (
         <div className="py-2 space-y-5">
           <div>
-            <div className="text-xs font-bold text-indigo-600 uppercase tracking-wider mb-1">
+            <div className="text-xs font-bold text-teal-600 uppercase tracking-wider mb-1">
               {savedDraftId ? "Tiếp tục hồ sơ học bổng" : "Ứng tuyển học bổng"}
             </div>
             <Title level={4} className="!mb-1 text-slate-900 font-black">
@@ -677,7 +879,7 @@ export default function ApplyScholarshipModal({
             </Title>
             <Text type="secondary" className="text-xs">
               Mức học bổng định mức:{" "}
-              <strong className="text-indigo-600">
+              <strong className="text-teal-700">
                 {formatVND(campaign.awardAmountPerStudent)}
               </strong>{" "}
               / suất
@@ -692,7 +894,7 @@ export default function ApplyScholarshipModal({
             <Alert
               type="error"
               showIcon
-              message="Không tải được yêu cầu hồ sơ của chiến dịch"
+              title="Không tải được yêu cầu hồ sơ của chiến dịch"
               description="Không thể xác định danh mục và chính sách hồ sơ hiện hành. Vui lòng thử lại trước khi lưu hoặc nộp."
               action={
                 <Button
@@ -707,7 +909,7 @@ export default function ApplyScholarshipModal({
             <Alert
               type="error"
               showIcon
-              message="Không tải được bản nháp"
+              title="Không tải được bản nháp"
               description="Bạn không thể truy cập hồ sơ này hoặc hồ sơ không còn tồn tại."
             />
           ) : null}
@@ -715,15 +917,22 @@ export default function ApplyScholarshipModal({
           <Steps
             current={currentStep}
             size="small"
-            items={[
-              { title: "Thông tin hồ sơ" },
-              { title: "Nộp hồ sơ trực tuyến" },
-              { title: "Kiểm tra và nộp hồ sơ" },
-            ]}
+            items={
+              isOrgBased
+                ? [
+                    { title: "Thông tin cơ bản & Nơi cư trú" },
+                    { title: "Xác nhận thông tin" },
+                  ]
+                : [
+                    { title: "Thông tin hồ sơ" },
+                    { title: "Nộp hồ sơ trực tuyến" },
+                    { title: "Kiểm tra và nộp hồ sơ" },
+                  ]
+            }
           />
 
           {draftQuery.isLoading ? (
-            <Alert type="info" showIcon message="Đang tải bản nháp đã lưu..." />
+            <Alert type="info" showIcon title="Đang tải bản nháp đã lưu..." />
           ) : (
             <Form
               form={form}
@@ -732,7 +941,570 @@ export default function ApplyScholarshipModal({
               preserve
               onFinish={handleSubmit}
             >
-              {currentStep === 0 && (
+              {isOrgBased && (
+                <div className={currentStep === 0 ? "space-y-4" : "hidden"}>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
+                    <div className="md:col-span-2 text-sm font-bold text-teal-900 border-b border-slate-200 pb-1.5 mb-3">
+                      1. Thông tin cá nhân học sinh
+                    </div>
+                    <Form.Item
+                      name={["applicantInfo", "fullName"]}
+                      label="Họ và tên học sinh"
+                      rules={[
+                        {
+                          required: true,
+                          whitespace: true,
+                          message: "Vui lòng nhập họ và tên học sinh",
+                        },
+                        {
+                          min: 2,
+                          max: 120,
+                          message: "Họ và tên phải từ 2 đến 120 ký tự",
+                        },
+                      ]}
+                    >
+                      <Input
+                        maxLength={120}
+                        placeholder="Ví dụ: Nguyễn Văn An"
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      name={["applicantInfo", "dob"]}
+                      label="Ngày sinh"
+                    >
+                      <Input type="date" />
+                    </Form.Item>
+
+                    <Form.Item
+                      name={["applicantInfo", "phone"]}
+                      label="Số điện thoại liên hệ"
+                      rules={[
+                        {
+                          pattern: /^\d{10}$/,
+                          message: "Số điện thoại phải gồm đúng 10 chữ số",
+                        },
+                      ]}
+                    >
+                      <Input
+                        inputMode="numeric"
+                        maxLength={10}
+                        placeholder="0901234567"
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      name={["applicantInfo", "email"]}
+                      label="Email liên hệ (nếu có)"
+                      rules={[{ type: "email", message: "Email không hợp lệ" }]}
+                    >
+                      <Input type="email" placeholder="hocsinh@example.com" />
+                    </Form.Item>
+
+                    <div className="md:col-span-2 text-sm font-bold text-teal-900 border-b border-slate-200 pb-1.5 mt-2 mb-3">
+                      2. Địa phương đang cư trú
+                    </div>
+
+                    <Form.Item
+                      name={["applicantInfo", "residenceProvinceName"]}
+                      hidden
+                    >
+                      <Input />
+                    </Form.Item>
+                    <Form.Item
+                      name={["applicantInfo", "residenceWardName"]}
+                      hidden
+                    >
+                      <Input />
+                    </Form.Item>
+
+                    <Form.Item
+                      name={["applicantInfo", "residenceProvinceCode"]}
+                      label="Tỉnh / Thành phố"
+                      rules={[
+                        {
+                          required: true,
+                          message: "Vui lòng chọn tỉnh/thành phố",
+                        },
+                      ]}
+                    >
+                      <ProvinceSelect
+                        placeholder="Chọn Tỉnh / Thành phố"
+                        onProvinceChange={(province) => {
+                          form.setFieldValue(
+                            ["applicantInfo", "residenceProvinceName"],
+                            province?.name || undefined,
+                          );
+                          form.setFieldValue(
+                            ["applicantInfo", "residenceWardCode"],
+                            undefined,
+                          );
+                          form.setFieldValue(
+                            ["applicantInfo", "residenceWardName"],
+                            undefined,
+                          );
+                        }}
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      name={["applicantInfo", "residenceWardCode"]}
+                      label="Xã / Phường"
+                      rules={[
+                        {
+                          required: true,
+                          message: "Vui lòng chọn xã/phường",
+                        },
+                      ]}
+                    >
+                      <WardSelect
+                        provinceCode={residenceProvinceCode || undefined}
+                        placeholder="Chọn Xã / Phường"
+                        onWardChange={(ward) => {
+                          const singleWard = Array.isArray(ward)
+                            ? ward[0]
+                            : ward;
+                          form.setFieldValue(
+                            ["applicantInfo", "residenceWardName"],
+                            singleWard?.name || undefined,
+                          );
+                        }}
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      name={["applicantInfo", "permanentAddress"]}
+                      label="Địa chỉ chi tiết (Số nhà, đường / thôn / ấp)"
+                      className="md:col-span-2"
+                      rules={[
+                        {
+                          required: true,
+                          whitespace: true,
+                          message: "Vui lòng nhập địa chỉ chi tiết",
+                        },
+                      ]}
+                    >
+                      <Input
+                        maxLength={300}
+                        placeholder="Ví dụ: Số 123 đường Lê Lợi, Khu phố 1"
+                      />
+                    </Form.Item>
+
+                    <div className="md:col-span-2 text-sm font-bold text-teal-900 border-b border-slate-200 pb-1.5 mt-2 mb-3">
+                      3. Thông tin trường học
+                    </div>
+
+                    <Form.Item
+                      name={["schoolInfo", "schoolName"]}
+                      label="Tên trường học"
+                      rules={[
+                        {
+                          required: true,
+                          whitespace: true,
+                          message: "Vui lòng nhập tên trường học",
+                        },
+                        {
+                          min: 2,
+                          max: 200,
+                          message: "Tên trường học phải từ 2 đến 200 ký tự",
+                        },
+                      ]}
+                    >
+                      <Input
+                        maxLength={200}
+                        placeholder="Ví dụ: THCS Nguyễn Du"
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      name={["schoolInfo", "gradeLevel"]}
+                      label="Cấp lớp"
+                      rules={[
+                        { required: true, message: "Vui lòng chọn cấp lớp" },
+                      ]}
+                    >
+                      <Select
+                        placeholder="Chọn cấp lớp (Lớp 6 - Lớp 12)"
+                        options={SCHOLARSHIP_GRADE_OPTIONS}
+                      />
+                    </Form.Item>
+
+                    <Form.Item name={["schoolInfo", "className"]} label="Lớp">
+                      <Input maxLength={50} placeholder="Ví dụ: 8A1" />
+                    </Form.Item>
+
+                    <div className="md:col-span-2 text-sm font-bold text-teal-900 border-b border-slate-200 pb-1.5 mt-2 mb-3">
+                      4. Thông tin người giám hộ
+                    </div>
+
+                    <Form.Item
+                      name={["guardianInfo", "fullName"]}
+                      label="Họ tên người giám hộ"
+                      rules={[
+                        {
+                          required: true,
+                          whitespace: true,
+                          message: "Vui lòng nhập họ tên người giám hộ",
+                        },
+                        {
+                          min: 2,
+                          max: 120,
+                          message:
+                            "Họ tên người giám hộ phải từ 2 đến 120 ký tự",
+                        },
+                      ]}
+                    >
+                      <Input
+                        maxLength={120}
+                        placeholder="Ví dụ: Nguyễn Văn B"
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      name={["guardianInfo", "relationship"]}
+                      label="Quan hệ với học sinh"
+                      rules={[
+                        {
+                          required: true,
+                          message: "Vui lòng chọn mối quan hệ",
+                        },
+                      ]}
+                    >
+                      <Select
+                        placeholder="Chọn mối quan hệ"
+                        options={GUARDIAN_RELATIONSHIP_OPTIONS}
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      name={["guardianInfo", "phone"]}
+                      label="Số điện thoại người giám hộ"
+                      rules={[
+                        {
+                          required: true,
+                          message: "Vui lòng nhập số điện thoại người giám hộ",
+                        },
+                        {
+                          pattern: /^\d{10}$/,
+                          message: "Số điện thoại phải gồm đúng 10 chữ số",
+                        },
+                      ]}
+                    >
+                      <Input
+                        inputMode="numeric"
+                        maxLength={10}
+                        placeholder="0987654321"
+                      />
+                    </Form.Item>
+
+                    <div className="md:col-span-2 text-sm font-bold text-teal-900 border-b border-slate-200 pb-1.5 mt-2 mb-3">
+                      5. Hoàn cảnh & Nguyện vọng
+                    </div>
+
+                    <Form.Item
+                      name="isDisadvantaged"
+                      valuePropName="checked"
+                      className="md:col-span-2 mb-1"
+                    >
+                      <Checkbox>
+                        Gia đình thuộc diện khó khăn / chính sách ưu tiên
+                      </Checkbox>
+                    </Form.Item>
+
+                    {isDisadvantaged && (
+                      <Form.Item
+                        name="hardshipCategories"
+                        label="Diện khó khăn cụ thể"
+                        className="md:col-span-2"
+                        rules={[
+                          {
+                            validator: (_, value) =>
+                              value?.length
+                                ? Promise.resolve()
+                                : Promise.reject(
+                                    new Error(
+                                      "Vui lòng chọn ít nhất một diện khó khăn",
+                                    ),
+                                  ),
+                          },
+                        ]}
+                      >
+                        <Select
+                          mode="multiple"
+                          placeholder="Chọn một hoặc nhiều diện"
+                          options={[
+                            { value: "POOR_HOUSEHOLD", label: "Hộ nghèo" },
+                            {
+                              value: "NEAR_POOR_HOUSEHOLD",
+                              label: "Hộ cận nghèo",
+                            },
+                            {
+                              value: "REMOTE_AREA",
+                              label: "Vùng sâu, vùng xa",
+                            },
+                            { value: "ORPHANED", label: "Mồ côi cha mẹ" },
+                          ]}
+                        />
+                      </Form.Item>
+                    )}
+
+                    <Form.Item
+                      name="statement"
+                      label="Nguyện vọng / Hoàn cảnh tóm tắt"
+                      className="md:col-span-2"
+                      rules={[{ max: 3000 }]}
+                    >
+                      <TextArea
+                        rows={3}
+                        showCount
+                        maxLength={3000}
+                        placeholder="Mô tả tóm tắt hoàn cảnh gia đình hoặc nguyện vọng học tập..."
+                      />
+                    </Form.Item>
+                  </div>
+                </div>
+              )}
+
+              {currentStep === 1 &&
+                isOrgBased &&
+                (() => {
+                  const summaryValues = form.getFieldsValue(
+                    true,
+                  ) as ScholarshipDossierForm;
+                  const applicant = summaryValues.applicantInfo || {};
+                  const school = summaryValues.schoolInfo || {};
+                  const guardian = summaryValues.guardianInfo || {};
+                  const fullResidenceAddress = [
+                    applicant.permanentAddress?.trim(),
+                    applicant.residenceWardName?.trim(),
+                    applicant.residenceProvinceName?.trim(),
+                  ]
+                    .filter(Boolean)
+                    .join(", ");
+                  const hardshipLabels = summaryValues.isDisadvantaged
+                    ? (summaryValues.hardshipCategories || []).map(
+                        (item) => HARDSHIP_CATEGORY_LABELS[item] || item,
+                      )
+                    : [];
+
+                  return (
+                    <div className="space-y-4">
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4 text-sm">
+                        <div className="text-base font-bold text-slate-900 border-b border-slate-200 pb-2.5">
+                          Tóm tắt thông tin đăng ký học bổng
+                        </div>
+
+                        {/* 1. Thông tin học sinh */}
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 space-y-2.5">
+                          <div className="text-xs font-bold uppercase tracking-wide text-teal-700">
+                            Thông tin học sinh
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs sm:text-sm">
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Họ và tên
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {applicant.fullName || "—"}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Ngày sinh
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {formatDobDisplay(applicant.dob)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Số điện thoại
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {applicant.phone || "—"}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Email
+                              </div>
+                              <div className="font-semibold text-slate-900 break-all">
+                                {applicant.email || "—"}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 2. Địa chỉ cư trú */}
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 space-y-2.5">
+                          <div className="text-xs font-bold uppercase tracking-wide text-teal-700">
+                            Địa chỉ cư trú
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs sm:text-sm">
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Tỉnh / Thành phố
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {applicant.residenceProvinceName || "—"}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Xã / Phường
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {applicant.residenceWardName || "—"}
+                              </div>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <div className="text-xs text-slate-500">
+                                Địa chỉ đầy đủ
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {fullResidenceAddress || "—"}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 3. Thông tin trường học */}
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 space-y-2.5">
+                          <div className="text-xs font-bold uppercase tracking-wide text-teal-700">
+                            Thông tin trường học
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs sm:text-sm">
+                            <div className="sm:col-span-2">
+                              <div className="text-xs text-slate-500">
+                                Tên trường học
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {school.schoolName || "—"}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Cấp lớp
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {formatGradeLevelLabel(school.gradeLevel)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-xs text-slate-500">Lớp</div>
+                              <div className="font-semibold text-slate-900">
+                                {school.className || "—"}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 4. Thông tin người giám hộ */}
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 space-y-2.5">
+                          <div className="text-xs font-bold uppercase tracking-wide text-teal-700">
+                            Thông tin người giám hộ
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs sm:text-sm">
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Họ và tên
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {guardian.fullName || "—"}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Quan hệ với học sinh
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {guardian.relationship
+                                  ? GUARDIAN_RELATIONSHIP_LABELS[
+                                      guardian.relationship
+                                    ] || guardian.relationship
+                                  : "—"}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Số điện thoại
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {guardian.phone || "—"}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 5. Hoàn cảnh gia đình */}
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 space-y-2.5">
+                          <div className="text-xs font-bold uppercase tracking-wide text-teal-700">
+                            Hoàn cảnh gia đình
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs sm:text-sm">
+                            <div>
+                              <div className="text-xs text-slate-500">
+                                Thuộc diện khó khăn / chính sách ưu tiên
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {summaryValues.isDisadvantaged ? "Có" : "Không"}
+                              </div>
+                            </div>
+                            {summaryValues.isDisadvantaged && (
+                              <div>
+                                <div className="text-xs text-slate-500">
+                                  Diện khó khăn cụ thể
+                                </div>
+                                <div className="font-semibold text-slate-900">
+                                  {hardshipLabels.length > 0
+                                    ? hardshipLabels.join(", ")
+                                    : "—"}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* 6. Nguyện vọng và ghi chú */}
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 space-y-1.5">
+                          <div className="text-xs font-bold uppercase tracking-wide text-teal-700">
+                            Nguyện vọng và ghi chú
+                          </div>
+                          <div className="text-xs sm:text-sm text-slate-700 whitespace-pre-wrap">
+                            {summaryValues.statement?.trim() || "Không có"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <Form.Item
+                        name="verificationConsent"
+                        valuePropName="checked"
+                        rules={[
+                          {
+                            validator: (_, value) =>
+                              value
+                                ? Promise.resolve()
+                                : Promise.reject(
+                                    new Error(
+                                      "Vui lòng đồng thuận để đơn vị xác minh địa phương tiếp cận dữ liệu thẩm định hồ sơ",
+                                    ),
+                                  ),
+                          },
+                        ]}
+                        className="!mb-0"
+                      >
+                        <Checkbox className="text-sm font-semibold text-teal-900">
+                          Tôi cam kết các thông tin khai báo trên là chính xác
+                          và đồng thuận cho phép Ban quản lý Edunity cùng Đơn vị
+                          xác minh địa phương (UBND Xã/Phường, Nhà trường) xử lý
+                          dữ liệu và tiến hành thẩm định trực tiếp.
+                        </Checkbox>
+                      </Form.Item>
+                    </div>
+                  );
+                })()}
+
+              {currentStep === 0 && !isOrgBased && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
                   <div className="md:col-span-2 text-sm font-bold text-slate-800 mb-2">
                     Thông tin cá nhân người nộp
@@ -917,15 +1689,8 @@ export default function ApplyScholarshipModal({
                     rules={[{ required: true }]}
                   >
                     <Select
-                      options={[
-                        { value: "PRE_PRIMARY", label: "Mầm non" },
-                        ...Array.from({ length: 12 }, (_, index) => ({
-                          value: `GRADE_${index + 1}`,
-                          label: `Lớp ${index + 1}`,
-                        })),
-                        { value: "UNIVERSITY", label: "Đại học" },
-                        { value: "COLLEGE", label: "Cao đẳng" },
-                      ]}
+                      placeholder="Chọn cấp lớp (Lớp 6 - Lớp 12)"
+                      options={SCHOLARSHIP_GRADE_OPTIONS}
                     />
                   </Form.Item>
                   <Form.Item
@@ -1080,7 +1845,7 @@ export default function ApplyScholarshipModal({
                 </div>
               )}
 
-              {currentStep === 1 && (
+              {currentStep === 1 && !isOrgBased && (
                 <div className="space-y-4">
                   <Form.Item name="submissionMode" initialValue="HYBRID" hidden>
                     <Input />
@@ -1088,7 +1853,7 @@ export default function ApplyScholarshipModal({
                   <Alert
                     type="info"
                     showIcon
-                    message="Bước 2: Nộp hồ sơ trực tuyến"
+                    title="Bước 2: Nộp hồ sơ trực tuyến"
                     description="Tải lên bản điện tử (bản scan PDF hoặc file ảnh chụp rõ nét) của các giấy tờ bắt buộc và minh chứng đối tượng ưu tiên. Sau khi hoàn tất đăng ký trực tuyến, bạn sẽ chuẩn bị hồ sơ giấy (bản sao công chứng) theo hướng dẫn để gửi về trung tâm tiếp nhận."
                   />
                   <Form.Item
@@ -1151,8 +1916,8 @@ export default function ApplyScholarshipModal({
 
                     {/* Khối 2: Giấy tờ theo hoàn cảnh */}
                     <div className="space-y-3 pt-2">
-                      <div className="font-bold text-xs uppercase tracking-wide text-indigo-800 flex items-center gap-1.5">
-                        <StarOutlined className="text-indigo-600" />
+                      <div className="font-bold text-xs uppercase tracking-wide text-[#0F766E] flex items-center gap-1.5">
+                        <StarOutlined className="text-[#0D9488]" />
                         2. Giấy tờ theo hoàn cảnh & Đối tượng ưu tiên (Tùy chọn)
                       </div>
 
@@ -1334,7 +2099,9 @@ export default function ApplyScholarshipModal({
                                   const isPdf =
                                     file.mimeType === "application/pdf" ||
                                     (Boolean(file.storageKey) &&
-                                      file.storageKey.toLowerCase().endsWith(".pdf"));
+                                      file.storageKey
+                                        .toLowerCase()
+                                        .endsWith(".pdf"));
                                   return file.url ? (
                                     isPdf ? (
                                       <a
@@ -1355,7 +2122,8 @@ export default function ApplyScholarshipModal({
                                         onClick={() => {
                                           setPreviewImage(file.url || "");
                                           setPreviewTitle(
-                                            doc.title || `Minh chứng ${index + 1}`,
+                                            doc.title ||
+                                              `Minh chứng ${index + 1}`,
                                           );
                                           setPreviewOpen(true);
                                         }}
@@ -1383,13 +2151,13 @@ export default function ApplyScholarshipModal({
                 </div>
               )}
 
-              {currentStep === 2 && (
+              {currentStep === 2 && !isOrgBased && (
                 <div className="space-y-4">
                   <Alert
                     type="warning"
                     showIcon
-                    message="Kiểm tra thông tin trước khi nộp"
-                    description="Sau khi nộp, hồ sơ sẽ chuyển sang chờ xét duyệt. Bạn có thể bổ sung khi Admin gửi yêu cầu."
+                    title="Kiểm tra thông tin trước khi nộp"
+                    description="Sau khi nộp, hồ sơ sẽ chuyển sang chờ xét duyệt. Bạn có thể bổ sung khi ban xét duyệt gửi yêu cầu."
                   />
                   <div className="rounded-xl border border-slate-200 p-4 space-y-3 text-sm">
                     <div>
@@ -1464,9 +2232,11 @@ export default function ApplyScholarshipModal({
                           .join(", ")}
                       </div>
                     )}
-                    <div>
-                      <strong>Hình thức:</strong> Hồ sơ giấy kết hợp trực tuyến
-                    </div>
+                    {!isOrgBased && (
+                      <div>
+                        <strong>Hình thức:</strong> Hồ sơ giấy kết hợp trực tuyến
+                      </div>
+                    )}
                     <div>
                       <strong>Thư nguyện vọng:</strong>
                       <p className="whitespace-pre-wrap text-slate-600">
@@ -1475,7 +2245,8 @@ export default function ApplyScholarshipModal({
                     </div>
                     <div className="space-y-2 pt-2 border-t border-slate-100">
                       <div className="font-semibold text-slate-800">
-                        Minh chứng đính kèm ({existingDocuments.length} tài liệu đã lưu,{" "}
+                        Minh chứng đính kèm ({existingDocuments.length} tài liệu
+                        đã lưu,{" "}
                         {Object.values(fileLists).reduce(
                           (sum, list) => sum + list.length,
                           0,
@@ -1495,15 +2266,21 @@ export default function ApplyScholarshipModal({
                               className="text-xs bg-slate-50 p-2.5 rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                             >
                               <span className="font-medium text-slate-700">
-                                {doc.title || doc.checklistItemCode || `Tài liệu ${idx + 1}`}{" "}
-                                <Tag color="green" className="text-[10px] ml-1">Đã lưu</Tag>
+                                {doc.title ||
+                                  doc.checklistItemCode ||
+                                  `Tài liệu ${idx + 1}`}{" "}
+                                <Tag color="green" className="text-[10px] ml-1">
+                                  Đã lưu
+                                </Tag>
                               </span>
                               <div className="flex flex-wrap gap-2">
                                 {doc.files.map((f, fIdx) => {
                                   const isPdf =
                                     f.mimeType === "application/pdf" ||
                                     (Boolean(f.storageKey) &&
-                                      f.storageKey.toLowerCase().endsWith(".pdf"));
+                                      f.storageKey
+                                        .toLowerCase()
+                                        .endsWith(".pdf"));
                                   return f.url ? (
                                     isPdf ? (
                                       <a
@@ -1524,7 +2301,8 @@ export default function ApplyScholarshipModal({
                                         onClick={() => {
                                           setPreviewImage(f.url || "");
                                           setPreviewTitle(
-                                            doc.title || `Minh chứng ${fIdx + 1}`,
+                                            doc.title ||
+                                              `Minh chứng ${fIdx + 1}`,
                                           );
                                           setPreviewOpen(true);
                                         }}
@@ -1550,12 +2328,23 @@ export default function ApplyScholarshipModal({
                                 >
                                   <span className="font-medium text-slate-800">
                                     {file.name}{" "}
-                                    <Tag color="blue" className="text-[10px] ml-1">Tệp mới</Tag>
+                                    <Tag
+                                      color="blue"
+                                      className="text-[10px] ml-1"
+                                    >
+                                      Tệp mới
+                                    </Tag>
                                   </span>
                                   <Button
                                     type="link"
                                     size="small"
-                                    icon={isPdf ? <FilePdfOutlined /> : <FileImageOutlined />}
+                                    icon={
+                                      isPdf ? (
+                                        <FilePdfOutlined />
+                                      ) : (
+                                        <FileImageOutlined />
+                                      )
+                                    }
                                     onClick={() => void handlePreviewFile(file)}
                                     className="text-teal-700 p-0 h-auto inline-flex items-center gap-1 font-medium hover:text-teal-800"
                                   >
@@ -1588,14 +2377,19 @@ export default function ApplyScholarshipModal({
                     </>
                   )}
                 </div>
-                <div className="flex gap-2">
-                  <Button onClick={handleModalClose} disabled={isSubmitting}>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    onClick={handleModalClose}
+                    disabled={isSubmitting}
+                    className="rounded-xl"
+                  >
                     Đóng
                   </Button>
                   {currentStep > 0 && (
                     <Button
                       onClick={() => setCurrentStep((step) => step - 1)}
                       disabled={isSubmitting}
+                      className="rounded-xl"
                     >
                       Quay lại
                     </Button>
@@ -1606,20 +2400,25 @@ export default function ApplyScholarshipModal({
                       onClick={() => void handleSaveDraft()}
                       loading={isSubmitting}
                       disabled={
+                        isSubmitting ||
                         checklistQuery.isLoading ||
                         Boolean(draftId && draftQuery.isLoading)
                       }
+                      className="rounded-xl"
                     >
                       Lưu nháp
                     </Button>
                   )}
-                  {currentStep < 2 ? (
+                  {currentStep < maxStep ? (
                     <Button
                       type="primary"
                       onClick={() => void handleStepForward()}
                       disabled={
-                        checklistQuery.isLoading || checklistQuery.isError
+                        isSubmitting ||
+                        checklistQuery.isLoading ||
+                        checklistQuery.isError
                       }
+                      className="bg-teal-600 hover:!bg-teal-700 rounded-xl font-semibold border-none"
                     >
                       Tiếp tục
                     </Button>
@@ -1629,12 +2428,13 @@ export default function ApplyScholarshipModal({
                       onClick={() => void handleSubmit()}
                       loading={isSubmitting}
                       disabled={
+                        isSubmitting ||
                         checklistQuery.isLoading ||
                         checklistQuery.isError ||
                         draftQuery.isLoading ||
                         draftQuery.isError
                       }
-                      className="bg-indigo-600"
+                      className="bg-teal-600 hover:!bg-teal-700 rounded-xl font-semibold border-none"
                     >
                       Nộp hồ sơ
                     </Button>
@@ -1657,7 +2457,7 @@ export default function ApplyScholarshipModal({
         footer={null}
         onCancel={() => setPreviewOpen(false)}
         width={720}
-        destroyOnClose
+        destroyOnHidden
       >
         <div className="flex justify-center p-2">
           {previewImage.startsWith("data:application/pdf") ||

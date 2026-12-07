@@ -129,10 +129,12 @@ export default function AdminSubjectAuthorizationsPage() {
             options={FILTERS.map((value) => ({ value, label: value === "ALL" ? "Tất cả trạng thái" : STATUS[value].label }))}
           />
         </AdminFilterBar>
+        <div className="overflow-x-auto">
         <Table<AdminSubjectAuthorization>
           rowKey="_id"
           loading={isLoading}
           dataSource={data?.items}
+          scroll={{ x: 960 }}
           locale={{ emptyText: "Không có yêu cầu nào trong mục này." }}
           pagination={{
             current: page,
@@ -187,6 +189,7 @@ export default function AdminSubjectAuthorizationsPage() {
             },
           ]}
         />
+        </div>
         </AdminTableCard>
       )}
 

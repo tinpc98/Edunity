@@ -112,7 +112,7 @@ export default function TeacherContractsCard({ teacherId, isVerified }: Props) {
       className="rounded-2xl shadow-[0_2px_8px_rgba(15,118,110,0.04)] border-[#D6E5E2]"
       title={
         <span className="font-bold flex items-center gap-2">
-          <FileProtectOutlined className="text-teal-700" /> Hợp đồng cộng tác giảng dạy (eContract)
+          <FileProtectOutlined className="text-teal-700" /> Hợp đồng cộng tác giảng dạy điện tử
         </span>
       }
       extra={
@@ -163,7 +163,8 @@ export default function TeacherContractsCard({ teacherId, isVerified }: Props) {
                       {contract.contractCode}
                     </span>
                     <Tag color={meta.color} className="!m-0 font-bold text-xs">
-                      {meta.label} ({contract.lifecycleStatus || meta.lifecycleLabel})
+                      {meta.label}
+                      {meta.lifecycleLabel ? ` (${meta.lifecycleLabel})` : ""}
                     </Tag>
                     <Tag color="teal" className="!m-0 text-xs">
                       {contract.revenueSharing?.teacherSharePercent ?? 90}% GV /{" "}

@@ -22,7 +22,7 @@ export default function FeaturedTeachersSection() {
 
   return (
     <section className="home-section section-soft">
-      <div className="flex items-end justify-between gap-4 mb-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
           <div className="flex items-center gap-2 mb-1.5"><span className="w-1.5 h-5 bg-[#0D9488] rounded-full" /><span className="text-[11px] font-bold tracking-wider text-[#0F766E] uppercase">Học trực tiếp cùng chuyên gia</span></div>
           <h2 className="text-[25px] font-extrabold text-[#163B40] tracking-tight">Giáo viên nổi bật</h2>
@@ -30,7 +30,7 @@ export default function FeaturedTeachersSection() {
         <Link to="/teachers" className="text-[12px] font-bold text-[#0D9488] hover:text-[#0F766E] flex items-center gap-1 group">Xem tất cả giáo viên <ArrowRightOutlined className="group-hover:translate-x-0.5 transition-transform" /></Link>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {isLoading
           ? Array.from({ length: 4 }, (_, i) => (
               <div key={i} className="bg-white border border-[#D6E5E2] rounded-2xl p-5 min-h-[300px]">

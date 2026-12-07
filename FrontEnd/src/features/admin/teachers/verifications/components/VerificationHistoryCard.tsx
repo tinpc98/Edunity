@@ -30,10 +30,10 @@ export default function VerificationHistoryCard({ submissions }: Props) {
 
   return (
     <Card
-      className="rounded-2xl shadow-sm border-gray-100"
+      className="rounded-2xl shadow-sm border-[#D6E5E2]"
       title={
         <span className="font-bold flex items-center gap-2">
-          <HistoryOutlined className="text-indigo-500" /> Lịch sử nộp & xét duyệt hồ sơ
+          <HistoryOutlined className="text-[#0D9488]" /> Lịch sử nộp & xét duyệt hồ sơ
         </span>
       }
     >
@@ -78,7 +78,7 @@ export default function VerificationHistoryCard({ submissions }: Props) {
                       items={[
                         {
                           key: 'files',
-                          label: <span className="text-xs font-medium text-indigo-600">Xem giấy tờ đã nộp ({fileCount} tệp)</span>,
+                          label: <span className="text-xs font-medium text-[#0F766E]">Xem giấy tờ đã nộp ({fileCount} tệp)</span>,
                           children: (
                             <div className="flex flex-col gap-2">
                               {submission.documents.flatMap((doc) =>

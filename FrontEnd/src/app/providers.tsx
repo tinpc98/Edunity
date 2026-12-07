@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { ConfigProvider } from "antd";
+import { ConfigProvider, Empty } from "antd";
+import viVN from "antd/locale/vi_VN";
+import { publicThemeConfig } from "../components/layout/publicTheme";
 
 interface ProvidersProps {
   children: ReactNode;
@@ -8,15 +10,11 @@ interface ProvidersProps {
 export default function Providers({ children }: ProvidersProps) {
   return (
     <ConfigProvider
-      theme={{
-        token: {
-          colorPrimary: "#4f46e5",
-          fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-          borderRadius: 8,
-          colorTextBase: "#0f172a",
-          colorBgBase: "#ffffff"
-        }
-      }}
+      locale={viVN}
+      renderEmpty={() => (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có dữ liệu" />
+      )}
+      theme={publicThemeConfig}
     >
       {children}
     </ConfigProvider>

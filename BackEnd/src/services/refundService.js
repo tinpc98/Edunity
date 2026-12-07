@@ -50,11 +50,39 @@ const handleContributionRefundSettlement = async (
   const newStatus =
     newRefunded >= totalAmount ? "REFUNDED" : "PARTIALLY_REFUNDED";
 
-  await ScholarshipCampaign.updateOne(
-    { _id: contrib.campaignId },
+  const updateResult = await ScholarshipCampaign.updateOne(
+    {
+      _id: contrib.campaignId,
+      $expr: {
+        $gte: [
+          {
+            $subtract: [
+              {
+                $subtract: [
+                  { $ifNull: ["$fundedAmount", 0] },
+                  {
+                    $add: [{ $ifNull: ["$refundedAmount", 0] }, toDec(refAmt)],
+                  },
+                ],
+              },
+              { $ifNull: ["$allocatedAmount", 0] },
+            ],
+          },
+          0,
+        ],
+      },
+    },
     { $inc: { refundedAmount: toDec(refAmt) } },
     { session },
   );
+
+  if (updateResult.modifiedCount !== 1) {
+    throw new AppError(
+      "Không thể hoàn tiền: Ngân sách chiến dịch đã được phân bổ hoặc cấp học bổng cho học sinh",
+      "CANNOT_REFUND_ALLOCATED_SCHOLARSHIP_FUND",
+      409,
+    );
+  }
 
   await SponsorContribution.updateOne(
     { _id: relatedContributionId },
@@ -1330,4 +1358,5 @@ module.exports = {
   listRefundCases,
   getRefundCaseById,
   calculateEligibleRefundAmount,
+  handleContributionRefundSettlement,
 };

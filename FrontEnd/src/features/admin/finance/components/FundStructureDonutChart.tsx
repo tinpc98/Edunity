@@ -36,14 +36,14 @@ export default function FundStructureDonutChart({
   const otherStroke = (otherPct / 100) * circumference;
 
   return (
-    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-4 sm:p-5 shadow-2xs flex flex-col justify-between h-full">
+    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-5 shadow-sm flex flex-col justify-between h-full">
       {/* Header */}
       <div>
-        <div className="flex items-center gap-2 mb-1">
-          <span className="w-8 h-8 rounded-xl bg-[#CCFBF1] flex items-center justify-center text-[#0D9488]">
+        <div className="flex items-center gap-2.5 mb-1">
+          <span className="w-8 h-8 rounded-xl bg-[#E5F5F1] flex items-center justify-center text-[#0F766E]">
             <PieChartOutlined />
           </span>
-          <span className="font-extrabold text-[#163B40] text-sm sm:text-base">
+          <span className="font-bold text-[#163B40] text-sm sm:text-base">
             Cơ cấu nguồn tiền
           </span>
         </div>
@@ -122,7 +122,7 @@ export default function FundStructureDonutChart({
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
               Dòng tiền vào
             </span>
-            <span className="text-sm font-extrabold text-[#163B40] font-mono mt-0.5 truncate max-w-[110px]">
+            <span className="text-sm font-extrabold text-[#163B40] tabular-nums mt-0.5 truncate max-w-[110px]">
               {formatVND(total)}
             </span>
           </div>
@@ -136,9 +136,9 @@ export default function FundStructureDonutChart({
             <span className="w-2.5 h-2.5 rounded-full bg-[#0D9488]" />
             <span>Học phí khóa học</span>
           </span>
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-[#0D9488] font-mono">{tuitionPct}%</span>
-            <span className="text-[#64748B] font-mono text-[11px]">
+          <div className="flex items-center gap-2 tabular-nums">
+            <span className="font-bold text-[#0D9488]">{tuitionPct}%</span>
+            <span className="text-[#64748B] text-[11px]">
               ({formatVND(tuition)})
             </span>
           </div>
@@ -149,9 +149,9 @@ export default function FundStructureDonutChart({
             <span className="w-2.5 h-2.5 rounded-full bg-[#14B8A6]" />
             <span>Quỹ tài trợ học bổng</span>
           </span>
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-[#14B8A6] font-mono">{donationPct}%</span>
-            <span className="text-[#64748B] font-mono text-[11px]">
+          <div className="flex items-center gap-2 tabular-nums">
+            <span className="font-bold text-[#14B8A6]">{donationPct}%</span>
+            <span className="text-[#64748B] text-[11px]">
               ({formatVND(donation)})
             </span>
           </div>
@@ -163,9 +163,9 @@ export default function FundStructureDonutChart({
               <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
               <span>Khoản thu tạm giữ</span>
             </span>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-[#F59E0B] font-mono">{otherPct}%</span>
-              <span className="text-[#64748B] font-mono text-[11px]">
+            <div className="flex items-center gap-2 tabular-nums">
+              <span className="font-bold text-[#F59E0B]">{otherPct}%</span>
+              <span className="text-[#64748B] text-[11px]">
                 ({formatVND(other)})
               </span>
             </div>

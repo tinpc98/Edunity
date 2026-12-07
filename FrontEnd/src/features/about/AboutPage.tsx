@@ -192,35 +192,35 @@ export default function AboutPage() {
           <div className="p-6 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_2px_8px_rgba(13,148,136,0.04)] flex flex-col justify-between">
             <div>
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-xl bg-[#E0E7FF] text-[#4F46E5] flex items-center justify-center text-lg font-bold">
+                <div className="w-10 h-10 rounded-xl bg-[#CCFBF1] text-[#0F766E] flex items-center justify-center text-lg font-bold">
                   <SolutionOutlined />
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-[#163B40]">Giáo viên & Giảng viên</h3>
-                  <Tag color="geekblue" className="text-[10px] m-0">Đào tạo</Tag>
+                  <Tag color="cyan" className="text-[10px] m-0">Đào tạo</Tag>
                 </div>
               </div>
               <ul className="space-y-2.5 text-xs text-[#64748B] mb-6">
                 <li className="flex items-start gap-2">
-                  <CheckCircleOutlined className="text-[#4F46E5] mt-0.5" />
+                  <CheckCircleOutlined className="text-[#0D9488] mt-0.5" />
                   <span>Xác minh hồ sơ, kinh nghiệm giảng dạy và bằng cấp sư phạm</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircleOutlined className="text-[#4F46E5] mt-0.5" />
+                  <CheckCircleOutlined className="text-[#0D9488] mt-0.5" />
                   <span>Đề xuất khóa học mới và chủ động thiết kế giáo trình</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircleOutlined className="text-[#4F46E5] mt-0.5" />
+                  <CheckCircleOutlined className="text-[#0D9488] mt-0.5" />
                   <span>Quản lý lớp học, danh sách học viên và điểm danh buổi học</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircleOutlined className="text-[#4F46E5] mt-0.5" />
+                  <CheckCircleOutlined className="text-[#0D9488] mt-0.5" />
                   <span>Theo dõi doanh thu giảng dạy và lịch chi trả đối soát rõ ràng</span>
                 </li>
               </ul>
             </div>
             <Link to={ROUTES.AUTH.TEACHER_REGISTER}>
-              <Button type="default" className="w-full text-xs font-semibold rounded-xl border-[#D6E5E2] text-[#4F46E5] hover:border-[#4F46E5]">
+              <Button type="default" className="w-full text-xs font-semibold rounded-xl border-[#D6E5E2] text-[#0F766E] hover:border-[#0D9488]">
                 Đăng ký giảng dạy
               </Button>
             </Link>

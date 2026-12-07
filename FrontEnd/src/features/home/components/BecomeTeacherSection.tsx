@@ -4,20 +4,20 @@ import { CheckCircleFilled, RightOutlined, VideoCameraFilled } from "@ant-design
 export default function BecomeTeacherSection() {
   return (
     <section className="home-section">
-      <div className="rounded-3xl bg-gradient-to-r from-[#0F766E] via-[#0D9488] to-[#14B8A6] text-white p-10 shadow-xl relative overflow-hidden">
+      <div className="rounded-3xl bg-gradient-to-r from-[#0F766E] via-[#0D9488] to-[#14B8A6] text-white p-6 sm:p-8 lg:p-10 shadow-xl relative overflow-hidden">
         {/* Background decorative soft circles */}
         <div className="absolute top-0 right-0 w-96 h-96 bg-white/5 rounded-full blur-3xl pointer-events-none"></div>
         <div className="absolute bottom-0 left-1/3 w-64 h-64 bg-teal-400/20 rounded-full blur-2xl pointer-events-none"></div>
 
-        <div className="grid grid-cols-12 gap-8 items-center relative z-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center relative z-10">
           {/* Left Column: Value Proposition */}
-          <div className="col-span-7 space-y-5">
+          <div className="lg:col-span-7 space-y-5">
             <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-md px-3 py-1 rounded-full text-[12px] font-bold tracking-wide">
               <span>🎓</span>
               <span>DÀNH CHO GIÁO VIÊN & GIA SƯ</span>
             </div>
 
-            <h2 className="text-3xl font-black tracking-tight leading-tight">
+            <h2 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
               Bạn Có Chuyên Môn Và Muốn Giảng Dạy Trực Tuyến?
             </h2>
 
@@ -40,7 +40,7 @@ export default function BecomeTeacherSection() {
               </div>
             </div>
 
-            <div className="flex items-center gap-4 pt-2">
+            <div className="flex flex-wrap items-center gap-4 pt-2">
               <a href="/register/teacher">
                 <Button
                   size="large"
@@ -49,17 +49,19 @@ export default function BecomeTeacherSection() {
                   Trở Thành Giáo Viên <RightOutlined className="text-sm" />
                 </Button>
               </a>
-              <Button
-                type="text"
-                className="text-white hover:text-teal-200 font-bold text-sm"
-              >
-                Tìm hiểu quyền lợi đối tác →
-              </Button>
+              <a href="/about">
+                <Button
+                  type="text"
+                  className="text-white hover:text-teal-200 font-bold text-sm"
+                >
+                  Tìm hiểu quyền lợi đối tác →
+                </Button>
+              </a>
             </div>
           </div>
 
-          {/* Right Column: Interactive Teacher Live Class Mockup Card */}
-          <div className="col-span-5">
+          {/* Right Column: Interactive Teacher Live Class Card */}
+          <div className="lg:col-span-5">
             <div className="bg-white rounded-2xl p-5 text-[#163B40] shadow-2xl border border-white/20">
               <div className="flex items-center justify-between pb-3 border-b border-[#D6E5E2]">
                 <div className="flex items-center gap-2">

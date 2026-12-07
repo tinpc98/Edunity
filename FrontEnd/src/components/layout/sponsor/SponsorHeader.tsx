@@ -42,7 +42,7 @@ export default function SponsorHeader({
             {user?.email || "sponsor@edunity.edu.vn"}
           </p>
           <span className="inline-block mt-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-700">
-            NHÀ TÀI TRỢ
+            Nhà tài trợ
           </span>
         </div>
       ),
@@ -109,6 +109,10 @@ export default function SponsorHeader({
           <Input
             prefix={<SearchOutlined className="text-[#64748B] text-sm" />}
             placeholder="Tìm kiếm chiến dịch, khoản tài trợ..."
+            onPressEnter={(e) => {
+              const q = e.currentTarget.value.trim();
+              navigate(q ? `${ROUTES.CAMPAIGNS}?search=${encodeURIComponent(q)}` : ROUTES.SPONSOR.CONTRIBUTIONS);
+            }}
             className="rounded-xl bg-[#F5FAF9] border-[#D6E5E2] hover:border-teal-400 focus:border-[#0D9488] text-xs py-1.5 placeholder:text-[#64748B]"
           />
         </div>
@@ -116,7 +120,7 @@ export default function SponsorHeader({
         {/* Operational Status Pill */}
         <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0] text-[11px] font-bold">
           <span className="w-2 h-2 rounded-full bg-[#16A34A] animate-pulse"></span>
-          <span>Verified Sponsor</span>
+          <span>Tài khoản đã xác thực</span>
         </div>
 
         {/* Notifications */}

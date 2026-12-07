@@ -63,7 +63,7 @@ export const ClassReviewsTab: React.FC<ClassReviewsTabProps> = ({
               type="primary"
               icon={<EditOutlined />}
               onClick={() => setIsModalOpen(true)}
-              className="bg-indigo-600 hover:bg-indigo-700 rounded-xl h-10 px-5 font-semibold shrink-0"
+              className="bg-[#0D9488] hover:bg-[#0F766E] rounded-xl h-10 px-5 font-semibold shrink-0 border-none"
             >
               Viết đánh giá
             </Button>
@@ -94,7 +94,7 @@ export const ClassReviewsTab: React.FC<ClassReviewsTabProps> = ({
                       src={review.student.avatarUrl}
                       icon={<UserOutlined />}
                       size={36}
-                      className="bg-indigo-600"
+                      className="bg-[#0D9488]"
                     />
                     <div>
                       <h4 className="font-semibold text-sm text-slate-800">

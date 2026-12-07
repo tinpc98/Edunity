@@ -37,12 +37,20 @@ export interface ScholarshipGuardianInfo {
 
 export interface ScholarshipApplicantInfo {
   fullName?: string | null;
+  dob?: string | null;
   phone?: string | null;
   email?: string | null;
+  residenceProvinceCode?: string | null;
+  residenceProvinceName?: string | null;
+  residenceWardCode?: string | null;
+  residenceWardName?: string | null;
   permanentAddress?: string | null;
   permanentProvince?: string | null;
+  permanentProvinceCode?: string | null;
   permanentDistrict?: string | null;
   permanentCommune?: string | null;
+  permanentWardCode?: string | null;
+  locationDatasetVersion?: string | null;
   isDisadvantaged?: boolean;
   hardshipCategories?: ScholarshipHardshipCategory[];
 }
@@ -56,7 +64,7 @@ export type ScholarshipHardshipCategory =
 export interface ScholarshipSchoolInfo {
   schoolName: string;
   gradeLevel: string;
-  className: string;
+  className?: string;
   studentCode?: string | null;
   academicYear?: string | null;
   province?: string | null;
@@ -162,8 +170,160 @@ export interface PublicStory {
   consentedAt?: string | null;
 }
 
+export interface ApplicationAssignmentMemberInfo {
+  membershipId?: string;
+  memberRole?: "MANAGER" | "STAFF" | string;
+  position?: string | null;
+  status?: string;
+  fullName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
+export interface ApplicationAssignmentInfo {
+  id: string;
+  status: string;
+  isCurrent?: boolean;
+  assignmentMethod?: string | null;
+  batchCode?: string | null;
+  organizationId?: string | null;
+  organizationCode?: string | null;
+  organizationName?: string | null;
+  organizationType?: string | null;
+  organization?: {
+    id: string;
+    code: string;
+    name: string;
+    type: string;
+    status: string;
+    provinceName?: string | null;
+  } | null;
+  assignedByEmail?: string | null;
+  assignedAt?: string | null;
+  receivedAt?: string | null;
+  deadlineAt?: string | null;
+  assignedToStaff?: boolean;
+  staffName?: string | null;
+  staff?: ApplicationAssignmentMemberInfo | null;
+  receivedBy?: ApplicationAssignmentMemberInfo | null;
+  managers?: ApplicationAssignmentMemberInfo[];
+  transferReason?: string | null;
+  revocationReason?: string | null;
+  revokedAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface ApplicationVerificationReportSummary {
+  id?: string;
+  batchItemId?: string | null;
+  itemReviewStatus?: string | null;
+  approvedCriteriaVersion?: number;
+  eligibilityForRanking?: boolean;
+  verificationStatus?: string | null;
+  handoverStatus?: string | null;
+  proposedConclusion?: string | null;
+  approvedConclusion?: string | null;
+  adminAcceptedConclusion?: string | null;
+  conclusionReason?: string | null;
+  approvedPriorityScore?: number | null;
+  adminAcceptedPriorityScore?: number | null;
+  proposedTotalScore?: number | null;
+  priorityAssessment?: {
+    criteriaVersion?: number;
+    proposedTotalScore?: number;
+    scoreBreakdown?: {
+      criterionCode: string;
+      label: string;
+      configuredPoints: number;
+      awardedPoints: number;
+      verificationStatus: string;
+      reason?: string | null;
+    }[];
+  } | null;
+  verifiedProfile?: {
+    fullName?: string | null;
+    dob?: string | null;
+    gender?: string | null;
+    idType?: string | null;
+    idNumberMasked?: string | null;
+    residenceProvinceName?: string | null;
+    residenceWardName?: string | null;
+    residenceAddressDetail?: string | null;
+    phone?: string | null;
+    useGuardianPhone?: boolean;
+    discrepancies?: {
+      field: string;
+      originalValue?: unknown;
+      verifiedValue?: unknown;
+      reason?: string | null;
+    }[];
+  } | null;
+  verifiedGuardian?: {
+    fullName?: string | null;
+    relationship?: string | null;
+    phone?: string | null;
+    idNumberMasked?: string | null;
+    notes?: string | null;
+  } | null;
+  verifiedSchoolInfo?: {
+    schoolName?: string | null;
+    gradeLevel?: string | null;
+    className?: string | null;
+    academicYear?: string | null;
+    studentCode?: string | null;
+    homeroomTeacher?: string | null;
+    academicPerformance?: string | null;
+    conduct?: string | null;
+    achievements?: string | null;
+  } | null;
+  verifiedHardshipCategories?: {
+    categoryKey: string;
+    status: string;
+    verifiedAt?: string | null;
+    notes?: string | null;
+  }[];
+  evidenceReferences?: {
+    documentId?: string;
+    checklistItemCode?: string | null;
+    title?: string | null;
+    status?: string | null;
+    fileUrl?: string | null;
+    mimeType?: string | null;
+  }[];
+  verificationSessions?: {
+    method?: string;
+    locationOrChannel?: string;
+    performedAt?: string;
+    summary?: string;
+  }[];
+  familyCircumstancesDetail?: string | null;
+  academicEffortDetail?: string | null;
+  supportNeedDetail?: string | null;
+  verifierNotes?: string | null;
+  startedAt?: string | null;
+  submittedForReviewAt?: string | null;
+  approvedAt?: string | null;
+  lockedAt?: string | null;
+  submittedToAdminAt?: string | null;
+  adminAcceptedAt?: string | null;
+  adminRevisionRequestedAt?: string | null;
+  adminRevisionReason?: string | null;
+  preparedBy?: ApplicationAssignmentMemberInfo | null;
+  approvedBy?: ApplicationAssignmentMemberInfo | null;
+  batch?: {
+    id: string;
+    batchCode?: string | null;
+    status?: string | null;
+    submittedToAdminAt?: string | null;
+    lockedAt?: string | null;
+  } | null;
+}
+
 export interface ApiScholarshipApplication {
   _id: string;
+  verificationWorkflow?: "LEGACY_DIRECT" | "ORGANIZATION_BASED";
+  verificationConsent?: boolean;
+  verificationConsentAt?: string | null;
   publicStory?: PublicStory | null;
   campaignId: string | any;
   studentId: string | any;
@@ -245,10 +405,22 @@ export interface ApiScholarshipApplication {
   };
   documents?: VerificationDocumentRecord[];
   scholarship?: ApiScholarship;
+  currentAssignment?: ApplicationAssignmentInfo | null;
+  assignmentHistory?: ApplicationAssignmentInfo[];
+  verificationReport?: ApplicationVerificationReportSummary | null;
+  verificationStatus?: string | null;
+  handoverStatus?: string | null;
+  approvedConclusion?: string | null;
+  selectionStatus?: string | null;
+  disbursementStatus?: string | null;
+  disbursedAt?: string | null;
 }
 
 export interface ScholarshipApplication {
   id: string;
+  verificationWorkflow?: "LEGACY_DIRECT" | "ORGANIZATION_BASED";
+  verificationConsent?: boolean;
+  verificationConsentAt?: string | null;
   publicStory?: PublicStory | null;
   campaignId: string;
   studentId: string;
@@ -323,6 +495,15 @@ export interface ScholarshipApplication {
   };
   checklistSummary?: Record<string, unknown> | null;
   scholarship?: Scholarship;
+  currentAssignment?: ApplicationAssignmentInfo | null;
+  assignmentHistory?: ApplicationAssignmentInfo[];
+  verificationReport?: ApplicationVerificationReportSummary | null;
+  verificationStatus?: string | null;
+  handoverStatus?: string | null;
+  approvedConclusion?: string | null;
+  selectionStatus?: string | null;
+  disbursementStatus?: string | null;
+  disbursedAt?: string | null;
 }
 
 export interface VerifierScholarshipApplicationDetail {
@@ -456,6 +637,7 @@ export interface ScholarshipDossierPayload {
   studentCccd?: string;
   schoolInfo?: ScholarshipSchoolInfo;
   hasPovertyCertificate?: boolean;
+  verificationConsent?: boolean;
   documents?: {
     checklistItemCode?: string | null;
     title?: string | null;
@@ -609,8 +791,8 @@ export const SCHOLARSHIP_APP_STATUS_LABELS: Record<
   DRAFT: "Bản nháp",
   SUBMITTED: "Chờ xét duyệt",
   NEED_MORE_INFORMATION: "Cần bổ sung thông tin",
-  DOSSIER_VERIFIED: "Đã xác minh hồ sơ",
-  APPROVED: "Đã phê duyệt",
+  DOSSIER_VERIFIED: "Đã duyệt hồ sơ – Chờ xét chọn",
+  APPROVED: "Đã cấp học bổng",
   REJECTED: "Đã từ chối",
   WITHDRAWN: "Đã rút hồ sơ",
 };

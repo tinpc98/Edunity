@@ -219,11 +219,13 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
       )}
 
       {/* Table of Payout Requests */}
+      <div className="w-full overflow-x-auto">
       <Table<Payout>
         size="small"
         rowKey="id"
         loading={payoutsLoading || settlementsLoading}
         dataSource={payouts}
+        scroll={{ x: 760 }}
         pagination={{ pageSize: 5 }}
         locale={{
           emptyText: payoutsError ? "Không thể tải lịch sử yêu cầu." : "Chưa có yêu cầu rút tiền nào.",
@@ -280,7 +282,7 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
                   )}
                 </div>
                 {row.scheduledAt && ["APPROVED", "SCHEDULED"].includes(s) && (
-                  <div className="text-[11px] text-purple-600 font-medium">
+                  <div className="text-[11px] text-[#0F766E] font-medium">
                     Dự kiến nhận: {new Date(row.scheduledAt).toLocaleDateString("vi-VN")}
                   </div>
                 )}
@@ -318,6 +320,7 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
           },
         ]}
       />
+      </div>
 
       {/* Request Modal */}
       <Modal

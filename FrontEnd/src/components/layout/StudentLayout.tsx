@@ -42,7 +42,7 @@ export default function StudentLayout() {
     if (user.role !== "STUDENT") {
       notification.error({
         message: "Quyền truy cập bị từ chối",
-        description: "Chỉ tài khoản học viên (Student) mới có quyền truy cập Học tập của tôi.",
+        description: "Chỉ tài khoản học viên mới có quyền truy cập Học tập của tôi.",
         placement: "topRight",
       });
       navigate(ROUTES.HOME, { replace: true });
@@ -98,7 +98,7 @@ export default function StudentLayout() {
   return (
     <div className="min-h-screen bg-admin-bg text-slate-800 flex">
       {/* ================= LEFT STUDENT SIDEBAR ================= */}
-      <aside className="w-64 bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0 fixed inset-y-0 left-0 z-30 shadow-2xs">
+      <aside className="hidden lg:flex w-64 bg-[#F0F8F6] border-r border-[#D6E5E2] flex-col justify-between shrink-0 fixed inset-y-0 left-0 z-30 shadow-2xs">
         {/* Top Section */}
         <div className="p-5 flex flex-col">
           {/* Logo */}
@@ -254,9 +254,28 @@ export default function StudentLayout() {
       </aside>
 
       {/* ================= RIGHT WORKSPACE ================= */}
-      <div className="flex-1 ml-64 flex flex-col min-w-0">
+      <div className="flex-1 ml-0 lg:ml-64 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="h-16 bg-white/95 backdrop-blur border-b border-slate-200/80 sticky top-0 z-20 px-8 flex items-center justify-between">
+        <header className="h-16 bg-white/95 backdrop-blur border-b border-[#D6E5E2] sticky top-0 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
+          <details className="lg:hidden relative shrink-0">
+            <summary
+              className="list-none cursor-pointer w-9 h-9 rounded-xl border border-[#D6E5E2] bg-[#F5FAF9] hover:bg-[#E5F5F1] text-[#163B40] flex items-center justify-center font-bold text-base select-none"
+              aria-label="Mở menu học viên"
+            >
+              ☰
+            </summary>
+            <div className="absolute left-0 top-11 w-64 rounded-2xl bg-white border border-[#D6E5E2] shadow-xl p-2 z-50 space-y-1 text-xs font-semibold text-[#163B40]">
+              <Link to={ROUTES.STUDENT.HOME} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tổng quan học tập</Link>
+              <Link to={ROUTES.STUDENT.SCHEDULE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Lịch học</Link>
+              <Link to={ROUTES.STUDENT.ENROLLMENTS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Đăng ký & Thanh toán lớp</Link>
+              <Link to={ROUTES.STUDENT.SCHOLARSHIP_EXPLORE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tìm học bổng</Link>
+              <Link to={ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Hồ sơ học bổng</Link>
+              <Link to={ROUTES.STUDENT.SCHOLARSHIPS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Học bổng của tôi</Link>
+              <Link to={ROUTES.STUDENT.PAYMENTS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Lịch sử thanh toán</Link>
+              <Link to={ROUTES.STUDENT.MESSAGES} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tin nhắn</Link>
+              <Link to={ROUTES.STUDENT.PROFILE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Hồ sơ cá nhân</Link>
+            </div>
+          </details>
           <div className="text-xs font-bold text-slate-400 uppercase tracking-widest">
             Không gian học tập
           </div>

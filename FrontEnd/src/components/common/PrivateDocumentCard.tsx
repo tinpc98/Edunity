@@ -214,7 +214,33 @@ export default function PrivateDocumentCard({
             )}
             {documentType && (
               <span className="text-[10px] text-teal-600 bg-teal-50 px-1.5 py-0.5 rounded font-medium">
-                {documentType}
+                {(
+                  {
+                    SCHOLARSHIP_PROOF: 'Minh chứng học bổng',
+                    POVERTY_CERTIFICATE: 'Giấy chứng nhận hộ nghèo / cận nghèo',
+                    NEAR_POOR_CERTIFICATE: 'Giấy chứng nhận hộ cận nghèo',
+                    ID_CARD: 'Căn cước công dân',
+                    CITIZEN_ID: 'Căn cước công dân',
+                    BIRTH_CERTIFICATE: 'Giấy khai sinh',
+                    STUDENT_CARD: 'Thẻ học sinh',
+                    HOUSEHOLD_REGISTRATION: 'Sổ hộ khẩu / Xác nhận cư trú',
+                    RESIDENCE_CONFIRMATION: 'Xác nhận cư trú',
+                    ACADEMIC_TRANSCRIPT: 'Học bạ / Bảng điểm',
+                    GRADE_TRANSCRIPT: 'Bảng điểm',
+                    HARDSHIP_CERTIFICATE: 'Giấy xác nhận hoàn cảnh',
+                    MEDICAL_RECORD: 'Hồ sơ y tế / khuyết tật',
+                    DISABILITY_CERTIFICATE: 'Giấy xác nhận khuyết tật',
+                    ORPHAN_CERTIFICATE: 'Giấy xác nhận mồ côi',
+                    GUARDIAN_CONSENT: 'Cam kết phụ huynh / người giám hộ',
+                    PARENTAL_CONSENT: 'Cam kết phụ huynh',
+                    APPLICATION_FORM: 'Đơn xin học bổng',
+                    INCOME_CERTIFICATE: 'Giấy xác nhận thu nhập',
+                    LOCAL_CONFIRMATION: 'Xác nhận địa phương',
+                    SCHOOL_CONFIRMATION: 'Xác nhận của nhà trường',
+                    PAPER_DOSSIER: 'Hồ sơ giấy',
+                    OTHER: 'Tài liệu khác',
+                  } as Record<string, string>
+                )[documentType] || documentType}
               </span>
             )}
           </div>

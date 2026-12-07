@@ -93,8 +93,14 @@ export default function SponsorSidebar({
 
   return (
     <aside
-      className={`fixed top-0 left-0 h-screen z-50 flex flex-col bg-[#F0F8F6] border-r border-[#D6E5E2] transition-all duration-300 shadow-[0_1px_8px_rgba(13,148,136,0.06)] ${
-        collapsed ? (isMobile ? "-translate-x-full w-0" : "w-20") : "w-72"
+      className={`fixed top-0 left-0 h-screen z-50 flex flex-col bg-[#F0F8F6] border-r border-[#D6E5E2] transition-all duration-300 overflow-hidden shadow-[0_1px_8px_rgba(13,148,136,0.06)] ${
+        isMobile
+          ? collapsed
+            ? "-translate-x-full w-72 pointer-events-none invisible"
+            : "translate-x-0 w-72"
+          : collapsed
+            ? "w-20"
+            : "w-72"
       }`}
     >
       {/* Brand Header */}
@@ -112,8 +118,8 @@ export default function SponsorSidebar({
                 Nhà Tài Trợ
               </span>
             </div>
-            <span className="ml-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#CCFBF1] text-[#0F766E] border border-[#99F6E4]">
-              SPONSOR
+            <span className="ml-1 text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-[#CCFBF1] text-[#0F766E] border border-[#99F6E4]">
+              Tài trợ
             </span>
           </div>
         ) : (

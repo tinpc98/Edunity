@@ -170,7 +170,7 @@ export default function TeacherAttendanceModal({
               </Tag>
             );
           default:
-            return <Tag className="rounded-md">{status}</Tag>;
+            return <Tag className="rounded-md">Chưa đánh giá</Tag>;
         }
       },
     },
@@ -313,7 +313,7 @@ export default function TeacherAttendanceModal({
     >
       <div className="py-2">
         {/* Statistics Bar */}
-        <div className="grid grid-cols-4 gap-2.5 mb-4 p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4 p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
           <div>
             <Text className="text-gray-400 text-[11px] block uppercase font-bold">
               Tổng số
@@ -360,7 +360,7 @@ export default function TeacherAttendanceModal({
 
         {isLoading ? (
           <div className="py-12 text-center">
-            <Spin tip="Đang tải dữ liệu điểm danh từ server..." />
+            <Spin tip="Đang tải dữ liệu điểm danh..." />
           </div>
         ) : (
           <Table

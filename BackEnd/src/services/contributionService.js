@@ -11,42 +11,85 @@ const {
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { paged } = require("../utils/http");
 const { toNum, toDec, parseAmount } = require("../utils/money");
+const { MIN_DONATION_AMOUNT } = require("../models/constants");
 const campaignService = require("./campaignService");
 const paymentService = require("./paymentService");
+const payosService = require("./payosService");
 const { toPublic } = require("../utils/publicView");
 const { notify } = require("./notificationService");
 
-/**
- * UC-SPO-02: Tạo yêu cầu tài trợ (PENDING) thông qua Unified Payment Engine (kênh DONATION).
- * Tương tự thanh toán học phí, số tiền chỉ được ghi nhận khi webhook từ gateway xác nhận —
- * không tin cậy kết quả trực tiếp từ frontend, và không cộng vào fundedAmount khi mới tạo QR.
- */
-const createContribution = async (sponsorId, campaignId, body) => {
-  // PAY-06: Parse và validate số tiền trước khi thực hiện truy vấn database
+const stripHtmlAndScripts = (str) => {
+  if (!str || typeof str !== "string") return null;
+  return str
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, "")
+    .replace(/<[^>]+>/g, "")
+    .trim();
+};
+
+const createPublicContribution = async (campaignId, body, user = null, options = {}) => {
   const amount = parseAmount(body ? body.amount : undefined, "amount");
-  const isAnonymous = Boolean(body && body.isAnonymous);
-  const donorDisplayName = body && body.donorDisplayName ? body.donorDisplayName : null;
+  const amountNum = toNum(amount);
+  if (!Number.isSafeInteger(amountNum) || amountNum < MIN_DONATION_AMOUNT) {
+    throw new AppError(`Số tiền quyên góp tối thiểu là ${MIN_DONATION_AMOUNT.toLocaleString("vi-VN")} VNĐ`, "VALIDATION_ERROR", 400);
+  }
 
   const campaign = await campaignService.getCampaignOrThrow(campaignId);
-  // BR-17: Sponsor chỉ tài trợ Campaign đang OPEN (và đang trong thời gian nhận tài trợ)
   if (!campaignService.isAcceptingFunding(campaign)) {
     throw new AppError("Campaign is not accepting contributions", "CAMPAIGN_NOT_ACCEPTING_FUNDING", 409);
   }
 
-  // Gọi Unified Payment Engine cho mục đích DONATION (kênh DONATION)
-  const { payment, contribution } = await paymentService.createDonationPaymentIntent({
+  const isAnonymous = Boolean(body && body.isAnonymous);
+  let donorDisplayName = body && typeof body.displayName === "string" ? body.displayName.trim() : null;
+  if (!donorDisplayName && body && typeof body.donorDisplayName === "string") {
+    donorDisplayName = body.donorDisplayName.trim();
+  }
+  if (!donorDisplayName && body && typeof body.donorName === "string") {
+    donorDisplayName = body.donorName.trim();
+  }
+  if (donorDisplayName) {
+    donorDisplayName = stripHtmlAndScripts(donorDisplayName);
+    if (donorDisplayName) donorDisplayName = donorDisplayName.slice(0, 80).trim();
+    if (!donorDisplayName) donorDisplayName = null;
+  }
+
+  let donorMessage = body && typeof body.message === "string" ? body.message.trim() : null;
+  if (!donorMessage && body && typeof body.donorMessage === "string") {
+    donorMessage = body.donorMessage.trim();
+  }
+  if (donorMessage) {
+    donorMessage = stripHtmlAndScripts(donorMessage);
+    if (donorMessage) donorMessage = donorMessage.slice(0, 300).trim();
+    if (!donorMessage) donorMessage = null;
+  }
+
+  const allowBankNameDisplay = Boolean(body && body.allowBankNameDisplay);
+  const isSponsorUser = user && user.role === "SPONSOR";
+  const sponsorId = isSponsorUser ? user.id || user._id : null;
+  const contributorUserId = user && !isSponsorUser ? user.id || user._id : null;
+  const contributionSource = isSponsorUser
+    ? "LEGACY_SPONSOR"
+    : user
+    ? "PUBLIC_AUTHENTICATED"
+    : "PUBLIC_GUEST";
+
+  const { payment, contribution, receiptToken } = await paymentService.createDonationPaymentIntent({
     sponsorId,
+    contributorUserId,
+    contributionSource,
     campaign,
     amountInput: amount,
     isAnonymous,
     donorDisplayName,
+    donorMessage,
+    allowBankNameDisplay,
+    idempotencyKey: body?.idempotencyKey || options.idempotencyKey || null,
   });
 
   const formatted = paymentService.formatPaymentIntentResponse(payment, {
     contributionId: contribution._id,
   });
 
-  // Phản hồi không bao giờ tiết lộ thông tin định danh cá nhân (email/sponsorId) nếu isAnonymous = true
   return {
     ...formatted,
     contributionId: contribution._id,
@@ -55,12 +98,20 @@ const createContribution = async (sponsorId, campaignId, body) => {
     campaignStatus: campaign.status || null,
     amount: contribution.amount,
     contributionStatus: contribution.contributionStatus,
-    gateway: payment.gateway,
-    gatewayReference: contribution.paymentReference,
-    donorDisplayName: contribution.isAnonymous
-      ? "Nhà tài trợ ẩn danh"
-      : contribution.donorDisplayName || null,
+    donorDisplayName: contribution.donorDisplayName,
+    donorMessage: contribution.donorMessage,
+    isAnonymous: contribution.isAnonymous,
+    publicReceiptId: contribution.publicReceiptId,
+    receiptToken,
   };
+};
+
+/**
+ * UC-SPO-02 / Legacy: Tạo yêu cầu tài trợ thông qua Unified Payment Engine (kênh DONATION).
+ * Tái sử dụng createPublicContribution, liên kết sponsorId nếu có.
+ */
+const createContribution = async (sponsorId, campaignId, body) => {
+  return createPublicContribution(campaignId, body, sponsorId ? { id: sponsorId } : null);
 };
 
 /**
@@ -109,7 +160,12 @@ const processWebhook = async (gatewayReference, status) => {
       if (!applied || targetStatus !== "COMPLETED") return;
 
       const campaign = await ScholarshipCampaign.findById(contribution.campaignId).session(session);
-      if (!campaign || campaign.isDeleted || campaign.status === "DRAFT" || campaign.fundingReconciledAt) {
+      if (
+        !campaign ||
+        campaign.isDeleted ||
+        campaign.status === "DRAFT" ||
+        campaign.fundingReconciledAt
+      ) {
         console.warn(JSON.stringify({
           event: "CAMPAIGN_NOT_ACCEPTING_FUNDING_RECON_REQUIRED",
           contributionId: contribution._id.toString(),
@@ -129,7 +185,9 @@ const processWebhook = async (gatewayReference, status) => {
         [
           {
             transactionType: "SPONSOR_CONTRIBUTION",
-            sourceUserId: contribution.sponsorId,
+            sourceUserId: contribution.contributorUserId || contribution.sponsorId || null,
+            destinationUserId: null,
+            relatedContributionId: contribution._id,
             amount: contribution.amount,
             status: "COMPLETED",
           },
@@ -252,11 +310,183 @@ const getCampaignImpact = async (sponsorId, campaignId) => {
   };
 };
 
-// FR-ADM-15
+// Public Donation Feed: only confirmed completed contributions, no sensitive PII
+const getPublicDonationFeed = async (campaignId, query = {}, paging = { skip: 0, pageSize: 20 }) => {
+  const campaign = await campaignService.getCampaignOrThrow(campaignId);
+  const filter = {
+    campaignId: campaign._id,
+    contributionStatus: "COMPLETED",
+  };
+
+  const rawSearch = typeof query.search === "string" ? query.search.trim() : "";
+  if (rawSearch) {
+    const escaped = rawSearch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(escaped, "i");
+    filter.$or = [
+      {
+        isAnonymous: false,
+        isModerated: { $ne: true },
+        donorDisplayName: regex,
+      },
+      {
+        isModerated: { $ne: true },
+        donorMessage: regex,
+      },
+    ];
+  }
+
+  const [items, total] = await Promise.all([
+    SponsorContribution.find(filter)
+      .sort({ contributedAt: -1 })
+      .skip(paging.skip)
+      .limit(paging.pageSize)
+      .select("_id amount contributedAt isAnonymous donorDisplayName donorMessage isModerated")
+      .lean(),
+    SponsorContribution.countDocuments(filter),
+  ]);
+
+  const mapped = items.map((item) => {
+    const isAnon = Boolean(item.isAnonymous || item.isModerated);
+    return {
+      id: item._id,
+      amount: item.amount,
+      contributedAt: item.contributedAt,
+      isAnonymous: isAnon,
+      donorDisplayName: isAnon ? "Nhà tài trợ ẩn danh" : (item.donorDisplayName || "Nhà tài trợ ẩn danh"),
+      donorMessage: item.isModerated ? "[Nội dung đã được quản trị viên ẩn]" : (item.donorMessage || null),
+    };
+  });
+
+  return paged(mapped, total, paging);
+};
+
+// Public Contribution Status: secure lookup by publicReceiptId & receiptToken (or orderCode + receiptToken)
+const getPublicContributionStatus = async (payload = {}) => {
+  const { publicReceiptId, receiptToken, orderCode } = payload;
+  if (!receiptToken || typeof receiptToken !== "string" || !receiptToken.trim()) {
+    throw new AppError("receiptToken là bắt buộc để tra cứu trạng thái giao dịch", "UNAUTHORIZED", 401);
+  }
+
+  const receiptTokenHash = crypto.createHash("sha256").update(receiptToken.trim()).digest("hex");
+  let contribution = null;
+
+  if (publicReceiptId && typeof publicReceiptId === "string") {
+    contribution = await SponsorContribution.findOne({ publicReceiptId: publicReceiptId.trim() })
+      .populate("campaignId", "title status");
+  } else if (orderCode && Number.isSafeInteger(Number(orderCode))) {
+    contribution = await SponsorContribution.findOne({ orderCode: Number(orderCode) })
+      .populate("campaignId", "title status");
+  } else {
+    throw new AppError("publicReceiptId hoặc orderCode là bắt buộc", "VALIDATION_ERROR", 400);
+  }
+
+  if (!contribution) {
+    throw new AppError("Không tìm thấy thông tin đóng góp", "NOT_FOUND", 404);
+  }
+
+  if (contribution.receiptTokenHash !== receiptTokenHash) {
+    throw new AppError("Mã xác thực receiptToken không hợp lệ", "INVALID_RECEIPT_TOKEN", 401);
+  }
+
+  if (contribution.receiptTokenRevokedAt) {
+    throw new AppError("Thông tin biên nhận đã bị thu hồi", "RECEIPT_NOT_FOUND", 404);
+  }
+
+  if (contribution.receiptTokenExpiresAt && new Date(contribution.receiptTokenExpiresAt) < new Date()) {
+    throw new AppError("Biên nhận đã hết thời hạn tra cứu", "RECEIPT_EXPIRED", 401);
+  }
+
+  // Active Polling: verify directly with PayOS when still PENDING and orderCode is present
+  if (contribution.contributionStatus === "PENDING" && contribution.orderCode) {
+    const channelKey = contribution.channelKey || "DONATION";
+    const isEnabled = payosService.isPayosEnabled(channelKey);
+    if (isEnabled) {
+      try {
+        const info = await payosService.getPaymentLinkInfo(channelKey, contribution.orderCode);
+        if (info && info.status === "PAID" && Array.isArray(info.transactions) && info.transactions.length > 0) {
+          const payosWebhookService = require("./payosWebhookService");
+          await payosWebhookService.settleVerifiedProviderQuery(channelKey, info, {
+            contributionId: contribution._id,
+          });
+          const reloaded = await SponsorContribution.findById(contribution._id).populate("campaignId", "title status");
+          if (reloaded) contribution = reloaded;
+        }
+      } catch (_) {
+        // Direct query error/timeout does not fail status check
+      }
+    }
+  }
+
+  const isAnon = Boolean(contribution.isAnonymous || contribution.isModerated);
+  const donorName = isAnon ? "Nhà tài trợ ẩn danh" : (contribution.donorDisplayName || "Nhà tài trợ ẩn danh");
+
+  return {
+    publicReceiptId: contribution.publicReceiptId,
+    contributionId: contribution._id,
+    campaignId: contribution.campaignId ? contribution.campaignId._id : null,
+    campaignTitle: contribution.campaignId ? contribution.campaignId.title : null,
+    amount: contribution.amount,
+    contributionStatus: contribution.contributionStatus,
+    isCompleted: contribution.contributionStatus === "COMPLETED",
+    donorDisplayName: donorName,
+    contributedAt: contribution.contributedAt,
+    orderCode: contribution.orderCode,
+  };
+};
+
+// Public Official Receipt: full printable receipt info
+const getPublicContributionReceipt = async ({ publicReceiptId, receiptToken }) => {
+  if (!publicReceiptId || typeof publicReceiptId !== "string" || !receiptToken || typeof receiptToken !== "string") {
+    throw new AppError("publicReceiptId and receiptToken are required", "VALIDATION_ERROR", 400);
+  }
+
+  const contribution = await SponsorContribution.findOne({
+    publicReceiptId: publicReceiptId.trim(),
+  }).populate("campaignId", "title status coverImage");
+
+  if (!contribution) {
+    throw new AppError("Không tìm thấy thông tin biên nhận", "RECEIPT_NOT_FOUND", 404);
+  }
+
+  const receiptTokenHash = crypto.createHash("sha256").update(receiptToken).digest("hex");
+  if (contribution.receiptTokenHash !== receiptTokenHash || contribution.receiptTokenRevokedAt) {
+    throw new AppError("Mã xác thực biên nhận không hợp lệ", "INVALID_RECEIPT_TOKEN", 401);
+  }
+
+  if (contribution.receiptTokenExpiresAt && new Date(contribution.receiptTokenExpiresAt) < new Date()) {
+    throw new AppError("Biên nhận đã hết thời hạn tra cứu", "RECEIPT_EXPIRED", 401);
+  }
+
+  const isAnon = Boolean(contribution.isAnonymous || contribution.isModerated);
+  const donorName = isAnon ? "Nhà tài trợ ẩn danh" : (contribution.donorDisplayName || "Nhà tài trợ ẩn danh");
+
+  const receipt = {
+    publicReceiptId: contribution.publicReceiptId,
+    contributionId: contribution._id,
+    campaignId: contribution.campaignId ? contribution.campaignId._id : null,
+    campaignTitle: contribution.campaignId ? contribution.campaignId.title : null,
+    amount: contribution.amount,
+    contributionStatus: contribution.contributionStatus,
+    donorDisplayName: donorName,
+    donorMessage: contribution.isModerated ? "[Nội dung đã được quản trị viên ẩn]" : (contribution.donorMessage || null),
+    contributedAt: contribution.contributedAt,
+    paymentReference: contribution.paymentReference,
+    organizationName: "Edunity",
+    thankYouMessage: "Sự sẻ chia của bạn đang góp phần giúp các em học sinh có thêm cơ hội đến trường. Edunity trân trọng từng đóng góp của bạn.",
+  };
+
+  return {
+    ...receipt,
+    receipt,
+  };
+};
+
+// FR-ADM-15: List contributions of a specific campaign
 const adminListContributions = async (campaignId, query, paging) => {
   const campaign = await campaignService.getCampaignOrThrow(campaignId);
   const filter = { campaignId: campaign._id };
   if (query.status) filter.contributionStatus = { $in: String(query.status).split(",") };
+  if (query.source) filter.contributionSource = { $in: String(query.source).split(",") };
 
   const [items, total] = await Promise.all([
     SponsorContribution.find(filter)
@@ -264,16 +494,101 @@ const adminListContributions = async (campaignId, query, paging) => {
       .skip(paging.skip)
       .limit(paging.pageSize)
       .populate("sponsorId", "email sponsorProfile")
+      .populate("contributorUserId", "email studentProfile teacherProfile")
       .lean(),
     SponsorContribution.countDocuments(filter),
   ]);
   return paged(items, total, paging);
 };
 
+// Admin: List all contributions across campaigns with comprehensive filters
+const adminListAllContributions = async (query = {}, paging = { skip: 0, pageSize: 20 }) => {
+  const filter = {};
+  if (query.campaignId && mongoose.isValidObjectId(query.campaignId)) {
+    filter.campaignId = query.campaignId;
+  }
+  if (query.status) {
+    filter.contributionStatus = { $in: String(query.status).split(",") };
+  }
+  if (query.source) {
+    filter.contributionSource = { $in: String(query.source).split(",") };
+  }
+  if (query.search) {
+    const s = String(query.search).trim();
+    const isNum = Number.isSafeInteger(Number(s));
+    filter.$or = [
+      { donorDisplayName: { $regex: s, $options: "i" } },
+      { publicReceiptId: { $regex: s, $options: "i" } },
+      { paymentReference: { $regex: s, $options: "i" } },
+      ...(isNum ? [{ orderCode: Number(s) }] : []),
+    ];
+  }
+
+  const [items, total] = await Promise.all([
+    SponsorContribution.find(filter)
+      .sort({ contributedAt: -1 })
+      .skip(paging.skip)
+      .limit(paging.pageSize)
+      .populate("campaignId", "title status")
+      .populate("sponsorId", "email sponsorProfile")
+      .populate("contributorUserId", "email studentProfile teacherProfile")
+      .lean(),
+    SponsorContribution.countDocuments(filter),
+  ]);
+
+  return paged(items, total, paging);
+};
+
+// Admin: Moderate contribution content (hide message, force anonymous)
+const adminModerateContribution = async (adminUserId, contributionId, body = {}) => {
+  const contribution = await SponsorContribution.findById(contributionId);
+  if (!contribution) {
+    throw new AppError("Không tìm thấy khoản đóng góp", "NOT_FOUND", 404);
+  }
+
+  const isModerated = Boolean(body.isModerated);
+  const moderationReason = body.moderationReason ? String(body.moderationReason).trim().slice(0, 200) : null;
+  const forceAnonymous = Boolean(body.forceAnonymous);
+
+  contribution.isModerated = isModerated;
+  contribution.moderationReason = moderationReason;
+  contribution.moderatedBy = adminUserId;
+  contribution.moderatedAt = new Date();
+
+  if (forceAnonymous) {
+    contribution.isAnonymous = true;
+    contribution.donorDisplayName = "Nhà tài trợ ẩn danh";
+    contribution.donorNameSource = "ANONYMOUS";
+  }
+
+  await contribution.save();
+  return contribution;
+};
+
+// Admin: Sync contribution with PayOS
+const adminSyncContribution = async (adminUserId, contributionId) => {
+  const contribution = await SponsorContribution.findById(contributionId);
+  if (!contribution) {
+    throw new AppError("Không tìm thấy khoản đóng góp", "NOT_FOUND", 404);
+  }
+  if (!contribution.orderCode) {
+    throw new AppError("Khoản đóng góp không có mã orderCode", "VALIDATION_ERROR", 400);
+  }
+  const result = await paymentService.adminSyncProviderOrder(adminUserId, contribution.orderCode);
+  return result;
+};
+
 module.exports = {
   createContribution,
+  createPublicContribution,
   processWebhook,
   getMyContributions,
   getCampaignImpact,
+  getPublicDonationFeed,
+  getPublicContributionStatus,
+  getPublicContributionReceipt,
   adminListContributions,
+  adminListAllContributions,
+  adminModerateContribution,
+  adminSyncContribution,
 };

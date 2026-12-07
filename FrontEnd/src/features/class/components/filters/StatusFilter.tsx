@@ -27,7 +27,7 @@ export default function StatusFilter({
           <Checkbox
             key={opt.value}
             value={opt.value}
-            className="!flex items-center text-[13px] text-slate-700 hover:text-indigo-600 !ml-0"
+            className="!flex items-center text-[13px] text-slate-700 hover:text-[#0D9488] !ml-0"
           >
             <span className="flex items-center gap-1.5 font-medium">
               <span className={`w-2 h-2 rounded-full ${opt.badgeColor}`} />

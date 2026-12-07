@@ -370,7 +370,7 @@ export default function SupportPage() {
 
             {/* Kênh 2: Báo cáo khiếu nại nội bộ */}
             <div className="p-6 rounded-2xl bg-[#F5FAF9] border border-[#D6E5E2] flex items-start gap-4">
-              <div className="w-12 h-12 rounded-xl bg-[#E0E7FF] text-[#4F46E5] flex items-center justify-center text-xl shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-[#CCFBF1] text-[#0F766E] flex items-center justify-center text-xl shrink-0">
                 <InfoCircleOutlined />
               </div>
               <div className="space-y-1">
@@ -381,7 +381,7 @@ export default function SupportPage() {
                 <div className="pt-2">
                   <Link
                     to={ROUTES.REPORTS}
-                    className="inline-flex items-center gap-1.5 font-bold text-[#4F46E5] hover:text-[#4338CA] text-sm"
+                    className="inline-flex items-center gap-1.5 font-bold text-[#0F766E] hover:text-[#0D9488] text-sm"
                   >
                     Mở trung tâm khiếu nại <ArrowRightOutlined className="text-xs" />
                   </Link>

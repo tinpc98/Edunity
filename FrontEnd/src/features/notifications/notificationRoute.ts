@@ -7,7 +7,11 @@ type Role = "STUDENT" | "TEACHER" | "ADMIN" | "SPONSOR" | string | undefined;
  * the same event family (reports, scholarships, sessions...) is handled on a different page per portal,
  * so matching on a substring of the type alone sent admins and teachers to pages they cannot use.
  */
-export function getNotificationRoute(type: string | undefined, role: Role): string {
+export function getNotificationRoute(
+  type: string | undefined,
+  role: Role,
+  data?: Record<string, any> | null,
+): string {
   const t = type || "";
 
   // Exact types first
@@ -64,6 +68,15 @@ export function getNotificationRoute(type: string | undefined, role: Role): stri
     if (t.startsWith("PAYOUT_")) return ROUTES.ADMIN.PAYOUTS;
     if (t.startsWith("REFUND_")) return ROUTES.ADMIN.REFUNDS;
     if (t.startsWith("SCHOLARSHIP_")) return ROUTES.ADMIN.SCHOLARSHIP_APPLICATIONS;
+    if (t.startsWith("VERIFICATION_")) {
+      if (data?.applicationId) {
+        return ROUTES.ADMIN.SCHOLARSHIP_APPLICATION_REVIEW.replace(":applicationId", String(data.applicationId));
+      }
+      if (data?.campaignId) {
+        return ROUTES.ADMIN.CAMPAIGN_VERIFICATION_RESULTS.replace(":campaignId", String(data.campaignId));
+      }
+      return ROUTES.ADMIN.SCHOLARSHIP_APPLICATIONS;
+    }
     if (t.startsWith("COURSE_PROPOSAL_")) return ROUTES.ADMIN.COURSE_PROPOSALS;
     if (t.startsWith("CLASS_")) return ROUTES.ADMIN.CLASSES;
     if (t.startsWith("TEACHER_VERIF")) return ROUTES.ADMIN.TEACHER_VERIFICATIONS;
@@ -128,7 +141,7 @@ export function getNotificationLabel(type: string | undefined): string {
   if (t.includes("RECORDING")) return "Bản ghi";
   if (t.includes("ENROLLMENT")) return "Đăng ký học";
   if (t.startsWith("PAYMENT_") || t.startsWith("PAYOUT_") || t.includes("REFUND")) return "Thanh toán";
-  if (t.startsWith("SCHOLARSHIP_") || t === "CONTRIBUTION_RECEIPT") return "Học bổng";
+  if (t.startsWith("SCHOLARSHIP_") || t.startsWith("VERIFICATION_") || t === "CONTRIBUTION_RECEIPT") return "Học bổng";
   if (t.startsWith("REPORT_")) return "Khiếu nại";
   if (t.startsWith("REVIEW_")) return "Đánh giá";
   if (t.startsWith("CLASS_") || t.startsWith("COURSE_PROPOSAL_")) return "Lớp học";

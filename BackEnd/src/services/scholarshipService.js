@@ -9,6 +9,13 @@ const {
   GuardianConsent,
   RefundCase,
   User,
+  VerificationOrganization,
+  VerificationOrganizationMember,
+  VerificationAssignment,
+  VerificationReport,
+  VerificationBatch,
+  VerificationBatchItem,
+  ScholarshipAwardBatchItem,
 } = require("../models");
 const {
   SCHOLARSHIP_APPLICATION_STATUSES,
@@ -23,6 +30,7 @@ const {
 } = require("../utils/http");
 const { toNum, toDec } = require("../utils/money");
 const campaignService = require("./campaignService");
+const locationService = require("./locationService");
 const storage = require("./storageService");
 const { audit } = require("./auditService");
 const { notify, notifyAdmins } = require("./notificationService");
@@ -184,15 +192,23 @@ const parseDocuments = (
         );
       }
       checklistItemCode = document.checklistItemCode.trim().toUpperCase();
-      const isKnownDefault = DEFAULT_SCHOLARSHIP_CHECKLIST.some((i) => i.code === checklistItemCode);
-      if (checklist.length > 0 && !checklistByCode.has(checklistItemCode) && !isKnownDefault) {
+      const isKnownDefault = DEFAULT_SCHOLARSHIP_CHECKLIST.some(
+        (i) => i.code === checklistItemCode,
+      );
+      if (
+        checklist.length > 0 &&
+        !checklistByCode.has(checklistItemCode) &&
+        !isKnownDefault
+      ) {
         throw validationError(
           `documents[${index}].checklistItemCode "${checklistItemCode}" is not in this campaign checklist`,
         );
       }
     }
 
-    const defaultItemDef = DEFAULT_SCHOLARSHIP_CHECKLIST.find((i) => i.code === checklistItemCode);
+    const defaultItemDef = DEFAULT_SCHOLARSHIP_CHECKLIST.find(
+      (i) => i.code === checklistItemCode,
+    );
     const checklistDef = checklistItemCode
       ? checklistByCode.get(checklistItemCode) || defaultItemDef
       : null;
@@ -329,12 +345,39 @@ const activeOnlineDocuments = (documents, replacingCodes = []) => {
   );
 };
 
+const resolveCampaignWorkflow = (campaign) =>
+  campaign?.verificationWorkflow === "LEGACY_DIRECT"
+    ? "LEGACY_DIRECT"
+    : "ORGANIZATION_BASED";
+
+const isOrganizationBasedApplication = (application, campaign) => {
+  if (campaign) {
+    if (resolveCampaignWorkflow(campaign) === "ORGANIZATION_BASED") return true;
+  }
+  return application?.verificationWorkflow === "ORGANIZATION_BASED";
+};
+
+const mergeApplicantHardshipInput = (rawApplicant, body) => {
+  if (!rawApplicant && body?.isDisadvantaged === undefined && body?.hardshipCategories === undefined) {
+    return rawApplicant;
+  }
+  const base = rawApplicant && typeof rawApplicant === "object" ? { ...rawApplicant } : {};
+  if (base.isDisadvantaged === undefined && body?.isDisadvantaged !== undefined) {
+    base.isDisadvantaged = body.isDisadvantaged;
+  }
+  if (base.hardshipCategories === undefined && body?.hardshipCategories !== undefined) {
+    base.hardshipCategories = body.hardshipCategories;
+  }
+  return base;
+};
+
 const requiresFullDossierValidation = (
   campaign,
   body = {},
   existingApp = null,
 ) => {
   if (!campaign) return false;
+  if (resolveCampaignWorkflow(campaign) === "ORGANIZATION_BASED") return false;
   if (
     Array.isArray(campaign.documentChecklist) &&
     campaign.documentChecklist.length > 0
@@ -438,31 +481,102 @@ const applyForScholarship = async (
   // Pillar 2: Open-ended essay "hoàn cảnh gia đình" is removed from mandatory gate
   const statement =
     typeof body.statement === "string" ? body.statement.trim() : "";
+  const workflow = resolveCampaignWorkflow(campaign);
+  const isOrgBased = workflow === "ORGANIZATION_BASED";
   const submissionMode = parseSubmissionMode(body.submissionMode, campaign);
-  const fullDossierRequired = requiresFullDossierValidation(campaign, body);
+  const fullDossierRequired =
+    !isOrgBased && requiresFullDossierValidation(campaign, body);
 
   const guardianInfo = parseGuardianInfo(body.guardianInfo, {
-    required: fullDossierRequired,
+    required: fullDossierRequired || (isOrgBased && body.enforceDossierValidation === true),
+    isOrgBased,
   });
-  const applicantInfo = parseApplicantInfo(body.applicantInfo, {
+  const rawApplicant = mergeApplicantHardshipInput(
+    body.applicantInfo || {
+      fullName: body.fullName,
+      phone: body.phone,
+      email: body.email,
+      dob: body.dateOfBirth || body.dob,
+      residenceProvinceCode: body.residenceProvinceCode,
+      residenceProvinceName: body.residenceProvinceName,
+      residenceWardCode: body.residenceWardCode,
+      residenceWardName: body.residenceWardName,
+      permanentAddress: body.permanentAddress,
+      locationDatasetVersion: body.locationDatasetVersion,
+    },
+    body,
+  );
+  const applicantInfo = parseApplicantInfo(rawApplicant, {
     required: false,
   });
+  if (isOrgBased) {
+    if (body.verificationConsent === false) {
+      throw validationError(
+        "Vui lòng xác nhận cam kết và đồng thuận thẩm định trước khi nộp hồ sơ",
+      );
+    }
+    if (body.enforceDossierValidation === true && !applicantInfo?.fullName) {
+      throw validationError("Vui lòng nhập họ và tên học sinh");
+    }
+    if (!applicantInfo?.residenceProvinceCode) {
+      throw validationError(
+        "Vui lòng chọn tỉnh/thành phố đang cư trú",
+      );
+    }
+    if (!applicantInfo?.residenceWardCode) {
+      throw validationError(
+        "Vui lòng chọn xã/phường đang cư trú",
+      );
+    }
+    const locRes = locationService.assertValidLocation(
+      applicantInfo.residenceProvinceCode,
+      applicantInfo.residenceWardCode,
+      { requireWard: true },
+    );
+    applicantInfo.residenceProvinceName = locRes.province.name;
+    if (locRes.ward) {
+      applicantInfo.residenceWardName = locRes.ward.name;
+    }
+    applicantInfo.locationDatasetVersion = locationService.datasetVersion;
+    if (body.enforceDossierValidation === true && !applicantInfo?.permanentAddress) {
+      throw validationError("Vui lòng nhập địa chỉ chi tiết nơi cư trú");
+    }
+  }
+  const contactPhone = (
+    applicantInfo?.phone ||
+    guardianInfo?.phone ||
+    body.phone ||
+    ""
+  ).trim();
+  if (!contactPhone) {
+    throw validationError(
+      "Cần cung cấp ít nhất một số điện thoại liên hệ (của học sinh hoặc người giám hộ)",
+    );
+  }
   const schoolInfo = parseSchoolInfo(body.schoolInfo, {
-    required: fullDossierRequired,
+    required: fullDossierRequired || (isOrgBased && body.enforceDossierValidation === true),
+    isOrgBased,
   });
 
   const needsOnlineDocs =
+    !isOrgBased &&
     submissionMode === "ONLINE" &&
     (!campaign.documentChecklist || campaign.documentChecklist.length === 0);
-  const parsedDocs = parseDocuments(body.documents, {
-    required: needsOnlineDocs,
-    campaign,
-  });
-  const hasPovertyCertificate = parseHasPovertyCertificate(
-    body.hasPovertyCertificate,
-  );
-  assertPovertyCertificateUpload(hasPovertyCertificate, parsedDocs);
-  await assertOwnedFiles(studentId, parsedDocs);
+  const parsedDocs = isOrgBased
+    ? []
+    : parseDocuments(body.documents, {
+        required: needsOnlineDocs,
+        campaign,
+      });
+  // In ORGANIZATION_BASED, hardship categories are strictly self-declared & unverified at registration;
+  // poverty certificates are verified later by the assigned verification organization.
+  const hasPovertyCertificate = isOrgBased
+    ? false
+    : parseHasPovertyCertificate(body.hasPovertyCertificate);
+  if (!isOrgBased) {
+    assertPovertyCertificateUpload(hasPovertyCertificate, parsedDocs);
+    await assertOwnedFiles(studentId, parsedDocs);
+  }
 
   const simulatedDocs = parsedDocs.map((d, i) => ({
     ...d,
@@ -476,7 +590,7 @@ const applyForScholarship = async (
     onlineDocuments: simulatedDocs,
     paperReceipts: [],
   });
-  if (evaluated.missingOnSubmit.length > 0) {
+  if (!isOrgBased && evaluated.missingOnSubmit.length > 0) {
     throw Object.assign(
       new AppError(
         "Application is missing required checklist items for this submission mode",
@@ -517,13 +631,14 @@ const applyForScholarship = async (
   }
 
   const guardianInfoToSave = prepareEncryptedGuardianInfo(guardianInfo);
-  const rawStudentCccd =
-    body.studentCccd ||
-    body.applicantInfo?.cccd ||
-    body.studentInfo?.cccd ||
-    body.cccd ||
-    student.studentProfile?.cccd ||
-    null;
+  const rawStudentCccd = isOrgBased
+    ? null
+    : body.studentCccd ||
+      body.applicantInfo?.cccd ||
+      body.studentInfo?.cccd ||
+      body.cccd ||
+      student.studentProfile?.cccd ||
+      null;
   const { studentCccdEnc, studentCccdHash } = rawStudentCccd
     ? prepareEncryptedStudentCccd(rawStudentCccd)
     : { studentCccdEnc: null, studentCccdHash: null };
@@ -533,45 +648,64 @@ const applyForScholarship = async (
   try {
     await session.withTransaction(async () => {
       const now = new Date();
-      const priorityResult = scorePriorityCriteria(
-        {
-          applicantInfo,
-          schoolInfo,
-          hasPovertyCertificate,
-          campaignPriorityPolicyVersion: campaign.priorityPolicyVersion,
-        },
-        campaign.priorityCriteria,
-      );
-      const initialScreening =
-        priorityResult.score !== null
-          ? {
-              scoreStatus: "AUTOMATIC",
-              layer1Passed: true,
-              layer2Score: priorityResult.score,
-              priorityCriteria: priorityResult.matchedCriteria,
-              priorityPolicyVersion: priorityResult.policyVersion,
-              notes: "Điểm ưu tiên tính tự động từ thông tin khai báo",
-            }
-          : {
-              scoreStatus: "UNSCORED",
-              layer1Passed: null,
-              layer2Score: null,
-              priorityCriteria: [],
-              priorityPolicyVersion: campaign.priorityPolicyVersion || 0,
-              notes: null,
-            };
+      let initialScreening;
+      if (isOrgBased) {
+        // ORGANIZATION_BASED: self-declared hardship is stored unverified & unscored until local verification completes
+        initialScreening = {
+          scoreStatus: "UNSCORED",
+          layer1Passed: null,
+          layer2Score: null,
+          priorityCriteria: [],
+          priorityPolicyVersion: campaign.priorityPolicyVersion || 0,
+          notes: "Thông tin hoàn cảnh tự khai — chờ đơn vị xác minh thẩm định và tính điểm",
+        };
+      } else {
+        const priorityResult = scorePriorityCriteria(
+          {
+            applicantInfo,
+            schoolInfo,
+            hasPovertyCertificate,
+            campaignPriorityPolicyVersion: campaign.priorityPolicyVersion,
+          },
+          campaign.priorityCriteria,
+        );
+        initialScreening =
+          priorityResult.score !== null
+            ? {
+                scoreStatus: "AUTOMATIC",
+                layer1Passed: true,
+                layer2Score: priorityResult.score,
+                priorityCriteria: priorityResult.matchedCriteria,
+                priorityPolicyVersion: priorityResult.policyVersion,
+                notes: "Điểm ưu tiên tính tự động từ thông tin khai báo",
+              }
+            : {
+                scoreStatus: "UNSCORED",
+                layer1Passed: null,
+                layer2Score: null,
+                priorityCriteria: [],
+                priorityPolicyVersion: campaign.priorityPolicyVersion || 0,
+                notes: null,
+              };
+      }
 
       [application] = await ScholarshipApplication.create(
         [
           {
             campaignId: campaign._id,
             studentId,
+            verificationWorkflow: isOrgBased
+              ? "ORGANIZATION_BASED"
+              : "LEGACY_DIRECT",
+            locationDatasetVersion: locationService.datasetVersion,
             applicationCode: generateApplicationCode(),
             submissionMode,
             guardianInfo: guardianInfoToSave,
             applicantInfo,
             schoolInfo,
             hasPovertyCertificate,
+            verificationConsent: Boolean(body.verificationConsent),
+            verificationConsentAt: body.verificationConsent ? now : null,
             studentCccdEnc,
             studentCccdHash,
             consentSnapshot,
@@ -658,17 +792,44 @@ const createDossier = async (studentId, campaignId, body, options = {}) => {
   }
   await getActiveStudentOrThrow(studentId);
 
+  const workflow = resolveCampaignWorkflow(campaign);
+  const isOrgBased = workflow === "ORGANIZATION_BASED";
   const submissionMode = parseSubmissionMode(body.submissionMode, campaign);
-  const hasPovertyCertificate = parseHasPovertyCertificate(
-    body.hasPovertyCertificate,
-  );
+  const hasPovertyCertificate = isOrgBased
+    ? false
+    : parseHasPovertyCertificate(body.hasPovertyCertificate);
   const guardianInfo = parseGuardianInfo(body.guardianInfo, {
     required: false,
+    isDraft: true,
+    isOrgBased,
   });
-  const applicantInfo = parseApplicantInfo(body.applicantInfo, {
+  const applicantInfo = parseApplicantInfo(
+    mergeApplicantHardshipInput(body.applicantInfo, body),
+    {
+      required: false,
+    },
+  );
+  if (isOrgBased && applicantInfo) {
+    if (applicantInfo.residenceWardCode && !applicantInfo.residenceProvinceCode) {
+      throw validationError("Vui lòng chọn tỉnh/thành phố trước khi chọn xã/phường");
+    }
+    if (applicantInfo.residenceProvinceCode) {
+      const locRes = locationService.assertValidLocation(
+        applicantInfo.residenceProvinceCode,
+        applicantInfo.residenceWardCode,
+      );
+      applicantInfo.residenceProvinceName = locRes.province.name;
+      if (locRes.ward) {
+        applicantInfo.residenceWardName = locRes.ward.name;
+      }
+      applicantInfo.locationDatasetVersion = locationService.datasetVersion;
+    }
+  }
+  const schoolInfo = parseSchoolInfo(body.schoolInfo, {
     required: false,
+    isOrgBased,
+    isDraft: true,
   });
-  const schoolInfo = parseSchoolInfo(body.schoolInfo, { required: false });
   if (
     body.statement !== undefined &&
     body.statement !== null &&
@@ -678,21 +839,26 @@ const createDossier = async (studentId, campaignId, body, options = {}) => {
   }
 
   const guardianInfoToSave = prepareEncryptedGuardianInfo(guardianInfo);
-  const rawStudentCccd =
-    body.studentCccd ||
-    body.applicantInfo?.cccd ||
-    body.studentInfo?.cccd ||
-    body.cccd ||
-    null;
+  const rawStudentCccd = isOrgBased
+    ? null
+    : body.studentCccd ||
+      body.applicantInfo?.cccd ||
+      body.studentInfo?.cccd ||
+      body.cccd ||
+      null;
   const { studentCccdEnc, studentCccdHash } = rawStudentCccd
     ? prepareEncryptedStudentCccd(rawStudentCccd)
     : { studentCccdEnc: null, studentCccdHash: null };
 
-  const parsedDocs = parseDocuments(body.documents, {
-    required: false,
-    campaign,
-  });
-  await assertOwnedFiles(studentId, parsedDocs);
+  const parsedDocs = isOrgBased
+    ? []
+    : parseDocuments(body.documents, {
+        required: false,
+        campaign,
+      });
+  if (!isOrgBased) {
+    await assertOwnedFiles(studentId, parsedDocs);
+  }
 
   const duplicate = await ScholarshipApplication.findOne({
     studentId,
@@ -724,12 +890,18 @@ const createDossier = async (studentId, campaignId, body, options = {}) => {
           {
             campaignId: campaign._id,
             studentId,
+            verificationWorkflow: isOrgBased
+              ? "ORGANIZATION_BASED"
+              : "LEGACY_DIRECT",
+            locationDatasetVersion: locationService.datasetVersion,
             applicationCode: generateApplicationCode(),
             submissionMode,
             guardianInfo: guardianInfoToSave,
             applicantInfo,
             schoolInfo,
             hasPovertyCertificate,
+            verificationConsent: Boolean(body.verificationConsent),
+            verificationConsentAt: body.verificationConsent ? new Date() : null,
             studentCccdEnc,
             studentCccdHash,
             statement: body.statement ? body.statement.trim() : "",
@@ -810,26 +982,64 @@ const updateDossier = async (studentId, applicationId, body) => {
       409,
     );
   }
+  const workflow = resolveCampaignWorkflow(campaign);
+  const isOrgBased = workflow === "ORGANIZATION_BASED";
+  const isDraft = application.status === "DRAFT";
   const nextMode = parseSubmissionMode(body.submissionMode, campaign);
-  const hasPovertyCertificate = parseHasPovertyCertificate(
-    body.hasPovertyCertificate,
-    application.hasPovertyCertificate === true,
-  );
+  const hasPovertyCertificate = isOrgBased
+    ? false
+    : parseHasPovertyCertificate(
+        body.hasPovertyCertificate,
+        application.hasPovertyCertificate === true,
+      );
   const nextGuardian =
     body.guardianInfo !== undefined
       ? prepareEncryptedGuardianInfo(
           parseGuardianInfo(body.guardianInfo, {
-            required: application.status !== "DRAFT",
+            required: !isDraft,
+            isDraft,
+            isOrgBased,
           }),
         )
       : application.guardianInfo;
-  const nextApplicant =
-    body.applicantInfo !== undefined
-      ? parseApplicantInfo(body.applicantInfo, {
-          required: application.status !== "DRAFT",
-        })
-      : application.applicantInfo;
-  const rawStudentCccd = body.studentCccd ?? body.applicantInfo?.cccd;
+  const hasApplicantUpdate =
+    body.applicantInfo !== undefined ||
+    body.isDisadvantaged !== undefined ||
+    body.hardshipCategories !== undefined;
+  const nextApplicant = hasApplicantUpdate
+    ? parseApplicantInfo(
+        mergeApplicantHardshipInput(
+          body.applicantInfo !== undefined
+            ? body.applicantInfo
+            : application.applicantInfo?.toObject?.() ||
+                application.applicantInfo ||
+                {},
+          body,
+        ),
+        {
+          required: !isDraft && !isOrgBased,
+        },
+      )
+    : application.applicantInfo;
+  if (isOrgBased && nextApplicant) {
+    if (nextApplicant.residenceWardCode && !nextApplicant.residenceProvinceCode) {
+      throw validationError("Vui lòng chọn tỉnh/thành phố trước khi chọn xã/phường");
+    }
+    if (nextApplicant.residenceProvinceCode) {
+      const locRes = locationService.assertValidLocation(
+        nextApplicant.residenceProvinceCode,
+        nextApplicant.residenceWardCode,
+      );
+      nextApplicant.residenceProvinceName = locRes.province.name;
+      if (locRes.ward) {
+        nextApplicant.residenceWardName = locRes.ward.name;
+      }
+      nextApplicant.locationDatasetVersion = locationService.datasetVersion;
+    }
+  }
+  const rawStudentCccd = isOrgBased
+    ? undefined
+    : body.studentCccd ?? body.applicantInfo?.cccd;
   const studentCccdFields =
     rawStudentCccd !== undefined
       ? prepareEncryptedStudentCccd(rawStudentCccd)
@@ -841,9 +1051,15 @@ const updateDossier = async (studentId, applicationId, body) => {
   const nextSchool =
     body.schoolInfo !== undefined
       ? parseSchoolInfo(body.schoolInfo, {
-          required: application.status !== "DRAFT",
+          required: !isDraft,
+          isOrgBased,
+          isDraft,
         })
       : application.schoolInfo;
+  const nextVerificationConsent =
+    body.verificationConsent !== undefined
+      ? Boolean(body.verificationConsent)
+      : application.verificationConsent === true;
   let nextStatement = application.statement;
   if (body.statement !== undefined) {
     if (typeof body.statement !== "string") {
@@ -932,11 +1148,18 @@ const updateDossier = async (studentId, applicationId, body) => {
         },
         {
           $set: {
+            verificationWorkflow: isOrgBased
+              ? "ORGANIZATION_BASED"
+              : application.verificationWorkflow,
             submissionMode: nextMode,
             guardianInfo: nextGuardian,
             applicantInfo: nextApplicant,
             schoolInfo: nextSchool,
             hasPovertyCertificate,
+            verificationConsent: nextVerificationConsent,
+            verificationConsentAt: nextVerificationConsent
+              ? application.verificationConsentAt || new Date()
+              : null,
             studentCccd: studentCccdFields.studentCccd,
             studentCccdEnc: studentCccdFields.studentCccdEnc,
             studentCccdHash: studentCccdFields.studentCccdHash,
@@ -998,31 +1221,99 @@ const submitDossier = async (
   }
   const student = await getActiveStudentOrThrow(studentId);
 
-  const fullRequired = requiresFullDossierValidation(
-    campaign,
-    body,
-    application,
-  );
+  const workflow = resolveCampaignWorkflow(campaign);
+  const isOrgBased = workflow === "ORGANIZATION_BASED";
+  const fullRequired =
+    !isOrgBased && requiresFullDossierValidation(campaign, body, application);
   const nextMode = parseSubmissionMode(body.submissionMode, campaign);
   const nextGuardian =
     body.guardianInfo !== undefined
-      ? parseGuardianInfo(body.guardianInfo, { required: fullRequired })
-      : parseGuardianInfo(application.guardianInfo, { required: fullRequired });
+      ? parseGuardianInfo(body.guardianInfo, {
+          required: fullRequired || isOrgBased,
+          isOrgBased,
+        })
+      : parseGuardianInfo(application.guardianInfo, {
+          required: fullRequired || isOrgBased,
+          isOrgBased,
+        });
   const nextApplicant =
-    body.applicantInfo !== undefined
-      ? parseApplicantInfo(body.applicantInfo, { required: false })
+    body.applicantInfo !== undefined ||
+    body.isDisadvantaged !== undefined ||
+    body.hardshipCategories !== undefined
+      ? parseApplicantInfo(
+          mergeApplicantHardshipInput(
+            body.applicantInfo !== undefined
+              ? body.applicantInfo
+              : application.applicantInfo?.toObject?.() ||
+                  application.applicantInfo ||
+                  {},
+            body,
+          ),
+          { required: false },
+        )
       : parseApplicantInfo(application.applicantInfo, { required: false });
-  const rawStudentCccd =
-    body.studentCccd ??
-    body.applicantInfo?.cccd ??
-    currentStudentCccd(application);
+  if (isOrgBased) {
+    const resolvedConsent =
+      body.verificationConsent !== undefined
+        ? body.verificationConsent
+        : application.verificationConsent;
+    if (resolvedConsent === false && body.verificationConsent === false) {
+      throw validationError(
+        "Vui lòng xác nhận cam kết và đồng thuận thẩm định trước khi nộp hồ sơ",
+      );
+    }
+    if (!nextApplicant?.fullName) {
+      throw validationError("Vui lòng nhập họ và tên học sinh");
+    }
+    if (!nextApplicant?.residenceProvinceCode) {
+      throw validationError("Vui lòng chọn tỉnh/thành phố đang cư trú");
+    }
+    if (!nextApplicant?.residenceWardCode) {
+      throw validationError("Vui lòng chọn xã/phường đang cư trú");
+    }
+    const locRes = locationService.assertValidLocation(
+      nextApplicant.residenceProvinceCode,
+      nextApplicant.residenceWardCode,
+      { requireWard: true },
+    );
+    nextApplicant.residenceProvinceName = locRes.province.name;
+    if (locRes.ward) {
+      nextApplicant.residenceWardName = locRes.ward.name;
+    }
+    nextApplicant.locationDatasetVersion = locationService.datasetVersion;
+    if (!nextApplicant?.permanentAddress) {
+      throw validationError("Vui lòng nhập địa chỉ chi tiết nơi cư trú");
+    }
+    const contactPhone = (
+      nextApplicant?.phone ||
+      nextGuardian?.phone ||
+      body.phone ||
+      ""
+    ).trim();
+    if (!contactPhone) {
+      throw validationError(
+        "Cần cung cấp ít nhất một số điện thoại liên hệ (của học sinh hoặc người giám hộ)",
+      );
+    }
+  }
+  const rawStudentCccd = isOrgBased
+    ? null
+    : body.studentCccd ??
+      body.applicantInfo?.cccd ??
+      currentStudentCccd(application);
   const studentCccdFields = rawStudentCccd
     ? prepareEncryptedStudentCccd(rawStudentCccd)
     : null;
   const nextSchool =
     body.schoolInfo !== undefined
-      ? parseSchoolInfo(body.schoolInfo, { required: fullRequired })
-      : parseSchoolInfo(application.schoolInfo, { required: fullRequired });
+      ? parseSchoolInfo(body.schoolInfo, {
+          required: fullRequired || isOrgBased,
+          isOrgBased,
+        })
+      : parseSchoolInfo(application.schoolInfo, {
+          required: fullRequired || isOrgBased,
+          isOrgBased,
+        });
 
   const statement =
     body.statement !== undefined
@@ -1037,13 +1328,17 @@ const submitDossier = async (
     applicationId: application._id,
   }).lean();
   const replacingCodes = documentReplacementCodes(body.documents);
-  const parsedNewDocs = parseDocuments(body.documents, {
-    required: false,
-    campaign,
-    existingDocuments: existingDocs,
-    replacingCodes,
-  });
-  await assertOwnedFiles(studentId, parsedNewDocs);
+  const parsedNewDocs = isOrgBased
+    ? []
+    : parseDocuments(body.documents, {
+        required: false,
+        campaign,
+        existingDocuments: existingDocs,
+        replacingCodes,
+      });
+  if (!isOrgBased) {
+    await assertOwnedFiles(studentId, parsedNewDocs);
+  }
 
   const combinedDocs = [
     ...activeOnlineDocuments(existingDocs, replacingCodes),
@@ -1053,15 +1348,20 @@ const submitDossier = async (
       status: "PENDING",
     })),
   ];
-  const hasPovertyCertificate = parseHasPovertyCertificate(
-    body.hasPovertyCertificate,
-    application.hasPovertyCertificate === true,
-  );
-  assertPovertyCertificateUpload(hasPovertyCertificate, combinedDocs);
+  const hasPovertyCertificate = isOrgBased
+    ? false
+    : parseHasPovertyCertificate(
+        body.hasPovertyCertificate,
+        application.hasPovertyCertificate === true,
+      );
+  if (!isOrgBased) {
+    assertPovertyCertificateUpload(hasPovertyCertificate, combinedDocs);
+  }
   const validOnlineCount = combinedDocs.filter(
     (d) => d.status !== "REJECTED",
   ).length;
   if (
+    !isOrgBased &&
     nextMode === "ONLINE" &&
     (!campaign.documentChecklist || campaign.documentChecklist.length === 0) &&
     validOnlineCount === 0
@@ -1080,7 +1380,7 @@ const submitDossier = async (
     onlineDocuments: combinedDocs,
     paperReceipts: receipts,
   });
-  if (evaluated.missingOnSubmit.length > 0) {
+  if (!isOrgBased && evaluated.missingOnSubmit.length > 0) {
     throw Object.assign(
       new AppError(
         "Application is missing required checklist items for this submission mode",
@@ -1121,43 +1421,68 @@ const submitDossier = async (
         paperReceipts: savedReceipts,
       });
 
-      const priorityResult = scorePriorityCriteria(
-        {
-          applicantInfo: nextApplicant,
-          schoolInfo: nextSchool,
-          hasPovertyCertificate,
-          campaignPriorityPolicyVersion: campaign.priorityPolicyVersion,
-        },
-        campaign.priorityCriteria,
-      );
-      const initialScreening =
-        priorityResult.score !== null
-          ? {
-              scoreStatus: "AUTOMATIC",
-              layer1Passed: true,
-              layer2Score: priorityResult.score,
-              priorityCriteria: priorityResult.matchedCriteria,
-              priorityPolicyVersion: priorityResult.policyVersion,
-              notes: "Điểm ưu tiên tính tự động từ thông tin khai báo",
-            }
-          : {
-              scoreStatus: "UNSCORED",
-              layer1Passed: null,
-              layer2Score: null,
-              priorityCriteria: [],
-              priorityPolicyVersion: campaign.priorityPolicyVersion || 0,
-              notes: null,
-            };
+      let initialScreening;
+      if (isOrgBased) {
+        // ORGANIZATION_BASED: self-declared hardship is stored unverified & unscored until local verification completes
+        initialScreening = {
+          scoreStatus: "UNSCORED",
+          layer1Passed: null,
+          layer2Score: null,
+          priorityCriteria: [],
+          priorityPolicyVersion: campaign.priorityPolicyVersion || 0,
+          notes: "Thông tin hoàn cảnh tự khai — chờ đơn vị xác minh thẩm định và tính điểm",
+        };
+      } else {
+        const priorityResult = scorePriorityCriteria(
+          {
+            applicantInfo: nextApplicant,
+            schoolInfo: nextSchool,
+            hasPovertyCertificate,
+            campaignPriorityPolicyVersion: campaign.priorityPolicyVersion,
+          },
+          campaign.priorityCriteria,
+        );
+        initialScreening =
+          priorityResult.score !== null
+            ? {
+                scoreStatus: "AUTOMATIC",
+                layer1Passed: true,
+                layer2Score: priorityResult.score,
+                priorityCriteria: priorityResult.matchedCriteria,
+                priorityPolicyVersion: priorityResult.policyVersion,
+                notes: "Điểm ưu tiên tính tự động từ thông tin khai báo",
+              }
+            : {
+                scoreStatus: "UNSCORED",
+                layer1Passed: null,
+                layer2Score: null,
+                priorityCriteria: [],
+                priorityPolicyVersion: campaign.priorityPolicyVersion || 0,
+                notes: null,
+              };
+      }
 
+      const finalVerificationConsent =
+        body.verificationConsent !== undefined
+          ? Boolean(body.verificationConsent)
+          : application.verificationConsent === true;
       updated = await ScholarshipApplication.findOneAndUpdate(
         { _id: application._id, studentId, status: "DRAFT" },
         {
           $set: {
+            verificationWorkflow: isOrgBased
+              ? "ORGANIZATION_BASED"
+              : "LEGACY_DIRECT",
+            locationDatasetVersion: locationService.datasetVersion,
             submissionMode: nextMode,
             guardianInfo: prepareEncryptedGuardianInfo(nextGuardian),
             applicantInfo: nextApplicant,
             schoolInfo: nextSchool,
             hasPovertyCertificate,
+            verificationConsent: finalVerificationConsent,
+            verificationConsentAt: finalVerificationConsent
+              ? application.verificationConsentAt || new Date()
+              : null,
             ...(studentCccdFields || {}),
             statement: statement.trim(),
             consentSnapshot,
@@ -1226,7 +1551,9 @@ const resubmitApplication = async (
   const exceptionWindowOpen =
     application.supplementDeadline &&
     new Date(application.supplementDeadline) >= now;
-  const isOnlyPaused = Boolean(campaign.isApplicationPaused) && (!campaign.applicationEnd || new Date(campaign.applicationEnd) >= now);
+  const isOnlyPaused =
+    Boolean(campaign.isApplicationPaused) &&
+    (!campaign.applicationEnd || new Date(campaign.applicationEnd) >= now);
   if (!campaignWindowOpen && !exceptionWindowOpen && !isOnlyPaused) {
     throw new AppError(
       "Campaign application window is closed",
@@ -1239,50 +1566,82 @@ const resubmitApplication = async (
     applicationId: application._id,
   }).lean();
 
+  const workflow = resolveCampaignWorkflow(campaign);
+  const isOrgBased = workflow === "ORGANIZATION_BASED";
   const nextMode = parseSubmissionMode(body.submissionMode, campaign);
 
-  const fullRequired = requiresFullDossierValidation(
-    campaign,
-    body,
-    application,
-  );
+  const fullRequired =
+    !isOrgBased && requiresFullDossierValidation(campaign, body, application);
   const nextGuardian =
     body.guardianInfo !== undefined
-      ? parseGuardianInfo(body.guardianInfo, { required: fullRequired })
-      : parseGuardianInfo(application.guardianInfo, { required: fullRequired });
+      ? parseGuardianInfo(body.guardianInfo, {
+          required: fullRequired,
+          isOrgBased,
+        })
+      : parseGuardianInfo(application.guardianInfo, {
+          required: fullRequired,
+          isOrgBased,
+        });
   const nextApplicant =
-    body.applicantInfo !== undefined
-      ? parseApplicantInfo(body.applicantInfo, { required: false })
+    body.applicantInfo !== undefined ||
+    body.isDisadvantaged !== undefined ||
+    body.hardshipCategories !== undefined
+      ? parseApplicantInfo(
+          mergeApplicantHardshipInput(
+            body.applicantInfo !== undefined
+              ? body.applicantInfo
+              : application.applicantInfo?.toObject?.() ||
+                  application.applicantInfo ||
+                  {},
+            body,
+          ),
+          { required: false },
+        )
       : parseApplicantInfo(application.applicantInfo, { required: false });
-  const rawStudentCccd =
-    body.studentCccd ??
-    body.applicantInfo?.cccd ??
-    currentStudentCccd(application);
+  const rawStudentCccd = isOrgBased
+    ? null
+    : body.studentCccd ??
+      body.applicantInfo?.cccd ??
+      currentStudentCccd(application);
   const studentCccdFields = rawStudentCccd
     ? prepareEncryptedStudentCccd(rawStudentCccd)
     : null;
   const nextSchool =
     body.schoolInfo !== undefined
-      ? parseSchoolInfo(body.schoolInfo, { required: fullRequired })
-      : parseSchoolInfo(application.schoolInfo, { required: fullRequired });
+      ? parseSchoolInfo(body.schoolInfo, {
+          required: fullRequired,
+          isOrgBased,
+        })
+      : parseSchoolInfo(application.schoolInfo, {
+          required: fullRequired,
+          isOrgBased,
+        });
 
   const replacingCodes = documentReplacementCodes(body.documents);
-  const parsedDocs = parseDocuments(body.documents, {
-    required: false,
-    campaign,
-    existingDocuments: existingDocs,
-    replacingCodes,
-  });
-  await assertOwnedFiles(studentId, parsedDocs);
+  const parsedDocs = isOrgBased
+    ? []
+    : parseDocuments(body.documents, {
+        required: false,
+        campaign,
+        existingDocuments: existingDocs,
+        replacingCodes,
+      });
+  if (!isOrgBased) {
+    await assertOwnedFiles(studentId, parsedDocs);
+  }
 
-  const hasPovertyCertificate = parseHasPovertyCertificate(
-    body.hasPovertyCertificate,
-    application.hasPovertyCertificate === true,
-  );
-  assertPovertyCertificateUpload(hasPovertyCertificate, [
-    ...activeOnlineDocuments(existingDocs, replacingCodes),
-    ...parsedDocs.map((document) => ({ ...document, status: "PENDING" })),
-  ]);
+  const hasPovertyCertificate = isOrgBased
+    ? false
+    : parseHasPovertyCertificate(
+        body.hasPovertyCertificate,
+        application.hasPovertyCertificate === true,
+      );
+  if (!isOrgBased) {
+    assertPovertyCertificateUpload(hasPovertyCertificate, [
+      ...activeOnlineDocuments(existingDocs, replacingCodes),
+      ...parsedDocs.map((document) => ({ ...document, status: "PENDING" })),
+    ]);
+  }
 
   const consentSnapshot = application.consentSnapshot || {
     status: "NOT_REQUIRED",
@@ -1454,16 +1813,131 @@ const attachCampaigns = async (rows) => {
     _id: { $in: rows.map((row) => row.campaignId) },
   })
     .select(
-      "title status awardAmountPerStudent scope documentChecklist dossierPolicy",
+      "title status awardAmountPerStudent scope documentChecklist dossierPolicy verificationWorkflow",
     )
     .lean();
   const map = new Map(
     campaigns.map((campaign) => [campaign._id.toString(), campaign]),
   );
-  return rows.map((row) => ({
-    ...row,
-    campaign: map.get(row.campaignId.toString()) || null,
-  }));
+  return rows.map((row) => {
+    const campaign = map.get(row.campaignId.toString()) || null;
+    return {
+      ...row,
+      verificationWorkflow: resolveCampaignWorkflow(campaign || row),
+      campaign,
+    };
+  });
+};
+
+/**
+ * Enrich student-facing application rows with privacy-safe verification & award progress.
+ * NEVER exposes verifier staff PII (email/phone/notes) to students.
+ */
+const attachStudentVerificationProgress = async (rows) => {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const appIds = rows.map((r) => r._id).filter(Boolean);
+  if (appIds.length === 0) return rows;
+
+  const [assignments, reports, awardItems] = await Promise.all([
+    VerificationAssignment.find({
+      applicationId: { $in: appIds },
+      isCurrent: true,
+      isDeleted: { $ne: true },
+    })
+      .populate("organizationId", "name code type")
+      .lean(),
+    VerificationReport.find({
+      applicationId: { $in: appIds },
+      isCurrent: true,
+      isDeleted: { $ne: true },
+    })
+      .select(
+        "applicationId verificationStatus handoverStatus approvedConclusion startedAt submittedForReviewAt approvedAt adminAcceptedAt adminRevisionRequestedAt currentBatchId",
+      )
+      .lean(),
+    ScholarshipAwardBatchItem.find({
+      applicationId: { $in: appIds },
+      isDeleted: { $ne: true },
+    })
+      .sort({ updatedAt: -1 })
+      .select(
+        "applicationId selectionStatus disbursementStatus disbursedAt rank",
+      )
+      .lean(),
+  ]);
+
+  const batchIds = reports
+    .map((r) => r.currentBatchId)
+    .filter((id) => Boolean(id));
+  const batches =
+    batchIds.length > 0
+      ? await VerificationBatch.find({ _id: { $in: batchIds } })
+          .select("_id status submittedAt submittedToAdminAt lockedAt")
+          .lean()
+      : [];
+  const batchMap = new Map(batches.map((b) => [String(b._id), b]));
+
+  const assignMap = new Map(
+    assignments.map((a) => [String(a.applicationId), a]),
+  );
+  const reportMap = new Map(reports.map((r) => [String(r.applicationId), r]));
+  const awardMap = new Map();
+  for (const item of awardItems) {
+    const key = String(item.applicationId);
+    if (!awardMap.has(key)) awardMap.set(key, item);
+  }
+
+  return rows.map((row) => {
+    const key = String(row._id);
+    const assign = assignMap.get(key) || null;
+    const report = reportMap.get(key) || null;
+    const batch = report?.currentBatchId
+      ? batchMap.get(String(report.currentBatchId)) || null
+      : null;
+    const awardItem = awardMap.get(key) || null;
+
+    const currentAssignment = assign
+      ? {
+          id: String(assign._id),
+          status: assign.status,
+          organizationName: assign.organizationId?.name || null,
+          organizationType: assign.organizationId?.type || null,
+          assignedAt: assign.assignedAt || assign.createdAt || null,
+          receivedAt: assign.receivedAt || null,
+          deadlineAt: assign.deadlineAt || null,
+          assignedToStaff: Boolean(assign.assignedMembershipId),
+          updatedAt: assign.updatedAt || null,
+        }
+      : null;
+
+    const verificationReport = report
+      ? {
+          verificationStatus: report.verificationStatus,
+          handoverStatus: report.handoverStatus,
+          approvedConclusion: report.approvedConclusion || null,
+          startedAt: report.startedAt || null,
+          submittedForReviewAt: report.submittedForReviewAt || null,
+          approvedAt: report.approvedAt || null,
+          lockedAt: batch?.lockedAt || null,
+          submittedToAdminAt: batch?.submittedAt || batch?.submittedToAdminAt || null,
+          adminAcceptedAt: report.adminAcceptedAt || null,
+          adminRevisionRequestedAt: report.adminRevisionRequestedAt || null,
+        }
+      : null;
+
+    return {
+      ...row,
+      verificationWorkflow: resolveCampaignWorkflow(row.campaign || row),
+      currentAssignment,
+      verificationReport,
+      verificationStatus: report?.verificationStatus || null,
+      handoverStatus: report?.handoverStatus || null,
+      approvedConclusion: report?.approvedConclusion || null,
+      selectionStatus: awardItem?.selectionStatus || null,
+      disbursementStatus: awardItem?.disbursementStatus || null,
+      disbursedAt: awardItem?.disbursedAt || null,
+    };
+  });
 };
 
 // FR-STU-25
@@ -1478,7 +1952,9 @@ const getMyApplications = async (studentId, paging) => {
     ScholarshipApplication.countDocuments(filter),
   ]);
   // The student reads the note and the date of the decision, not which staff member made it
-  const rows = await attachCampaigns(items);
+  const rows = await attachStudentVerificationProgress(
+    await attachCampaigns(items),
+  );
   return paged(rows.map(redactApplicationForStudent), total, paging);
 };
 
@@ -1493,7 +1969,7 @@ const getMyApplicationDetail = async (studentId, applicationId) => {
   const [campaign, documents, paperReceipts] = await Promise.all([
     ScholarshipCampaign.findById(application.campaignId)
       .select(
-        "title status awardAmountPerStudent scope documentChecklist dossierPolicy applicationStart applicationEnd",
+        "title status awardAmountPerStudent scope documentChecklist dossierPolicy applicationStart applicationEnd verificationWorkflow",
       )
       .lean(),
     VerificationDocument.find({
@@ -1507,8 +1983,12 @@ const getMyApplicationDetail = async (studentId, applicationId) => {
       .lean(),
   ]);
 
+  const [enriched] = await attachStudentVerificationProgress([
+    { ...application, campaign },
+  ]);
+
   return {
-    ...redactApplicationForStudent(application),
+    ...redactApplicationForStudent(enriched),
     campaign,
     documents: storage.withSignedUrls(documents.map(stripDocumentReviewer)),
     paperReceipts: paperReceipts.map(redactReceiptForStudent),
@@ -1529,10 +2009,13 @@ const declarePaperDispatch = async (studentId, applicationId, body = {}) => {
       409,
     );
   }
-  const campaign = await campaignService.getCampaignOrThrow(
-    application.campaignId,
-  );
-  if (!campaign.applicationEnd)
+  if (isOrganizationBasedApplication(application, campaign)) {
+    throw new AppError(
+      "Hồ sơ thuộc quy trình xác minh qua đơn vị địa phương/trường học, không cần khai báo gửi hồ sơ giấy về Edunity.",
+      "PAPER_DOSSIER_NOT_REQUIRED",
+      409,
+    );
+  }
     throw validationError("Campaign application deadline is not configured");
   const now = new Date();
   if (now > campaign.applicationEnd)
@@ -1612,18 +2095,23 @@ const getMyScholarships = async (studentId) => {
 const adminListApplications = async (query = {}, paging = {}) => {
   const page = Math.max(1, Number(paging?.page) || 1);
   const pageSize = Math.max(1, Number(paging?.pageSize) || 20);
-  const skip = paging?.skip !== undefined ? Number(paging.skip) : (page - 1) * pageSize;
+  const skip =
+    paging?.skip !== undefined ? Number(paging.skip) : (page - 1) * pageSize;
   const safePaging = { page, pageSize, skip };
 
   const filter = {};
+  let pendingAdminReviewFilterIds = null;
   if (query.status && String(query.status).trim().toUpperCase() !== "ALL") {
     const rawStatuses = String(query.status)
       .split(",")
       .map((s) => s.trim().toUpperCase())
       .filter(Boolean);
     const statuses = [];
+    let includePendingAdminReview = false;
     for (const s of rawStatuses) {
-      if (s === "SUBMITTED") {
+      if (s === "PENDING_ADMIN_REVIEW") {
+        includePendingAdminReview = true;
+      } else if (s === "SUBMITTED") {
         statuses.push("SUBMITTED", "PENDING_REVIEW");
       } else if (APPLICATION_STATUSES.includes(s)) {
         statuses.push(s);
@@ -1631,13 +2119,30 @@ const adminListApplications = async (query = {}, paging = {}) => {
         throw validationError("status is invalid");
       }
     }
-    filter.status = { $in: [...new Set(statuses)] };
+    if (includePendingAdminReview && statuses.length === 0) {
+      const reportQuery = {
+        isCurrent: true,
+        isDeleted: { $ne: true },
+        handoverStatus: { $in: ["SUBMITTED_TO_ADMIN", "ADMIN_REVIEWING"] },
+      };
+      if (query.campaignId && mongoose.isValidObjectId(query.campaignId)) {
+        reportQuery.campaignId = new mongoose.Types.ObjectId(query.campaignId);
+      }
+      pendingAdminReviewFilterIds = await VerificationReport.distinct("applicationId", reportQuery);
+      filter.status = { $in: ["SUBMITTED", "PENDING_REVIEW"] };
+      filter._id = { $in: pendingAdminReviewFilterIds };
+    } else if (statuses.length > 0) {
+      filter.status = { $in: [...new Set(statuses)] };
+    }
   } else {
     // Mặc định không hiển thị bản ghi nháp chưa nộp của học sinh
     filter.status = { $ne: "DRAFT" };
   }
 
-  if (query.submissionMode && String(query.submissionMode).trim().toUpperCase() !== "ALL") {
+  if (
+    query.submissionMode &&
+    String(query.submissionMode).trim().toUpperCase() !== "ALL"
+  ) {
     const modes = String(query.submissionMode)
       .split(",")
       .map((m) => m.trim().toUpperCase())
@@ -1647,7 +2152,10 @@ const adminListApplications = async (query = {}, paging = {}) => {
     filter.submissionMode = { $in: modes };
   }
 
-  if (query.campaignId && String(query.campaignId).trim().toUpperCase() !== "ALL") {
+  if (
+    query.campaignId &&
+    String(query.campaignId).trim().toUpperCase() !== "ALL"
+  ) {
     if (!mongoose.isValidObjectId(query.campaignId))
       throw validationError("campaignId is invalid");
     filter.campaignId = new mongoose.Types.ObjectId(query.campaignId);
@@ -1742,7 +2250,10 @@ const adminListApplications = async (query = {}, paging = {}) => {
       $lte: score,
     };
   }
-  if (query.scoreStatus && String(query.scoreStatus).trim().toUpperCase() !== "ALL") {
+  if (
+    query.scoreStatus &&
+    String(query.scoreStatus).trim().toUpperCase() !== "ALL"
+  ) {
     const statuses = String(query.scoreStatus)
       .split(",")
       .map((s) => s.trim().toUpperCase())
@@ -1802,23 +2313,88 @@ const adminListApplications = async (query = {}, paging = {}) => {
 
   const sort =
     query.sortByPriority === "true" || query.sortByPriority === true
-      ? { "screeningResult.layer2Score": -1, submittedAt: -1, createdAt: -1, _id: -1 }
+      ? {
+          "screeningResult.layer2Score": -1,
+          submittedAt: -1,
+          createdAt: -1,
+          _id: -1,
+        }
       : { submittedAt: -1, createdAt: -1, _id: -1 };
 
-  const [items, total, statusCountsAgg] = await Promise.all([
+  const [items, total, statusCountsAgg, submittedAppIdsForCount] = await Promise.all([
     ScholarshipApplication.find(filter)
       .sort(sort)
       .skip(safePaging.skip)
       .limit(safePaging.pageSize)
       .populate("studentId", "email studentProfile.fullName")
-      .populate("campaignId", "title awardAmountPerStudent status")
+      .populate("campaignId", "title awardAmountPerStudent status verificationWorkflow")
       .lean(),
     ScholarshipApplication.countDocuments(filter),
     ScholarshipApplication.aggregate([
       { $match: countBaseFilter },
       { $group: { _id: "$status", count: { $sum: 1 } } },
     ]),
+    ScholarshipApplication.find({ ...countBaseFilter, status: { $in: ["SUBMITTED", "PENDING_REVIEW"] } }).distinct("_id"),
   ]);
+
+  const pageAppIds = items.map((i) => i._id);
+  const [pageAssignments, pageReports, pageAwardItems, pendingAdminReviewCount] =
+    await Promise.all([
+      pageAppIds.length > 0
+        ? VerificationAssignment.find({
+            applicationId: { $in: pageAppIds },
+            isCurrent: true,
+            isDeleted: { $ne: true },
+          })
+            .populate("organizationId", "code name type status")
+            .populate({
+              path: "assignedMembershipId",
+              select: "memberRole position status userId",
+              populate: { path: "userId", select: "email verifierProfile.fullName" },
+            })
+            .lean()
+        : [],
+      pageAppIds.length > 0
+        ? VerificationReport.find({
+            applicationId: { $in: pageAppIds },
+            isCurrent: true,
+            isDeleted: { $ne: true },
+          })
+            .select(
+              "applicationId verificationStatus handoverStatus approvedConclusion adminAcceptedConclusion eligibilityForRanking approvedCriteriaVersion approvedPriorityScore adminAcceptedPriorityScore priorityAssessment.proposedTotalScore",
+            )
+            .lean()
+        : [],
+      pageAppIds.length > 0
+        ? ScholarshipAwardBatchItem.find({
+            applicationId: { $in: pageAppIds },
+            isDeleted: { $ne: true },
+          })
+            .sort({ updatedAt: -1 })
+            .select("applicationId selectionStatus disbursementStatus disbursedAt")
+            .lean()
+        : [],
+      submittedAppIdsForCount.length > 0
+        ? VerificationReport.countDocuments({
+            applicationId: { $in: submittedAppIdsForCount },
+            isCurrent: true,
+            isDeleted: { $ne: true },
+            handoverStatus: { $in: ["SUBMITTED_TO_ADMIN", "ADMIN_REVIEWING"] },
+          })
+        : 0,
+    ]);
+
+  const pageAssignMap = new Map(
+    pageAssignments.map((a) => [String(a.applicationId), a]),
+  );
+  const pageReportMap = new Map(
+    pageReports.map((r) => [String(r.applicationId), r]),
+  );
+  const pageAwardMap = new Map();
+  for (const aw of pageAwardItems) {
+    const k = String(aw.applicationId);
+    if (!pageAwardMap.has(k)) pageAwardMap.set(k, aw);
+  }
 
   const statusMap = {};
   for (const sc of statusCountsAgg || []) {
@@ -1830,6 +2406,7 @@ const adminListApplications = async (query = {}, paging = {}) => {
       0,
     ),
     submitted: (statusMap.SUBMITTED || 0) + (statusMap.PENDING_REVIEW || 0),
+    pendingAdminReview: pendingAdminReviewCount || 0,
     needMoreInfo: statusMap.NEED_MORE_INFORMATION || 0,
     dossierVerified: statusMap.DOSSIER_VERIFIED || 0,
     approved: statusMap.APPROVED || 0,
@@ -1849,7 +2426,9 @@ const adminListApplications = async (query = {}, paging = {}) => {
         (p) =>
           p.required !== false &&
           !p.satisfied &&
-          (p.hasPendingOnline || p.hasPendingPaper || p.itemStatus === "PENDING_REVIEW")
+          (p.hasPendingOnline ||
+            p.hasPendingPaper ||
+            p.itemStatus === "PENDING_REVIEW"),
       );
       const pendingItemTitles = pendingItems.map((p) => p.title || p.code);
 
@@ -1859,9 +2438,11 @@ const adminListApplications = async (query = {}, paging = {}) => {
           !p.satisfied &&
           !p.hasPendingOnline &&
           !p.hasPendingPaper &&
-          p.itemStatus !== "PENDING_REVIEW"
+          p.itemStatus !== "PENDING_REVIEW",
       );
-      const missingTitles = missingOrRejectedItems.map((p) => p.title || p.code);
+      const missingTitles = missingOrRejectedItems.map(
+        (p) => p.title || p.code,
+      );
 
       const isComplete =
         totalRequired > 0
@@ -1870,7 +2451,9 @@ const adminListApplications = async (query = {}, paging = {}) => {
 
       let guardianInfo = item.guardianInfo;
       if (guardianInfo) {
-        guardianInfo = { ...(guardianInfo.toObject ? guardianInfo.toObject() : guardianInfo) };
+        guardianInfo = {
+          ...(guardianInfo.toObject ? guardianInfo.toObject() : guardianInfo),
+        };
         if (guardianInfo.cccdEnc && !guardianInfo.cccd) {
           try {
             guardianInfo.cccd = decrypt(guardianInfo.cccdEnc);
@@ -1882,7 +2465,11 @@ const adminListApplications = async (query = {}, paging = {}) => {
 
       let screeningResult = item.screeningResult;
       if (screeningResult) {
-        screeningResult = { ...(screeningResult.toObject ? screeningResult.toObject() : screeningResult) };
+        screeningResult = {
+          ...(screeningResult.toObject
+            ? screeningResult.toObject()
+            : screeningResult),
+        };
         if (!screeningResult.scoreStatus) {
           if (item.status === "APPROVED") {
             screeningResult.scoreStatus = "OFFICIAL";
@@ -1899,19 +2486,65 @@ const adminListApplications = async (query = {}, paging = {}) => {
         }
       }
 
+      const assign = pageAssignMap.get(String(item._id)) || null;
+      const report = pageReportMap.get(String(item._id)) || null;
+      const awardItem = pageAwardMap.get(String(item._id)) || null;
+      const resolvedWorkflow = resolveCampaignWorkflow(campaign || item);
+
       return {
         ...item,
+        verificationWorkflow: resolvedWorkflow,
+        selectionStatus: awardItem?.selectionStatus || null,
+        disbursementStatus: awardItem?.disbursementStatus || null,
+        disbursedAt: awardItem?.disbursedAt || null,
         guardianInfo,
         screeningResult,
         studentId: student ? student._id : null,
         studentName:
-          student && student.studentProfile
+          item.applicantInfo?.fullName ||
+          (student && student.studentProfile
             ? student.studentProfile.fullName
-            : null,
+            : null),
         studentEmail: student ? student.email : null,
         campaignId: campaign ? campaign._id : null,
         campaignTitle: campaign ? campaign.title : null,
         awardAmountPerStudent: campaign ? campaign.awardAmountPerStudent : null,
+        currentAssignment: assign
+          ? {
+              id: String(assign._id),
+              status: assign.status,
+              organizationId: assign.organizationId?._id
+                ? String(assign.organizationId._id)
+                : String(assign.organizationId || ""),
+              organizationCode: assign.organizationId?.code || null,
+              organizationName: assign.organizationId?.name || null,
+              organizationType: assign.organizationId?.type || null,
+              assignedAt: assign.assignedAt || assign.createdAt || null,
+              receivedAt: assign.receivedAt || null,
+              deadlineAt: assign.deadlineAt || null,
+              staffName:
+                assign.assignedMembershipId?.userId?.verifierProfile
+                  ?.fullName ||
+                assign.assignedMembershipId?.userId?.email ||
+                null,
+            }
+          : null,
+        verificationReport: report
+          ? {
+              id: String(report._id),
+              verificationStatus: report.verificationStatus,
+              handoverStatus: report.handoverStatus,
+              approvedConclusion: report.approvedConclusion || null,
+              adminAcceptedConclusion: report.adminAcceptedConclusion || null,
+              eligibilityForRanking: Boolean(report.eligibilityForRanking),
+              approvedCriteriaVersion: report.approvedCriteriaVersion || 0,
+              approvedPriorityScore: report.approvedPriorityScore ?? null,
+              adminAcceptedPriorityScore:
+                report.adminAcceptedPriorityScore ?? null,
+              proposedTotalScore:
+                report.priorityAssessment?.proposedTotalScore ?? null,
+            }
+          : null,
         checklistSummary: {
           totalRequired,
           satisfiedRequired,
@@ -1944,20 +2577,253 @@ const getApplicationOrThrow = async (applicationId) => {
 // UC-ADM-04 bước 1-4: Student information, Verification Documents, Campaign criteria
 const adminGetApplication = async (applicationId) => {
   const application = await getApplicationOrThrow(applicationId);
-  const [student, campaign, documents, paperReceipts, scholarship] =
-    await Promise.all([
-      User.findById(application.studentId)
-        .select("email status studentProfile")
-        .lean(),
-      ScholarshipCampaign.findById(application.campaignId).lean(),
-      VerificationDocument.find({ applicationId: application._id })
-        .sort({ uploadedAt: 1 })
-        .lean(),
-      PaperDossierReceipt.find({ applicationId: application._id })
-        .sort({ receivedAt: -1 })
-        .lean(),
-      Scholarship.findOne({ applicationId: application._id }).lean(),
-    ]);
+  const [
+    student,
+    campaign,
+    documents,
+    paperReceipts,
+    scholarship,
+    allAssignments,
+    activeReport,
+    latestAwardItem,
+  ] = await Promise.all([
+    User.findById(application.studentId)
+      .select("email status studentProfile")
+      .lean(),
+    ScholarshipCampaign.findById(application.campaignId).lean(),
+    VerificationDocument.find({ applicationId: application._id })
+      .sort({ uploadedAt: 1 })
+      .lean(),
+    PaperDossierReceipt.find({ applicationId: application._id })
+      .sort({ receivedAt: -1 })
+      .lean(),
+    Scholarship.findOne({ applicationId: application._id }).lean(),
+    VerificationAssignment.find({
+      applicationId: application._id,
+      isDeleted: { $ne: true },
+    })
+      .sort({ createdAt: -1 })
+      .populate("organizationId", "code name type status provinceName")
+      .populate("assignmentBatchId", "batchCode")
+      .populate("assignedByUserId", "email")
+      .populate({
+        path: "assignedMembershipId",
+        select: "memberRole position status userId",
+        populate: {
+          path: "userId",
+          select: "email verifierProfile.fullName verifierProfile.phone",
+        },
+      })
+      .populate({
+        path: "receivedByMembershipId",
+        select: "memberRole position status userId",
+        populate: {
+          path: "userId",
+          select: "email verifierProfile.fullName verifierProfile.phone",
+        },
+      })
+      .lean(),
+    VerificationReport.findOne({
+      applicationId: application._id,
+      isCurrent: true,
+      isDeleted: { $ne: true },
+    })
+      .populate("currentBatchId", "batchCode status submittedAt submittedToAdminAt lockedAt")
+      .populate({
+        path: "preparedByMembershipId",
+        select: "memberRole position userId",
+        populate: { path: "userId", select: "email verifierProfile.fullName" },
+      })
+      .populate({
+        path: "approvedByMembershipId",
+        select: "memberRole position userId",
+        populate: { path: "userId", select: "email verifierProfile.fullName" },
+      })
+      .lean(),
+    ScholarshipAwardBatchItem.findOne({
+      applicationId: application._id,
+      isDeleted: { $ne: true },
+    })
+      .sort({ updatedAt: -1 })
+      .lean(),
+  ]);
+
+  const [latestBatchItem] = activeReport
+    ? await Promise.all([
+        VerificationBatchItem.findOne({
+          reportId: activeReport._id,
+          isDeleted: { $ne: true },
+        })
+          .sort({ createdAt: -1 })
+          .lean(),
+      ])
+    : [null];
+
+  const signedDocuments = storage.withSignedUrls(documents);
+  const signedDocsById = new Map(signedDocuments.map((d) => [String(d._id), d]));
+
+  const currentAssignDoc =
+    allAssignments.find((a) => a.isCurrent) || null;
+  let orgManagers = [];
+  if (currentAssignDoc?.organizationId?._id) {
+    const managerRows = await VerificationOrganizationMember.find({
+      organizationId: currentAssignDoc.organizationId._id,
+      memberRole: "MANAGER",
+      status: "ACTIVE",
+      isDeleted: { $ne: true },
+    })
+      .populate("userId", "email verifierProfile.fullName verifierProfile.phone")
+      .lean();
+    orgManagers = managerRows.map((m) => ({
+      membershipId: String(m._id),
+      fullName: m.userId?.verifierProfile?.fullName || m.userId?.email || "—",
+      email: m.userId?.email || null,
+      phone: m.userId?.verifierProfile?.phone || null,
+      position: m.position || null,
+    }));
+  }
+
+  const formatAssignmentMember = (m) =>
+    m
+      ? {
+          membershipId: String(m._id),
+          memberRole: m.memberRole,
+          position: m.position || null,
+          status: m.status,
+          fullName:
+            m.userId?.verifierProfile?.fullName || m.userId?.email || "—",
+          email: m.userId?.email || null,
+          phone: m.userId?.verifierProfile?.phone || null,
+        }
+      : null;
+
+  const formatAssignment = (a) => ({
+    id: String(a._id),
+    status: a.status,
+    isCurrent: Boolean(a.isCurrent),
+    assignmentMethod: a.assignmentMethod,
+    batchCode: a.assignmentBatchId?.batchCode || null,
+    organization: a.organizationId
+      ? {
+          id: String(a.organizationId._id),
+          code: a.organizationId.code,
+          name: a.organizationId.name,
+          type: a.organizationId.type,
+          status: a.organizationId.status,
+          provinceName: a.organizationId.provinceName || null,
+        }
+      : null,
+    organizationName: a.organizationId?.name || null,
+    organizationCode: a.organizationId?.code || null,
+    assignedByEmail: a.assignedByUserId?.email || null,
+    assignedAt: a.assignedAt || a.createdAt || null,
+    receivedAt: a.receivedAt || null,
+    deadlineAt: a.deadlineAt || null,
+    staff: formatAssignmentMember(a.assignedMembershipId),
+    receivedBy: formatAssignmentMember(a.receivedByMembershipId),
+    transferReason: a.transferReason || null,
+    revocationReason: a.revocationReason || null,
+    revokedAt: a.revokedAt || null,
+    updatedAt: a.updatedAt || null,
+  });
+
+  const currentAssignment = currentAssignDoc
+    ? {
+        ...formatAssignment(currentAssignDoc),
+        managers: orgManagers,
+      }
+    : null;
+  const assignmentHistory = allAssignments.map(formatAssignment);
+
+  const verificationReport = activeReport
+    ? {
+        id: String(activeReport._id),
+        batchItemId: latestBatchItem ? String(latestBatchItem._id) : null,
+        itemReviewStatus: latestBatchItem?.itemReviewStatus || null,
+        approvedCriteriaVersion:
+          activeReport.approvedCriteriaVersion ||
+          activeReport.priorityAssessment?.criteriaVersion ||
+          0,
+        eligibilityForRanking: Boolean(activeReport.eligibilityForRanking),
+        verificationStatus: activeReport.verificationStatus,
+        handoverStatus: activeReport.handoverStatus,
+        proposedConclusion: activeReport.proposedConclusion || null,
+        approvedConclusion: activeReport.approvedConclusion || null,
+        adminAcceptedConclusion: activeReport.adminAcceptedConclusion || null,
+        conclusionReason: activeReport.conclusionReason || null,
+        approvedPriorityScore: activeReport.approvedPriorityScore ?? null,
+        adminAcceptedPriorityScore:
+          activeReport.adminAcceptedPriorityScore ?? null,
+        priorityAssessment: activeReport.priorityAssessment || null,
+        verifiedProfile: activeReport.verifiedProfile
+          ? {
+              fullName: activeReport.verifiedProfile.fullName || null,
+              dob: activeReport.verifiedProfile.dob || null,
+              gender: activeReport.verifiedProfile.gender || null,
+              idType: activeReport.verifiedProfile.idType || null,
+              idNumberMasked:
+                activeReport.verifiedProfile.idNumberMasked || null,
+              residenceProvinceName:
+                activeReport.verifiedProfile.residenceProvinceName || null,
+              residenceWardName:
+                activeReport.verifiedProfile.residenceWardName || null,
+              residenceAddressDetail:
+                activeReport.verifiedProfile.residenceAddressDetail || null,
+              phone: activeReport.verifiedProfile.phone || null,
+              useGuardianPhone: Boolean(activeReport.verifiedProfile.useGuardianPhone),
+              discrepancies: activeReport.verifiedProfile.discrepancies || [],
+            }
+          : null,
+        verifiedGuardian: activeReport.verifiedGuardian
+          ? {
+              fullName: activeReport.verifiedGuardian.fullName || null,
+              relationship: activeReport.verifiedGuardian.relationship || null,
+              phone: activeReport.verifiedGuardian.phone || null,
+              idNumberMasked:
+                activeReport.verifiedGuardian.idNumberMasked || null,
+              notes: activeReport.verifiedGuardian.notes || null,
+            }
+          : null,
+        verifiedSchoolInfo: activeReport.verifiedSchoolInfo || null,
+        verifiedHardshipCategories:
+          activeReport.verifiedHardshipCategories || [],
+        evidenceReferences: (activeReport.evidenceReferences || []).map((ref) => {
+          const doc = signedDocsById.get(String(ref.documentId));
+          return {
+            ...ref,
+            fileUrl: doc?.files?.[0]?.url || null,
+            mimeType: doc?.files?.[0]?.mimeType || null,
+            title: doc?.title || ref.title,
+          };
+        }),
+        verificationSessions: activeReport.verificationSessions || [],
+        familyCircumstancesDetail:
+          activeReport.familyCircumstancesDetail || null,
+        academicEffortDetail: activeReport.academicEffortDetail || null,
+        supportNeedDetail: activeReport.supportNeedDetail || null,
+        verifierNotes: activeReport.verifierNotes || null,
+        startedAt: activeReport.startedAt || null,
+        submittedForReviewAt: activeReport.submittedForReviewAt || null,
+        approvedAt: activeReport.approvedAt || null,
+        adminAcceptedAt: activeReport.adminAcceptedAt || null,
+        adminRevisionReason: activeReport.adminRevisionReason || null,
+        adminRevisionRequestedAt: activeReport.adminRevisionRequestedAt || null,
+        preparedBy: formatAssignmentMember(activeReport.preparedByMembershipId),
+        approvedBy: formatAssignmentMember(activeReport.approvedByMembershipId),
+        batch: activeReport.currentBatchId
+          ? {
+              id: String(activeReport.currentBatchId._id),
+              batchCode: activeReport.currentBatchId.batchCode || null,
+              status: activeReport.currentBatchId.status || null,
+              submittedToAdminAt:
+                activeReport.currentBatchId.submittedAt ||
+                activeReport.currentBatchId.submittedToAdminAt ||
+                null,
+              lockedAt: activeReport.currentBatchId.lockedAt || null,
+            }
+          : null,
+      }
+    : null;
 
   const checklistSummary = campaign
     ? evaluateChecklistProgress({
@@ -2030,6 +2896,7 @@ const adminGetApplication = async (applicationId) => {
 
   return {
     ...appObj,
+    verificationWorkflow: resolveCampaignWorkflow(campaign || appObj),
     student: student
       ? {
           id: student._id.toString(),
@@ -2039,10 +2906,16 @@ const adminGetApplication = async (applicationId) => {
         }
       : null,
     campaign: campaign ? campaignService.present(campaign) : null,
-    documents: storage.withSignedUrls(documents), // short-lived signed URLs, Admin only (NFR-04)
+    documents: signedDocuments, // short-lived signed URLs, Admin only (NFR-04)
     paperReceipts: signedPaperReceipts,
     checklistSummary,
     scholarship,
+    currentAssignment,
+    assignmentHistory,
+    verificationReport,
+    selectionStatus: latestAwardItem?.selectionStatus || null,
+    disbursementStatus: latestAwardItem?.disbursementStatus || null,
+    disbursedAt: latestAwardItem?.disbursedAt || null,
   };
 };
 
@@ -2080,6 +2953,14 @@ const verifyDossierApplication = async (
       .sort({ receivedAt: -1 })
       .lean(),
   ]);
+
+  if (isOrganizationBasedApplication(application, campaign)) {
+    throw new AppError(
+      "Hồ sơ thuộc quy trình xác minh qua đơn vị địa phương/trường học. Admin không được tự xác minh thay đơn vị phụ trách.",
+      "ORGANIZATION_WORKFLOW_REQUIRED",
+      409,
+    );
+  }
 
   const missingProfile = [];
   if (!application.guardianInfo) {
@@ -2270,6 +3151,16 @@ const adminReviewApplicationDocument = async (
   body,
 ) => {
   const application = await getApplicationOrThrow(applicationId);
+  const campaign = await campaignService.getCampaignOrThrow(
+    application.campaignId,
+  );
+  if (isOrganizationBasedApplication(application, campaign)) {
+    throw new AppError(
+      "Minh chứng của hồ sơ này được kiểm tra trực tiếp bởi đơn vị xác minh được phân công.",
+      "ORGANIZATION_WORKFLOW_REQUIRED",
+      409,
+    );
+  }
   if (
     !["SUBMITTED", "NEED_MORE_INFORMATION", "DOSSIER_VERIFIED"].includes(
       application.status,
@@ -2320,9 +3211,6 @@ const adminReviewApplicationDocument = async (
     throw validationError("reviewNote is required when rejecting a document");
   }
 
-  const campaign = await campaignService.getCampaignOrThrow(
-    application.campaignId,
-  );
   const now = new Date();
   const prevStatus = doc.status;
 
@@ -2369,9 +3257,11 @@ const adminReviewApplicationDocument = async (
       const approvedPoverty = documents.some(
         (d) =>
           d.checklistItemCode === "POVERTY_CERTIFICATE" &&
-          (d.status === "APPROVED" || (String(d._id) === String(doc._id) && status === "APPROVED")),
+          (d.status === "APPROVED" ||
+            (String(d._id) === String(doc._id) && status === "APPROVED")),
       );
-      const povertyActive = approvedPoverty || application.hasPovertyCertificate === true;
+      const povertyActive =
+        approvedPoverty || application.hasPovertyCertificate === true;
       const priorityResult = scorePriorityCriteria(
         {
           ...application.toObject(),
@@ -2406,9 +3296,14 @@ const adminReviewApplicationDocument = async (
         };
       } else if (priorityResult.score !== null) {
         updateFields["screeningResult.layer2Score"] = priorityResult.score;
-        updateFields["screeningResult.priorityCriteria"] = priorityResult.matchedCriteria;
-        updateFields["screeningResult.priorityPolicyVersion"] = priorityResult.policyVersion;
-        if (!application.screeningResult?.scoreStatus || application.screeningResult.scoreStatus === "UNSCORED") {
+        updateFields["screeningResult.priorityCriteria"] =
+          priorityResult.matchedCriteria;
+        updateFields["screeningResult.priorityPolicyVersion"] =
+          priorityResult.policyVersion;
+        if (
+          !application.screeningResult?.scoreStatus ||
+          application.screeningResult.scoreStatus === "UNSCORED"
+        ) {
           updateFields["screeningResult.scoreStatus"] = "AUTOMATIC";
         }
       }
@@ -2487,6 +3382,21 @@ const approveApplication = async (
   const application = await getApplicationOrThrow(applicationId);
   await assertFinalApprover(adminId);
 
+  const campaign = await campaignService.getCampaignOrThrow(
+    application.campaignId,
+  );
+
+  // EDUNITY V3: Block ALL direct scholarship approval for ORGANIZATION_BASED dossiers
+  // regardless of status (SUBMITTED, DOSSIER_VERIFIED, etc.).
+  // Awards MUST go through centralized ranking, budget locking, and batch disbursement.
+  if (isOrganizationBasedApplication(application, campaign)) {
+    throw new AppError(
+      "Không thể cấp học bổng trực tiếp cho hồ sơ này. Vui lòng thực hiện qua quy trình nghiệm thu kết quả xác minh, xét chọn, khóa ngân sách và giải ngân tập trung của chiến dịch.",
+      "ORGANIZATION_AWARD_BATCH_REQUIRED",
+      409,
+    );
+  }
+
   const paperReceipts = await PaperDossierReceipt.find({
     applicationId: application._id,
   })
@@ -2513,10 +3423,6 @@ const approveApplication = async (
       409,
     );
   }
-
-  const campaign = await campaignService.getCampaignOrThrow(
-    application.campaignId,
-  );
   const reviewNote = assertOptionalText(body.reviewNote, "reviewNote", {
     max: 1000,
   });
@@ -2533,8 +3439,11 @@ const approveApplication = async (
     );
   }
 
-  const mustEnforceFullDossier =
-    requiresFullDossierValidation(campaign, {}, application);
+  const mustEnforceFullDossier = requiresFullDossierValidation(
+    campaign,
+    {},
+    application,
+  );
 
   let consentSnapshot = application.consentSnapshot;
   let evaluatedProgress = application.checklistProgress;
@@ -2589,12 +3498,14 @@ const approveApplication = async (
     (Array.isArray(campaign.documentChecklist) &&
       campaign.documentChecklist.length > 0 &&
       campaign.documentChecklist.some(
-        (it) => it.required && (it.acceptedMode === "PAPER" || it.acceptedMode === "BOTH"),
+        (it) =>
+          it.required &&
+          (it.acceptedMode === "PAPER" || it.acceptedMode === "BOTH"),
       ) &&
       application.submissionMode !== "ONLINE");
   if (campaignRequiresPaper) {
-    const validReceipt = paperReceipts.find(
-      (r) => ["RECEIVED", "RECONCILED"].includes(r.status),
+    const validReceipt = paperReceipts.find((r) =>
+      ["RECEIVED", "RECONCILED"].includes(r.status),
     );
     if (!validReceipt) {
       throw new AppError(
@@ -2609,7 +3520,8 @@ const approveApplication = async (
     if (
       requireProof &&
       !validReceipt.proofStorageKey &&
-      (!Array.isArray(validReceipt.proofPhotos) || validReceipt.proofPhotos.length === 0) &&
+      (!Array.isArray(validReceipt.proofPhotos) ||
+        validReceipt.proofPhotos.length === 0) &&
       !validReceipt.proofUrl
     ) {
       throw new AppError(
@@ -2724,7 +3636,13 @@ const approveApplication = async (
         {
           $match: {
             relatedContributionId: { $ne: null },
-            status: { $in: ["APPROVED", "PENDING_BANK_TRANSFER", "AWAITING_BANK_VERIFICATION"] },
+            status: {
+              $in: [
+                "APPROVED",
+                "PENDING_BANK_TRANSFER",
+                "AWAITING_BANK_VERIFICATION",
+              ],
+            },
           },
         },
         {
@@ -2737,10 +3655,20 @@ const approveApplication = async (
         },
         { $unwind: "$contrib" },
         { $match: { "contrib.campaignId": campaign._id } },
-        { $group: { _id: null, total: { $sum: { $ifNull: ["$approvedAmount", "$eligibleAmount"] } } } },
+        {
+          $group: {
+            _id: null,
+            total: {
+              $sum: { $ifNull: ["$approvedAmount", "$eligibleAmount"] },
+            },
+          },
+        },
       ]).session(session);
 
-      const approvedPendingRefundTotal = Math.max(0, toNum(approvedPendingRefundCases[0]?.total || 0));
+      const approvedPendingRefundTotal = Math.max(
+        0,
+        toNum(approvedPendingRefundCases[0]?.total || 0),
+      );
 
       const netCurrentFunding = {
         $subtract: [
@@ -2818,7 +3746,10 @@ const approveApplication = async (
             allocatedAmount: award,
             remainingAmount: award,
             validFrom: now,
-            expiresAt: new Date(now.getTime() + (campaign.entitlementValidityDays || 180) * 24 * 60 * 60 * 1000),
+            expiresAt: new Date(
+              now.getTime() +
+                (campaign.entitlementValidityDays || 180) * 24 * 60 * 60 * 1000,
+            ),
             benefitScope: "ALL_COURSES",
             status: "ACTIVE",
           },
@@ -2862,6 +3793,28 @@ const approveApplication = async (
 
 const reviewApplication = async (adminId, applicationId, body = {}, status) => {
   const application = await getApplicationOrThrow(applicationId);
+  const campaign = await campaignService.getCampaignOrThrow(application.campaignId);
+  if (status === "NEED_MORE_INFORMATION" && isOrganizationBasedApplication(application, campaign)) {
+    const activeReport = await VerificationReport.findOne({
+      applicationId: application._id,
+      isCurrent: true,
+      isDeleted: { $ne: true },
+    })
+      .select("handoverStatus verificationStatus")
+      .lean();
+    if (
+      activeReport &&
+      ["SUBMITTED_TO_ADMIN", "ADMIN_REVIEWING", "LOCKED_IN_BATCH", "ADMIN_REVISION_REQUIRED"].includes(
+        activeReport.handoverStatus,
+      )
+    ) {
+      throw new AppError(
+        "Hồ sơ đã bàn giao kết quả từ đơn vị xác minh. Vui lòng sử dụng thao tác Yêu cầu chỉnh sửa để trả về đơn vị xác minh, không bắt học sinh nộp lại.",
+        "USE_PARTNER_REVISION_WORKFLOW",
+        409,
+      );
+    }
+  }
   // An application left in NEED_MORE_INFORMATION or DOSSIER_VERIFIED (before AID-06) can still be rejected/returned
   const reviewable =
     status === "REJECTED"
@@ -2976,10 +3929,16 @@ const normalizePriorityValue = (value) =>
     .trim()
     .toLocaleLowerCase("vi-VN");
 
-const scorePriorityCriteria = (applicationOrCriteria, criteriaOrApplication = []) => {
+const scorePriorityCriteria = (
+  applicationOrCriteria,
+  criteriaOrApplication = [],
+) => {
   let application = applicationOrCriteria;
   let criteria = criteriaOrApplication;
-  if (Array.isArray(applicationOrCriteria) && !Array.isArray(criteriaOrApplication)) {
+  if (
+    Array.isArray(applicationOrCriteria) &&
+    !Array.isArray(criteriaOrApplication)
+  ) {
     criteria = applicationOrCriteria;
     application = criteriaOrApplication;
   }
@@ -2998,25 +3957,39 @@ const scorePriorityCriteria = (applicationOrCriteria, criteriaOrApplication = []
           (Array.isArray(application.documents) &&
             application.documents.some(
               (d) =>
-                String(d.checklistItemCode || "").toUpperCase() === "POVERTY_CERTIFICATE" &&
-                !["REJECTED", "SUPERSEDED", "REMOVED_BY_STUDENT"].includes(d.status),
+                String(d.checklistItemCode || "").toUpperCase() ===
+                  "POVERTY_CERTIFICATE" &&
+                !["REJECTED", "SUPERSEDED", "REMOVED_BY_STUDENT"].includes(
+                  d.status,
+                ),
             )) ||
           [
             ...(application.applicantInfo?.hardshipCategories || []),
             ...(application.schoolInfo?.hardshipCategories || []),
-            ...(Array.isArray(application.hardshipCategories) ? application.hardshipCategories : []),
-          ].some((v) => ["POOR_HOUSEHOLD", "NEAR_POOR_HOUSEHOLD"].includes(String(v).toUpperCase()));
+            ...(Array.isArray(application.hardshipCategories)
+              ? application.hardshipCategories
+              : []),
+          ].some((v) =>
+            ["POOR_HOUSEHOLD", "NEAR_POOR_HOUSEHOLD"].includes(
+              String(v).toUpperCase(),
+            ),
+          );
         return String(Boolean(hasPoverty)) === expected;
       }
       case "HARDSHIP_CATEGORY": {
         const hasHardship = [
           ...(application.applicantInfo?.hardshipCategories || []),
           ...(application.schoolInfo?.hardshipCategories || []),
-          ...(Array.isArray(application.hardshipCategories) ? application.hardshipCategories : []),
+          ...(Array.isArray(application.hardshipCategories)
+            ? application.hardshipCategories
+            : []),
         ].some((value) => normalizePriorityValue(value) === expected);
         if (!hasHardship) return false;
         // Thông tin cần minh chứng (Hộ nghèo, Cận nghèo) phải có xác minh (hasPovertyCertificate === true hoặc có tải minh chứng)
-        if (expected === "poor_household" || expected === "near_poor_household") {
+        if (
+          expected === "poor_household" ||
+          expected === "near_poor_household"
+        ) {
           return (
             application.hasPovertyCertificate === true ||
             Boolean(application.applicantInfo?.hasPovertyCertificate) ||
@@ -3024,40 +3997,42 @@ const scorePriorityCriteria = (applicationOrCriteria, criteriaOrApplication = []
             (Array.isArray(application.documents) &&
               application.documents.some(
                 (d) =>
-                  String(d.checklistItemCode || "").toUpperCase() === "POVERTY_CERTIFICATE" &&
-                  !["REJECTED", "SUPERSEDED", "REMOVED_BY_STUDENT"].includes(d.status),
+                  String(d.checklistItemCode || "").toUpperCase() ===
+                    "POVERTY_CERTIFICATE" &&
+                  !["REJECTED", "SUPERSEDED", "REMOVED_BY_STUDENT"].includes(
+                    d.status,
+                  ),
               ))
           );
         }
         return true;
       }
       case "IS_DISADVANTAGED":
-        return String(
-          application.applicantInfo?.isDisadvantaged === true ||
-          application.schoolInfo?.isDisadvantaged === true ||
-          application.isDisadvantaged === true
-        ) === expected;
+        return (
+          String(
+            application.applicantInfo?.isDisadvantaged === true ||
+              application.schoolInfo?.isDisadvantaged === true ||
+              application.isDisadvantaged === true,
+          ) === expected
+        );
       case "GRADE_LEVEL":
         return (
-          normalizePriorityValue(application.schoolInfo?.gradeLevel) === expected
+          normalizePriorityValue(application.schoolInfo?.gradeLevel) ===
+          expected
         );
       case "STUDENT_PROVINCE":
         return (
           normalizePriorityValue(
             application.applicantInfo?.permanentProvince,
           ) === expected ||
-          normalizePriorityValue(
-            application.schoolInfo?.province,
-          ) === expected
+          normalizePriorityValue(application.schoolInfo?.province) === expected
         );
       case "STUDENT_COMMUNE":
         return (
           normalizePriorityValue(
             application.applicantInfo?.permanentCommune,
           ) === expected ||
-          normalizePriorityValue(
-            application.schoolInfo?.district,
-          ) === expected
+          normalizePriorityValue(application.schoolInfo?.district) === expected
         );
       case "SCHOOL_PROVINCE":
         return (
@@ -3124,6 +4099,16 @@ const getPaperHandlingActorIds = async (applicationId) => {
 
 const adminScreenApplication = async (adminId, applicationId, body = {}) => {
   const application = await getApplicationOrThrow(applicationId);
+  const campaign = await campaignService.getCampaignOrThrow(
+    application.campaignId,
+  );
+  if (isOrganizationBasedApplication(application, campaign)) {
+    throw new AppError(
+      "Admin không được tự sơ duyệt hoặc chấm điểm ưu tiên thay cho đơn vị xác minh.",
+      "ORGANIZATION_WORKFLOW_REQUIRED",
+      409,
+    );
+  }
   if (
     !["SUBMITTED", "DOSSIER_VERIFIED", "NEED_MORE_INFORMATION"].includes(
       application.status,
@@ -3158,9 +4143,6 @@ const adminScreenApplication = async (adminId, applicationId, body = {}) => {
       "Priority score is calculated from the campaign policy and cannot be entered manually",
     );
   }
-  const campaign = await campaignService.getCampaignOrThrow(
-    application.campaignId,
-  );
   const now = new Date();
   const layer1Passed = body.layer1Passed === true;
   const priorityResult = scorePriorityCriteria(
@@ -3213,6 +4195,16 @@ const adminScreenApplication = async (adminId, applicationId, body = {}) => {
 
 const adminAssignVerifier = async (adminId, applicationId, body = {}) => {
   const application = await getApplicationOrThrow(applicationId);
+  const campaign = await campaignService.getCampaignOrThrow(
+    application.campaignId,
+  );
+  if (isOrganizationBasedApplication(application, campaign)) {
+    throw new AppError(
+      "Vui lòng sử dụng chức năng Phân công đơn vị xác minh thay vì gán người xác minh độc lập kiểu cũ.",
+      "ORGANIZATION_WORKFLOW_REQUIRED",
+      409,
+    );
+  }
   const verifierId = body.verifierId || body.assignedVerifierId;
   if (!verifierId || !mongoose.isValidObjectId(verifierId)) {
     throw validationError("verifierId is required and must be a valid user id");
@@ -3290,7 +4282,18 @@ const adminAssignVerifier = async (adminId, applicationId, body = {}) => {
 };
 
 const verifierSubmitResult = async (verifierId, applicationId, body = {}) => {
+  await assertVerifierActive(verifierId);
   const application = await getApplicationOrThrow(applicationId);
+  const campaign = await campaignService.getCampaignOrThrow(
+    application.campaignId,
+  );
+  if (isOrganizationBasedApplication(application, campaign)) {
+    throw new AppError(
+      "Vui lòng cập nhật báo cáo xác minh trong cổng xác minh đơn vị.",
+      "ORGANIZATION_WORKFLOW_REQUIRED",
+      409,
+    );
+  }
   if (
     !application.assignedVerifierId ||
     String(application.assignedVerifierId) !== String(verifierId)
@@ -3301,11 +4304,7 @@ const verifierSubmitResult = async (verifierId, applicationId, body = {}) => {
       403,
     );
   }
-  if (
-    !["SUBMITTED", "DOSSIER_VERIFIED"].includes(
-      application.status,
-    )
-  ) {
+  if (!["SUBMITTED", "DOSSIER_VERIFIED"].includes(application.status)) {
     throw new AppError(
       "Application is no longer available for verification (waiting for student resubmission or already processed)",
       "APPLICATION_NOT_VERIFIABLE",
@@ -3391,7 +4390,32 @@ const verifierSubmitResult = async (verifierId, applicationId, body = {}) => {
   return updated;
 };
 
+const assertVerifierActive = async (verifierId) => {
+  const member = await VerificationOrganizationMember.findOne({
+    userId: verifierId,
+    isDeleted: { $ne: true },
+  });
+  if (member) {
+    if (member.status !== "ACTIVE") {
+      throw new AppError(
+        "Tài khoản xác minh của bạn tại đơn vị không ở trạng thái hoạt động",
+        "MEMBER_NOT_ACTIVE",
+        403,
+      );
+    }
+    const org = await VerificationOrganization.findById(member.organizationId);
+    if (!org || org.isDeleted || org.status !== "ACTIVE") {
+      throw new AppError(
+        "Tổ chức xác minh của bạn đang bị tạm đình chỉ hoặc ngưng hoạt động",
+        "ORGANIZATION_NOT_ACTIVE",
+        403,
+      );
+    }
+  }
+};
+
 const getVerifierApplications = async (verifierId, query = {}, paging) => {
+  await assertVerifierActive(verifierId);
   const filter = { assignedVerifierId: verifierId };
   if (query.status) {
     filter.status = query.status;
@@ -3436,17 +4460,59 @@ const getVerifierApplications = async (verifierId, query = {}, paging) => {
 };
 
 const verifierGetApplication = async (verifierId, applicationId) => {
+  await assertVerifierActive(verifierId);
   if (!mongoose.isValidObjectId(applicationId)) throw applicationNotFound();
-  const application = await ScholarshipApplication.findOne({
-    _id: applicationId,
-    assignedVerifierId: verifierId,
-  }).lean();
-  if (!application) {
-    throw new AppError(
-      "Hồ sơ không tồn tại hoặc chưa được phân công cho bạn",
-      "FORBIDDEN_VERIFIER_ASSIGNMENT",
-      403,
-    );
+
+  const application =
+    await ScholarshipApplication.findById(applicationId).lean();
+  if (!application) throw applicationNotFound();
+
+  // If application is ORGANIZATION_BASED, verify via active current VerificationAssignment
+  if (application.verificationWorkflow === "ORGANIZATION_BASED") {
+    const member = await VerificationOrganizationMember.findOne({
+      userId: verifierId,
+      status: "ACTIVE",
+      isDeleted: false,
+    });
+    if (!member) {
+      throw new AppError(
+        "Hồ sơ không tồn tại hoặc chưa được phân công cho bạn",
+        "FORBIDDEN_VERIFIER_ASSIGNMENT",
+        403,
+      );
+    }
+    const assignment = await VerificationAssignment.findOne({
+      applicationId: application._id,
+      organizationId: member.organizationId,
+      isCurrent: true,
+      isDeleted: false,
+    });
+    if (!assignment) {
+      throw new AppError(
+        "Hồ sơ không tồn tại hoặc chưa được phân công cho bạn",
+        "FORBIDDEN_VERIFIER_ASSIGNMENT",
+        403,
+      );
+    }
+    if (
+      member.memberRole === "STAFF" &&
+      String(assignment.assignedMembershipId) !== String(member._id)
+    ) {
+      throw new AppError(
+        "Hồ sơ không tồn tại hoặc chưa được phân công cho bạn",
+        "FORBIDDEN_VERIFIER_ASSIGNMENT",
+        403,
+      );
+    }
+  } else {
+    // Legacy direct workflow: check assignedVerifierId
+    if (String(application.assignedVerifierId) !== String(verifierId)) {
+      throw new AppError(
+        "Hồ sơ không tồn tại hoặc chưa được phân công cho bạn",
+        "FORBIDDEN_VERIFIER_ASSIGNMENT",
+        403,
+      );
+    }
   }
   const [campaign, documents, paperReceipts] = await Promise.all([
     ScholarshipCampaign.findById(application.campaignId)

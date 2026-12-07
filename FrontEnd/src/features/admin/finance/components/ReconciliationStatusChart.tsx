@@ -16,15 +16,15 @@ export default function ReconciliationStatusChart({
   const totalCount = distribution.reduce((acc, curr) => acc + curr.count, 0) || 0;
 
   return (
-    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-4 sm:p-5 shadow-2xs flex flex-col justify-between h-full">
+    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-5 shadow-sm flex flex-col justify-between h-full">
       {/* Header */}
       <div>
         <div className="flex items-center justify-between mb-1">
-          <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-xl bg-[#CCFBF1] flex items-center justify-center text-[#0D9488]">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-[#E5F5F1] flex items-center justify-center text-[#0F766E]">
               <AuditOutlined />
             </span>
-            <span className="font-extrabold text-[#163B40] text-sm sm:text-base">
+            <span className="font-bold text-[#163B40] text-sm sm:text-base">
               Tình trạng đối soát
             </span>
           </div>
@@ -83,12 +83,12 @@ export default function ReconciliationStatusChart({
                 />
                 <span className="font-semibold text-[#163B40]">{item.label}</span>
               </div>
-              <div className="flex items-center gap-2 font-mono">
+              <div className="flex items-center gap-2 tabular-nums">
                 <span className="font-bold text-[#163B40]">{item.count}</span>
                 <span className="text-[#64748B] text-[11px]">({item.percent}%)</span>
                 {item.amount > 0 && (
                   <span className="text-[11px] text-[#0F766E] font-medium hidden sm:inline">
-                    [{formatVND(item.amount)}]
+                    ({formatVND(item.amount)})
                   </span>
                 )}
               </div>

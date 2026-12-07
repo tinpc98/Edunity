@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const {
   ScholarshipCampaign,
   ScholarshipFundingReconciliation,
+  CampaignTransparencyReport,
   Scholarship,
   ScholarshipApplication,
   SponsorContribution,
@@ -59,9 +60,59 @@ const PRIORITY_SOURCE_FIELDS = [
   "SCHOOL_COMMUNE",
   "SCHOOL_NAME",
 ];
-const HARDSHIP_VALUES = ["POOR_HOUSEHOLD", "NEAR_POOR_HOUSEHOLD", "REMOTE_AREA", "ORPHANED"];
+const HARDSHIP_VALUES = [
+  "POOR_HOUSEHOLD",
+  "NEAR_POOR_HOUSEHOLD",
+  "REMOTE_AREA",
+  "ORPHANED",
+  "ORPHAN_BOTH",
+  "ORPHAN_ONE",
+  "DISABILITY",
+  "SPECIALLY_DIFFICULT",
+];
 
 const campaignNotFound = () => new AppError("Campaign not found", "CAMPAIGN_NOT_FOUND", 404);
+
+const getVietnamDateKey = (date) => {
+  if (!date) return null;
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+};
+
+const validateCampaignSchedule = (campaign) => {
+  if (campaign.fundingStart && campaign.fundingEnd) {
+    if (campaign.fundingStart.getTime() >= campaign.fundingEnd.getTime()) {
+      throw validationError("Thời gian bắt đầu gây quỹ phải trước thời gian kết thúc gây quỹ (fundingStart must be before fundingEnd)");
+    }
+  }
+  if (campaign.applicationStart && campaign.applicationEnd) {
+    if (campaign.applicationStart.getTime() >= campaign.applicationEnd.getTime()) {
+      throw validationError("Thời gian mở nhận hồ sơ phải trước thời gian đóng nhận hồ sơ (applicationStart must be before applicationEnd)");
+    }
+  }
+  if (
+    campaign.timelineMode === "SEQUENTIAL" &&
+    campaign.fundingEnd &&
+    campaign.applicationStart
+  ) {
+    if (campaign.fundingEnd.getTime() >= campaign.applicationStart.getTime()) {
+      throw validationError("Thời gian mở nhận hồ sơ phải sau thời gian kết thúc gây quỹ (applicationStart must be after fundingEnd)");
+    }
+    const vnFundingEndDate = getVietnamDateKey(campaign.fundingEnd);
+    const vnAppStartDate = getVietnamDateKey(campaign.applicationStart);
+    if (vnFundingEndDate && vnAppStartDate && vnAppStartDate <= vnFundingEndDate) {
+      throw validationError(
+        "Ngày mở nhận hồ sơ phải sau ngày kết thúc gây quỹ theo múi giờ Việt Nam (phải từ ngày hôm sau trở đi, không được mở cùng ngày kể cả khác giờ)"
+      );
+    }
+  }
+};
 
 const isWithin = (start, end, now) => (!start || start <= now) && (!end || end >= now);
 
@@ -126,6 +177,10 @@ const present = (campaign) => {
 
   return {
     ...campaignData,
+    verificationWorkflow:
+      campaign.verificationWorkflow === "LEGACY_DIRECT"
+        ? "LEGACY_DIRECT"
+        : "ORGANIZATION_BASED",
     receivedFund: toDec(funded),
     confirmedFund: toDec(funded),
     pendingFund: toDec(pending),
@@ -189,6 +244,7 @@ const parseScope = async (scope) => {
 const parsePriorityCriteria = (raw) => {
   if (!Array.isArray(raw)) throw validationError("priorityCriteria must be an array");
   const seenCodes = new Set();
+  const seenConditions = new Set();
   return raw.map((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw validationError(`priorityCriteria[${index}] must be an object`);
@@ -203,9 +259,14 @@ const parsePriorityCriteria = (raw) => {
     }
     seenCodes.add(code);
     if (!label || label.length > 120) throw validationError(`priorityCriteria[${index}].label is required and must be at most 120 characters`);
+    if (sourceField === "HAS_POVERTY_CERTIFICATE") {
+      throw validationError(
+        "Không cấu hình tiêu chí cộng điểm độc lập cho Giấy chứng nhận hộ nghèo / cận nghèo; tài liệu này là minh chứng xác nhận Hộ nghèo hoặc Hộ cận nghèo."
+      );
+    }
     if (!PRIORITY_SOURCE_FIELDS.includes(sourceField)) throw validationError(`priorityCriteria[${index}].sourceField is invalid`);
     if (!matchValue || matchValue.length > 200) throw validationError(`priorityCriteria[${index}].matchValue is required and must be at most 200 characters`);
-    if ((sourceField === "HAS_POVERTY_CERTIFICATE" || sourceField === "IS_DISADVANTAGED") && !["true", "false"].includes(matchValue.toLowerCase())) {
+    if (sourceField === "IS_DISADVANTAGED" && !["true", "false"].includes(matchValue.toLowerCase())) {
       throw validationError(`priorityCriteria[${index}].matchValue must be true or false for ${sourceField}`);
     }
     if (sourceField === "HARDSHIP_CATEGORY" && !HARDSHIP_VALUES.includes(matchValue.toUpperCase())) {
@@ -214,10 +275,25 @@ const parsePriorityCriteria = (raw) => {
     if (sourceField === "GRADE_LEVEL" && !GRADE_LEVELS.includes(matchValue.toUpperCase())) {
       throw validationError(`priorityCriteria[${index}].matchValue is invalid for GRADE_LEVEL`);
     }
+    const conditionKey = `${sourceField}:${matchValue.trim().toUpperCase()}`;
+    if (seenConditions.has(conditionKey)) {
+      throw validationError(`Tiêu chí ưu tiên bị trùng lặp điều kiện đối chiếu (${label})`);
+    }
+    seenConditions.add(conditionKey);
     if (!Number.isFinite(points) || points < 0) throw validationError(`priorityCriteria[${index}].points must be a non-negative number`);
-    const exclusiveGroup = item.exclusiveGroup === undefined || item.exclusiveGroup === null || item.exclusiveGroup === ""
+    let exclusiveGroup = item.exclusiveGroup === undefined || item.exclusiveGroup === null || item.exclusiveGroup === ""
       ? null
       : String(item.exclusiveGroup).trim();
+    if (!exclusiveGroup) {
+      const upperVal = matchValue.toUpperCase();
+      if (sourceField === "HARDSHIP_CATEGORY" && (upperVal === "POOR_HOUSEHOLD" || upperVal === "NEAR_POOR_HOUSEHOLD")) {
+        exclusiveGroup = "POVERTY_STATUS";
+      } else if (sourceField === "HARDSHIP_CATEGORY" && ["ORPHANED", "ORPHAN_BOTH", "ORPHAN_ONE"].includes(upperVal)) {
+        exclusiveGroup = "ORPHAN_STATUS";
+      } else if (sourceField === "GRADE_LEVEL") {
+        exclusiveGroup = "GRADE_LEVEL_GROUP";
+      }
+    }
     if (exclusiveGroup && exclusiveGroup.length > 80) throw validationError(`priorityCriteria[${index}].exclusiveGroup must be at most 80 characters`);
     if (item.enabled !== undefined && typeof item.enabled !== "boolean") throw validationError(`priorityCriteria[${index}].enabled must be a boolean`);
     const order = item.order === undefined ? index + 1 : Number(item.order);
@@ -227,6 +303,12 @@ const parsePriorityCriteria = (raw) => {
 };
 
 const applyInput = async (campaign, body, actorId = null) => {
+  if (body.verificationWorkflow !== undefined) {
+    if (!["LEGACY_DIRECT", "ORGANIZATION_BASED"].includes(body.verificationWorkflow)) {
+      throw validationError("verificationWorkflow must be LEGACY_DIRECT or ORGANIZATION_BASED");
+    }
+    campaign.verificationWorkflow = body.verificationWorkflow;
+  }
   if (body.title !== undefined) {
     if (isBlank(body.title)) throw validationError("title must not be empty");
     campaign.title = body.title;
@@ -248,11 +330,18 @@ const applyInput = async (campaign, body, actorId = null) => {
     campaign.allowSlotExpansion = body.allowSlotExpansion;
   }
   if (body.paperDeliveryGraceDays !== undefined) {
-    const days = Number(body.paperDeliveryGraceDays);
-    if (!Number.isInteger(days) || days < 3 || days > 5) {
-      throw validationError("paperDeliveryGraceDays must be an integer between 3 and 5");
+    const isLegacyWorkflow = campaign.verificationWorkflow === "LEGACY_DIRECT";
+    const isBlankValue =
+      body.paperDeliveryGraceDays === null || body.paperDeliveryGraceDays === "";
+    if (!isLegacyWorkflow && isBlankValue) {
+      // ORGANIZATION_BASED không bắt buộc nhập số ngày nhận hồ sơ giấy
+    } else {
+      const days = Number(body.paperDeliveryGraceDays);
+      if (!Number.isInteger(days) || days < 3 || days > 5) {
+        throw validationError("paperDeliveryGraceDays must be an integer between 3 and 5");
+      }
+      campaign.paperDeliveryGraceDays = days;
     }
-    campaign.paperDeliveryGraceDays = days;
   }
   if (body.entitlementValidityDays !== undefined) {
     const days = Number(body.entitlementValidityDays);
@@ -260,6 +349,12 @@ const applyInput = async (campaign, body, actorId = null) => {
       throw validationError("entitlementValidityDays must be an integer between 30 and 730");
     }
     campaign.entitlementValidityDays = days;
+  }
+  if (body.timelineMode !== undefined) {
+    if (!["SEQUENTIAL", "PARALLEL"].includes(body.timelineMode)) {
+      throw validationError("timelineMode must be either SEQUENTIAL or PARALLEL");
+    }
+    campaign.timelineMode = body.timelineMode;
   }
   for (const field of DATE_FIELDS) {
     if (body[field] !== undefined) campaign[field] = parseDate(body[field], field);
@@ -297,20 +392,7 @@ const applyInput = async (campaign, body, actorId = null) => {
   if (toNum(campaign.awardAmountPerStudent) * campaign.expectedSlots > toNum(campaign.targetBudget)) {
     throw validationError("awardAmountPerStudent x expectedSlots must not exceed targetBudget");
   }
-  if (campaign.fundingStart && campaign.fundingEnd && campaign.fundingStart > campaign.fundingEnd) {
-    throw validationError("fundingStart must be before fundingEnd");
-  }
-  if (campaign.applicationStart && campaign.applicationEnd && campaign.applicationStart > campaign.applicationEnd) {
-    throw validationError("applicationStart must be before applicationEnd");
-  }
-  if (
-    campaign.timelineMode === "SEQUENTIAL" &&
-    campaign.fundingEnd &&
-    campaign.applicationStart &&
-    campaign.fundingEnd > campaign.applicationStart
-  ) {
-    throw validationError("Ngày mở nhận hồ sơ phải sau ngày kết thúc gây quỹ (applicationStart must be on or after fundingEnd)");
-  }
+  validateCampaignSchedule(campaign);
 };
 
 // ---------- Public ----------
@@ -326,7 +408,22 @@ const listCampaigns = async (query, paging) => {
     ScholarshipCampaign.find(filter).sort({ createdAt: -1 }).skip(paging.skip).limit(paging.pageSize).lean(),
     ScholarshipCampaign.countDocuments(filter),
   ]);
-  return paged(items.map(present).map(toPublic), total, paging);
+  const ids = items.map((c) => c._id);
+  const publishedReports = ids.length
+    ? await CampaignTransparencyReport.find({
+        campaignId: { $in: ids },
+        status: "PUBLISHED",
+        isDeleted: false,
+      })
+        .select("campaignId")
+        .lean()
+    : [];
+  const publishedSet = new Set(publishedReports.map((r) => String(r.campaignId)));
+  return paged(
+    items.map((item) => toPublic({ ...present(item), isReportPublished: publishedSet.has(String(item._id)) })),
+    total,
+    paging
+  );
 };
 
 const withDetail = async (campaign) => {
@@ -340,6 +437,7 @@ const withDetail = async (campaign) => {
     pendingContributions,
     unverifiedContributions,
     approvedPendingRefundCases,
+    publishedReport,
   ] = await Promise.all([
     Category.find({ _id: { $in: scope.categoryIds || [] } }).select("name").lean(),
     Subject.find({ _id: { $in: scope.subjectIds || [] } }).select("name slug").lean(),
@@ -384,11 +482,17 @@ const withDetail = async (campaign) => {
       { $match: { "contrib.campaignId": campaign._id } },
       { $group: { _id: null, total: { $sum: { $ifNull: ["$approvedAmount", "$eligibleAmount"] } } } },
     ]),
+    CampaignTransparencyReport.exists({
+      campaignId: campaign._id,
+      status: "PUBLISHED",
+      isDeleted: false,
+    }),
   ]);
   const pendingTotal = pendingContributions[0]?.total ? toNum(pendingContributions[0].total) : 0;
   const approvedPendingRefundTotal = approvedPendingRefundCases[0]?.total ? toNum(approvedPendingRefundCases[0].total) : 0;
   return {
     ...present({ ...campaign, pendingFund: pendingTotal, approvedPendingRefund: approvedPendingRefundTotal }),
+    isReportPublished: Boolean(publishedReport),
     scopeDetail: { categories, subjects, courses },
     awardedScholarshipCount: scholarshipCount,
     contributionCount: contributions,
@@ -576,7 +680,11 @@ const adminListCampaigns = async (query, paging) => {
 const adminGetCampaign = async (campaignId) => withDetail((await getCampaignOrThrow(campaignId)).toObject());
 
 const createCampaign = async (adminId, body) => {
-  const campaign = new ScholarshipCampaign({ createdBy: adminId, status: "DRAFT" });
+  const campaign = new ScholarshipCampaign({
+    createdBy: adminId,
+    status: "DRAFT",
+    verificationWorkflow: "ORGANIZATION_BASED",
+  });
   await applyInput(campaign, body, adminId);
   await campaign.save();
 
@@ -637,20 +745,7 @@ const changeStatus = async (adminId, campaignId, from, to, action) => {
     if (missing.length) {
       throw validationError("Cần hoàn thiện đầy đủ các mục cấu hình bắt buộc trước khi kích hoạt chiến dịch", { missing });
     }
-    if (campaign.fundingStart && campaign.fundingEnd && campaign.fundingStart > campaign.fundingEnd) {
-      throw validationError("fundingStart must be before fundingEnd");
-    }
-    if (campaign.applicationStart && campaign.applicationEnd && campaign.applicationStart > campaign.applicationEnd) {
-      throw validationError("applicationStart must be before applicationEnd");
-    }
-    if (
-      campaign.timelineMode === "SEQUENTIAL" &&
-      campaign.fundingEnd &&
-      campaign.applicationStart &&
-      campaign.fundingEnd > campaign.applicationStart
-    ) {
-      throw validationError("Ngày mở nhận hồ sơ phải sau ngày kết thúc gây quỹ");
-    }
+    validateCampaignSchedule(campaign);
     if (campaign.resultPublicationDate && campaign.applicationEnd && campaign.resultPublicationDate < campaign.applicationEnd) {
       throw validationError("resultPublicationDate must be on or after applicationEnd");
     }
@@ -899,8 +994,17 @@ const resumeFunding = async (adminId, campaignId, body = {}) => {
     if (campaign.fundingStart && newEnd <= campaign.fundingStart) {
       throw validationError("Thời hạn gây quỹ mới phải sau ngày bắt đầu gây quỹ");
     }
-    if (campaign.timelineMode === "SEQUENTIAL" && campaign.applicationStart && newEnd > campaign.applicationStart) {
-      throw validationError("Thời hạn gây quỹ mới không được vượt quá ngày bắt đầu nhận hồ sơ");
+    if (campaign.timelineMode === "SEQUENTIAL" && campaign.applicationStart) {
+      if (newEnd.getTime() >= campaign.applicationStart.getTime()) {
+        throw validationError("Thời hạn gây quỹ mới phải trước ngày bắt đầu nhận hồ sơ");
+      }
+      const vnNewEndDate = getVietnamDateKey(newEnd);
+      const vnAppStartDate = getVietnamDateKey(campaign.applicationStart);
+      if (vnNewEndDate && vnAppStartDate && vnNewEndDate >= vnAppStartDate) {
+        throw validationError(
+          "Thời hạn gây quỹ mới phải kết thúc trước ngày mở nhận hồ sơ theo múi giờ Việt Nam (ngày mở nhận hồ sơ phải từ ngày hôm sau trở đi)"
+        );
+      }
     }
     campaign.fundingEnd = newEnd;
   } else if (campaign.fundingEnd && campaign.fundingEnd <= now) {
@@ -1211,14 +1315,7 @@ const reopenCampaign = async (adminId, campaignId, body = {}) => {
     campaign.applicationClosedAt = null;
   }
 
-  if (
-    campaign.timelineMode === "SEQUENTIAL" &&
-    campaign.fundingEnd &&
-    campaign.applicationStart &&
-    campaign.fundingEnd > campaign.applicationStart
-  ) {
-    throw validationError("Thời gian mở nhận hồ sơ phải sau ngày kết thúc gây quỹ");
-  }
+  validateCampaignSchedule(campaign);
 
   campaign.status = "OPEN_FOR_FUNDING";
   campaign.updatedBy = adminId;
@@ -1434,6 +1531,10 @@ const getCampaignChecklist = async (campaignId, viewerRole) => {
     campaignId: campaign._id.toString(),
     title: campaign.title,
     status: campaign.status,
+    verificationWorkflow:
+      campaign.verificationWorkflow === "LEGACY_DIRECT"
+        ? "LEGACY_DIRECT"
+        : "ORGANIZATION_BASED",
     documentChecklist: resolveScholarshipChecklist(campaign),
     dossierPolicy: campaign.dossierPolicy || {
       requireGuardianInfo: false,
@@ -1486,6 +1587,62 @@ const updateCampaignChecklist = async (adminId, campaignId, body) => {
   return getCampaignChecklist(campaign._id, "ADMIN");
 };
 
+const updateCampaignPriorityPolicy = async (adminId, campaignId, body = {}) => {
+  const campaign = await getCampaignOrThrow(campaignId);
+  if (campaign.status === "CLOSED") {
+    throw new AppError("Không thể cập nhật chính sách điểm của chiến dịch đã đóng", "CAMPAIGN_CLOSED", 409);
+  }
+  if (campaign.awardStatus && campaign.awardStatus !== "NOT_STARTED") {
+    throw new AppError(
+      "Không thể thay đổi chính sách điểm ưu tiên của chiến dịch đã chốt danh sách hoặc đã cấp học bổng",
+      "CAMPAIGN_AWARDS_ALREADY_STARTED",
+      409
+    );
+  }
+  if (!Array.isArray(body.priorityCriteria)) {
+    throw validationError("priorityCriteria must be an array");
+  }
+
+  const nextCriteria = parsePriorityCriteria(body.priorityCriteria);
+  const previousVersion = campaign.priorityPolicyVersion || 0;
+  const nextVersion = previousVersion + 1;
+  const now = new Date();
+
+  campaign.priorityCriteria = nextCriteria;
+  campaign.priorityPolicyVersion = nextVersion;
+  if (!campaign.priorityPolicyHistory) campaign.priorityPolicyHistory = [];
+  campaign.priorityPolicyHistory.push({
+    version: nextVersion,
+    criteria: nextCriteria,
+    changedBy: adminId,
+    changedAt: now,
+  });
+  campaign.updatedBy = adminId;
+  await campaign.save();
+
+  const dossierVerificationService = require("./dossierVerificationService");
+  const recalcRes = await dossierVerificationService.recalculateCampaignReports(campaign._id);
+
+  await audit({
+    actorAdminId: adminId,
+    action: "CAMPAIGN_PRIORITY_POLICY_UPDATED",
+    targetType: "ScholarshipCampaign",
+    targetId: campaign._id,
+    beforeState: { priorityPolicyVersion: previousVersion },
+    afterState: {
+      priorityPolicyVersion: nextVersion,
+      criteriaCount: nextCriteria.length,
+      recalculatedReports: recalcRes.updatedCount,
+      note: body.note || null,
+    },
+  });
+
+  return {
+    campaign: present(campaign.toObject()),
+    recalculatedReports: recalcRes.updatedCount,
+  };
+};
+
 module.exports = {
   getCampaignOrThrow,
   isAcceptingFunding,
@@ -1497,6 +1654,7 @@ module.exports = {
   getPublicCampaign,
   getCampaignChecklist,
   updateCampaignChecklist,
+  updateCampaignPriorityPolicy,
   adminListCampaigns,
   adminGetCampaign,
   createCampaign,

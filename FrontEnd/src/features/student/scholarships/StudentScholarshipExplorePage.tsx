@@ -118,7 +118,7 @@ export default function StudentScholarshipExplorePage() {
         <Alert
           type="error"
           showIcon
-          message="Lỗi tải danh sách học bổng"
+          title="Lỗi tải danh sách học bổng"
           description="Không thể tải danh sách chiến dịch học bổng. Vui lòng thử lại."
           action={<Button size="small" type="primary" onClick={() => refetch()}>Thử lại</Button>}
         />

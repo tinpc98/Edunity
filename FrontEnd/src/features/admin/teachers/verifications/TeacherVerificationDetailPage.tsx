@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Typography, Breadcrumb, Button, Card, Row, Col, Avatar, Divider, Form, Input, message, Modal, Skeleton, Alert, Descriptions, Tag } from 'antd';
+import { Typography, Button, Card, Row, Col, Divider, Form, Input, message, Modal, Skeleton, Alert, Descriptions, Tag } from 'antd';
 import { 
   SafetyCertificateOutlined,
   UserOutlined,
@@ -8,9 +8,11 @@ import {
   SolutionOutlined,
   FileSearchOutlined,
   CheckSquareFilled,
-  LeftOutlined
+  LeftOutlined,
+  IdcardOutlined,
 } from '@ant-design/icons';
 import { useParams, Link } from 'react-router-dom';
+import { AdminPageHero } from '../../../../components/admin';
 import dayjs from 'dayjs';
 import { ROUTES } from '../../../../routes/routePaths';
 import { teacherVerificationService } from '../../../../services/teacherVerification.service';
@@ -129,65 +131,43 @@ export default function TeacherVerificationDetailPage() {
   const previousSubmission = awaitingReview && submissions.length > 1 ? submissions[1] : undefined;
 
   return (
-    <div className="flex flex-col gap-6 w-full pb-10">
-      {/* Breadcrumb Navigation */}
-      <div className="flex items-center justify-between">
-        <Breadcrumb 
-          className="text-xs font-semibold"
-          items={[
-            { title: <Link to={ROUTES.ADMIN.HOME} className="text-slate-500 hover:text-teal-700">Tổng quan</Link> },
-            { title: <Link to={ROUTES.ADMIN.TEACHER_VERIFICATIONS} className="text-slate-500 hover:text-teal-700">Xác minh giáo viên</Link> },
-            { title: <span className="text-slate-800">{teacher.fullName}</span> },
-          ]}
-        />
-        <Link
-          to={ROUTES.ADMIN.TEACHER_VERIFICATIONS}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-teal-700 transition-colors"
-        >
-          <LeftOutlined className="text-[10px]" />
-          <span>Quay lại danh sách</span>
-        </Link>
-      </div>
-
-      {/* Hero Dossier Card */}
-      <div className="flex flex-col md:flex-row justify-between md:items-center gap-5 bg-white p-6 rounded-2xl shadow-[0_2px_8px_rgba(15,118,110,0.04)] border border-[#D6E5E2]">
-        <div className="flex items-center gap-5">
-          <Avatar
-            size={72}
-            className="bg-teal-50 text-teal-800 border-2 border-teal-200 text-2xl font-bold shrink-0 shadow-2xs"
-          >
-            {teacher.fullName.substring(0, 2).toUpperCase()}
-          </Avatar>
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight leading-none">
-                {teacher.fullName}
-              </h2>
-              <AdminStatusBadge
-                label={STATUS_LABELS[status] ?? status}
-                type={status === 'VERIFIED' ? 'success' : status === 'PENDING' ? 'warning' : 'error'}
-                pulse={status === 'PENDING'}
-              />
-            </div>
-            <div className="text-xs text-slate-500 font-medium flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
-              <span className="flex items-center gap-1.5 text-slate-700 font-semibold">
-                <SolutionOutlined className="text-teal-600" />
-                <span>Chuyên môn: {teacher.qualificationSummary || 'Chưa cập nhật'}</span>
-              </span>
-              <span>•</span>
-              <span className="font-mono text-slate-500">
-                #TCH-{teacher.teacherId.substring(0, 6).toUpperCase()}
-              </span>
-              {teacher.reviewedAt && (
-                <>
-                  <span>•</span>
-                  <span>Ngày xét duyệt: {dayjs(teacher.reviewedAt).format('DD/MM/YYYY')}</span>
-                </>
-              )}
-            </div>
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<IdcardOutlined />}
+        title={teacher.fullName}
+        crumb={teacher.fullName}
+        parents={[{ label: 'Xác minh giáo viên', to: ROUTES.ADMIN.TEACHER_VERIFICATIONS }]}
+        description={
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 mt-1">
+            <AdminStatusBadge
+              label={STATUS_LABELS[status] ?? status}
+              type={status === 'VERIFIED' ? 'success' : status === 'PENDING' ? 'warning' : 'error'}
+              pulse={status === 'PENDING'}
+            />
+            <span className="flex items-center gap-1.5 text-slate-700 font-semibold">
+              <SolutionOutlined className="text-teal-600" />
+              <span>Chuyên môn: {teacher.qualificationSummary || 'Chưa cập nhật'}</span>
+            </span>
+            <span>•</span>
+            <span className="font-mono text-slate-500">
+              #GV-{teacher.teacherId.substring(0, 6).toUpperCase()}
+            </span>
+            {teacher.reviewedAt && (
+              <>
+                <span>•</span>
+                <span>Ngày xét duyệt: {dayjs(teacher.reviewedAt).format('DD/MM/YYYY')}</span>
+              </>
+            )}
           </div>
-        </div>
-      </div>
+        }
+        extra={
+          <Link to={ROUTES.ADMIN.TEACHER_VERIFICATIONS}>
+            <Button icon={<LeftOutlined />} className="rounded-xl">
+              Quay lại danh sách
+            </Button>
+          </Link>
+        }
+      />
 
       <Row gutter={[24, 24]}>
         {/* LEFT COLUMN - CONTENT */}

@@ -43,12 +43,13 @@ import type {
   PricingPolicyStatus,
 } from "../../../types/courseGovernance";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
+import { AdminTableCard, AdminFilterBar, AdminFilterField } from "../../../components/admin";
 
 const POLICY_STATUS: Record<PricingPolicyStatus, { label: string; color: string }> = {
   DRAFT: { label: "Bản nháp", color: "gold" },
   ACTIVE: { label: "Đang áp dụng", color: "success" },
   SUPERSEDED: { label: "Đã thay thế", color: "default" },
-  ROLLED_BACK: { label: "Đã rollback", color: "orange" },
+  ROLLED_BACK: { label: "Đã khôi phục", color: "orange" },
   ARCHIVED: { label: "Đã lưu trữ", color: "default" },
 };
 const EMPTY_COURSES: Course[] = [];
@@ -331,14 +332,23 @@ export default function AdminPricingPoliciesPage() {
       <Alert
         type="warning"
         showIcon
+        className="rounded-2xl"
         message="Chính sách áp dụng khung giá và số buổi, không tự tính giá lớp"
-        description="Giao diện chỉ gửi các giá trị cấu hình mà Backend hỗ trợ. Giá cuối cùng của từng Class vẫn do luồng tạo Class và xác thực Backend quyết định; không có quy tắc hiển thị giá theo từng học viên hay ngoại lệ công khai trong API hiện tại."
+        description="Cấu hình khung giá và số buổi tối thiểu/tối đa cho từng phạm vi danh mục, môn học hoặc khóa học."
       />
 
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 md:flex-row md:items-end md:justify-between">
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Phạm vi</label>
+      <AdminTableCard>
+        <AdminFilterBar
+          title="Bộ lọc chính sách giá"
+          gridClassName="md:grid-cols-2 xl:grid-cols-[220px_220px_auto_1fr]"
+          hasFilter={Boolean(scopeFilter || statusFilter)}
+          onReset={() => {
+            setScopeFilter(undefined);
+            setStatusFilter(undefined);
+            setPage(1);
+          }}
+        >
+          <AdminFilterField label="Phạm vi">
             <Select
               allowClear
               value={scopeFilter}
@@ -348,11 +358,10 @@ export default function AdminPricingPoliciesPage() {
               }}
               options={Object.entries(SCOPE_LABEL).map(([value, label]) => ({ value, label }))}
               placeholder="Tất cả phạm vi"
-              className="w-52"
+              className="w-full"
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Trạng thái</label>
+          </AdminFilterField>
+          <AdminFilterField label="Trạng thái">
             <Select
               allowClear
               value={statusFilter}
@@ -365,37 +374,48 @@ export default function AdminPricingPoliciesPage() {
                 label: status.label,
               }))}
               placeholder="Tất cả trạng thái"
-              className="w-52"
+              className="w-full"
             />
+          </AdminFilterField>
+          <div className="flex items-end xl:col-start-4 xl:justify-self-end">
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={openNewPolicy}
+              className="bg-[#0D9488] hover:bg-[#0B746C] rounded-xl font-semibold"
+            >
+              Tạo chính sách
+            </Button>
           </div>
-        </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openNewPolicy} className="bg-brand-600">
-          Tạo chính sách
-        </Button>
-      </div>
+        </AdminFilterBar>
 
       {categoriesQuery.isError || coursesQuery.isError ? (
-        <Alert
-          type="warning"
-          showIcon
-          message="Một số tên phạm vi có thể không hiển thị"
-          description="Không thể tải toàn bộ danh mục/khóa học tham referencia. ID của policy vẫn được hiển thị."
-          action={<Button size="small" icon={<ReloadOutlined />} onClick={() => {
-            void categoriesQuery.refetch();
-            void coursesQuery.refetch();
-          }}>Thử lại</Button>}
-        />
+        <div className="p-4">
+          <Alert
+            type="warning"
+            showIcon
+            message="Một số tên phạm vi có thể không hiển thị"
+            description="Không thể tải toàn bộ danh mục/khóa học tham chiếu. Mã định danh của chính sách vẫn được hiển thị."
+            action={<Button size="small" icon={<ReloadOutlined />} onClick={() => {
+              void categoriesQuery.refetch();
+              void coursesQuery.refetch();
+            }}>Thử lại</Button>}
+          />
+        </div>
       ) : null}
 
       {policyQuery.isError ? (
-        <Alert
-          type="error"
-          showIcon
-          message="Không tải được chính sách giá"
-          description={getFriendlyErrorMessage(policyQuery.error)}
-          action={<Button size="small" onClick={() => policyQuery.refetch()}>Thử lại</Button>}
-        />
+        <div className="p-4">
+          <Alert
+            type="error"
+            showIcon
+            message="Không tải được chính sách giá"
+            description={getFriendlyErrorMessage(policyQuery.error)}
+            action={<Button size="small" onClick={() => policyQuery.refetch()}>Thử lại</Button>}
+          />
+        </div>
       ) : (
+        <div className="overflow-x-auto">
         <Table<PricingPolicy>
           rowKey="id"
           columns={columns}
@@ -411,7 +431,9 @@ export default function AdminPricingPoliciesPage() {
           locale={{ emptyText: "Chưa có chính sách giá phù hợp." }}
           scroll={{ x: 1000 }}
         />
+        </div>
       )}
+      </AdminTableCard>
 
       <Modal
         title={basePolicy ? `Tạo phiên bản mới từ ${basePolicy.policyKey} v${basePolicy.version}` : "Tạo chính sách giá"}
@@ -495,7 +517,7 @@ export default function AdminPricingPoliciesPage() {
                       value: course.id,
                       label: `${course.title} · ${formatSubjectLabel(course.subjectName, undefined, course.categoryName)}`,
                     }))}
-                    placeholder="Khóa học ACTIVE"
+                    placeholder="Chọn khóa học đang hoạt động"
                   />
                 </Form.Item>
               )}

@@ -7,6 +7,8 @@ export type CampaignStatus = "DRAFT" | "OPEN_FOR_FUNDING" | "CLOSED";
 export type OperationalFundingStatus = "NOT_STARTED" | "OPEN" | "PAUSED" | "CLOSED";
 export type OperationalApplicationStatus = "NOT_STARTED" | "OPEN" | "PAUSED" | "CLOSED";
 
+export const MIN_DONATION_AMOUNT = 10000;
+
 export interface CampaignScope {
   categoryIds?: string[];
   subjectIds?: string[];
@@ -43,6 +45,7 @@ export interface ScholarshipPriorityCriterion {
 
 export interface ApiScholarshipCampaign {
   _id: string;
+  verificationWorkflow?: "LEGACY_DIRECT" | "ORGANIZATION_BASED";
   dossierPolicy?: import("./scholarship").ScholarshipDossierPolicy;
   createdBy: string | any;
   updatedBy?: string | any;
@@ -70,6 +73,8 @@ export interface ApiScholarshipCampaign {
   applicationEnd?: string | null;
   timelineMode?: "SEQUENTIAL" | "PARALLEL";
   status: CampaignStatus;
+  awardStatus?: string;
+  isReportPublished?: boolean;
   createdAt: string;
   updatedAt?: string;
   // Augmented properties from campaignService.present
@@ -106,12 +111,14 @@ export interface ScholarshipCampaignChecklist {
   campaignId: string;
   title: string;
   status: CampaignStatus;
+  verificationWorkflow?: "LEGACY_DIRECT" | "ORGANIZATION_BASED";
   documentChecklist: import("./scholarship").ScholarshipChecklistItem[];
   dossierPolicy: import("./scholarship").ScholarshipDossierPolicy;
 }
 
 export interface ScholarshipCampaign {
   id: string;
+  verificationWorkflow?: "LEGACY_DIRECT" | "ORGANIZATION_BASED";
   dossierPolicy?: import("./scholarship").ScholarshipDossierPolicy;
   createdBy: string;
   updatedBy?: string | null;
@@ -139,6 +146,8 @@ export interface ScholarshipCampaign {
   applicationEnd?: string | null;
   timelineMode?: "SEQUENTIAL" | "PARALLEL";
   status: CampaignStatus;
+  awardStatus?: string;
+  isReportPublished?: boolean;
   createdAt: string;
   updatedAt?: string;
   availableFund: number;
@@ -274,8 +283,13 @@ export interface SponsorContribution {
 
 export interface CreateContributionPayload {
   amount: number;
-  isAnonymous?: boolean;
+  displayName?: string | null;
   donorDisplayName?: string | null;
+  message?: string | null;
+  donorMessage?: string | null;
+  isAnonymous?: boolean;
+  allowBankNameDisplay?: boolean;
+  idempotencyKey?: string;
 }
 
 export interface CreateContributionResponse {
@@ -301,6 +315,46 @@ export interface CreateContributionResponse {
   remainingSeconds: number;
   isAnonymous: boolean;
   donorDisplayName: string | null;
+  donorMessage?: string | null;
+  publicReceiptId?: string | null;
+  receiptToken?: string | null;
+}
+
+export interface PublicDonationFeedItem {
+  id: string;
+  amount: number;
+  contributedAt: string;
+  isAnonymous: boolean;
+  donorDisplayName: string;
+  donorMessage?: string | null;
+}
+
+export interface PublicContributionReceipt {
+  publicReceiptId: string;
+  contributionId: string;
+  campaignId: string;
+  campaignTitle: string;
+  amount: number;
+  contributionStatus: string;
+  donorDisplayName: string;
+  donorMessage?: string | null;
+  contributedAt: string;
+  paymentReference?: string;
+  organizationName?: string;
+  thankYouMessage?: string;
+}
+
+export interface PublicContributionStatusResponse {
+  publicReceiptId: string;
+  contributionId: string;
+  campaignId: string | null;
+  campaignTitle: string | null;
+  amount: number;
+  contributionStatus: string;
+  isCompleted: boolean;
+  donorDisplayName: string;
+  contributedAt: string;
+  orderCode: number | null;
 }
 
 export interface SponsorContributionsResponse {
@@ -336,7 +390,7 @@ export interface CampaignImpactResponse {
 
 export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
   DRAFT: "Bản nháp",
-  OPEN_FOR_FUNDING: "Đang gây quỹ",
+  OPEN_FOR_FUNDING: "Đang hoạt động",
   CLOSED: "Đã đóng",
 };
 

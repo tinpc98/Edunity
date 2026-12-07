@@ -80,3 +80,13 @@ export function getMe(): Promise<AuthUser> {
     method: "GET",
   });
 }
+
+export function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ changed: boolean; user: AuthUser }> {
+  return apiClient<{ changed: boolean; user: AuthUser }>("/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}

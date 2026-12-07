@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Typography,
-  Breadcrumb,
   Button,
   Card,
   Form,
@@ -14,59 +13,64 @@ import {
   Select,
   Tag,
   Alert,
-  message,
+  App,
+  Space,
 } from "antd";
 import {
   SaveOutlined,
   RocketOutlined,
   PlusOutlined,
   DeleteOutlined,
+  SafetyCertificateOutlined,
 } from "@ant-design/icons";
-import { useNavigate, Link } from "react-router-dom";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { AdminPageHero } from "../../../components/admin";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import dayjs from "dayjs";
 import { campaignService, campaignKeys } from "../../../services/campaign.service";
 import type { CreateCampaignPayload, ScholarshipPriorityCriterion, ScholarshipPrioritySourceField } from "../../../types/campaign";
 import { formatVND } from "../../../types/payment";
 import { ROUTES } from "../../../routes/routePaths";
+import { getVietnamDateKey, validateCampaignDates } from "../../../utils/vietnamCampaignTime";
 
-const { Title, Text } = Typography;
+  const { Text } = Typography;
 
 const PREDEFINED_CRITERIA_TYPES = [
   {
     value: "POOR_HOUSEHOLD",
-    label: "Hộ nghèo (có giấy chứng nhận)",
+    label: "Hộ nghèo",
     sourceField: "HARDSHIP_CATEGORY",
     defaultMatchValue: "POOR_HOUSEHOLD",
     exclusiveGroup: "POVERTY_STATUS",
     needsCustomValue: false,
-    helperText: "Tự động đối chiếu từ hồ sơ hộ nghèo và giấy chứng nhận",
+    helperText: "Xác nhận qua thẩm định thực tế kèm minh chứng giấy chứng nhận hộ nghèo (không tách điểm giấy chứng nhận độc lập)",
   },
   {
     value: "NEAR_POOR_HOUSEHOLD",
-    label: "Hộ cận nghèo (có giấy chứng nhận)",
+    label: "Hộ cận nghèo",
     sourceField: "HARDSHIP_CATEGORY",
     defaultMatchValue: "NEAR_POOR_HOUSEHOLD",
     exclusiveGroup: "POVERTY_STATUS",
     needsCustomValue: false,
-    helperText: "Tự động đối chiếu từ hồ sơ hộ cận nghèo và giấy chứng nhận",
+    helperText: "Xác nhận qua thẩm định thực tế kèm minh chứng giấy chứng nhận hộ cận nghèo (loại trừ lẫn nhau với Hộ nghèo)",
   },
   {
     value: "ORPHANED",
     label: "Hoàn cảnh mồ côi cha mẹ",
     sourceField: "HARDSHIP_CATEGORY",
     defaultMatchValue: "ORPHANED",
-    exclusiveGroup: null,
+    exclusiveGroup: "ORPHAN_STATUS",
     needsCustomValue: false,
-    helperText: "Tự động đối chiếu diện mồ côi từ hồ sơ",
+    helperText: "Tự động đối chiếu diện mồ côi từ kết quả xác minh",
   },
   {
     value: "DISADVANTAGED",
     label: "Hoàn cảnh đặc biệt khó khăn",
-    sourceField: "IS_DISADVANTAGED",
-    defaultMatchValue: "true",
+    sourceField: "HARDSHIP_CATEGORY",
+    defaultMatchValue: "SPECIALLY_DIFFICULT",
     exclusiveGroup: null,
     needsCustomValue: false,
-    helperText: "Tự động đối chiếu diện đặc biệt khó khăn từ hồ sơ",
+    helperText: "Tự động đối chiếu diện hoàn cảnh đặc biệt khó khăn từ kết quả xác minh",
   },
   {
     value: "REMOTE_AREA",
@@ -75,7 +79,7 @@ const PREDEFINED_CRITERIA_TYPES = [
     defaultMatchValue: "REMOTE_AREA",
     exclusiveGroup: null,
     needsCustomValue: false,
-    helperText: "Tự động đối chiếu khu vực vùng sâu, vùng xa từ hồ sơ",
+    helperText: "Tự động đối chiếu khu vực vùng sâu, vùng xa từ kết quả xác minh",
   },
   {
     value: "PROVINCE",
@@ -102,7 +106,7 @@ const PREDEFINED_CRITERIA_TYPES = [
     label: "Cấp lớp ưu tiên",
     sourceField: "GRADE_LEVEL",
     defaultMatchValue: "",
-    exclusiveGroup: "GRADE_GROUP",
+    exclusiveGroup: "GRADE_LEVEL_GROUP",
     needsCustomValue: true,
     isGradeSelect: true,
     helperText: "Chọn cấp lớp học sinh cần ưu tiên",
@@ -129,8 +133,12 @@ const GRADE_OPTIONS = [
 
 export default function CreateCampaignPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const urlDraftId = searchParams.get("draftId");
   const queryClient = useQueryClient();
+  const { message } = App.useApp();
   const [form] = Form.useForm();
+  const [draftCampaignId, setDraftCampaignId] = useState<string | null>(urlDraftId || null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [applyPriorityCriteria, setApplyPriorityCriteria] = useState(false);
 
@@ -140,8 +148,46 @@ export default function CreateCampaignPage() {
   const expectedSlots =
     awardPerStudent > 0 ? Math.floor(targetBudget / awardPerStudent) : 0;
 
+  // Tự động nạp thông tin nếu mở bản nháp có sẵn (?draftId=...)
+  const { data: existingDraft } = useQuery({
+    queryKey: campaignKeys.adminDetail(draftCampaignId || ""),
+    queryFn: () => (draftCampaignId ? campaignService.adminGetCampaign(draftCampaignId) : null),
+    enabled: Boolean(draftCampaignId && draftCampaignId !== "undefined"),
+  });
+
+  const isLegacyDirect = existingDraft?.verificationWorkflow === "LEGACY_DIRECT";
+
+  useEffect(() => {
+    if (existingDraft && existingDraft.status === "DRAFT") {
+      form.setFieldsValue({
+        title: existingDraft.title,
+        description: existingDraft.description,
+        eligibilityCriteria: existingDraft.eligibilityCriteria,
+        targetBudget: existingDraft.targetBudget,
+        awardAmountPerStudent: existingDraft.awardAmountPerStudent,
+        expectedSlots: existingDraft.expectedSlots,
+        allowSlotExpansion: existingDraft.allowSlotExpansion,
+        ...(existingDraft.verificationWorkflow === "LEGACY_DIRECT"
+          ? { paperDeliveryGraceDays: existingDraft.paperDeliveryGraceDays ?? 5 }
+          : {}),
+        fundingStart: existingDraft.fundingStart ? dayjs(existingDraft.fundingStart) : undefined,
+        fundingEnd: existingDraft.fundingEnd ? dayjs(existingDraft.fundingEnd) : undefined,
+        applicationStart: existingDraft.applicationStart ? dayjs(existingDraft.applicationStart) : undefined,
+        applicationEnd: existingDraft.applicationEnd ? dayjs(existingDraft.applicationEnd) : undefined,
+      });
+      if (existingDraft.priorityCriteria && existingDraft.priorityCriteria.length > 0) {
+        setApplyPriorityCriteria(true);
+      }
+    }
+  }, [existingDraft, form]);
+
   const createMutation = useMutation({
     mutationFn: (payload: CreateCampaignPayload) => campaignService.createCampaign(payload),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: any }) =>
+      campaignService.updateCampaign(id, payload),
   });
 
   const publishMutation = useMutation({
@@ -166,7 +212,11 @@ export default function CreateCampaignPage() {
               const matchValue = template.needsCustomValue ? customVal : template.defaultMatchValue;
               const codeSuffix = customVal ? String(customVal).replace(/[^a-zA-Z0-9]/g, "_").toUpperCase() : "";
               const code = codeSuffix ? `${template.value}_${codeSuffix}`.slice(0, 40) : `${template.value}_${index + 1}`.slice(0, 40);
-              const label = template.needsCustomValue && customVal ? `${template.label}: ${customVal}` : template.label;
+              const selectedGradeOpt = template.isGradeSelect
+                ? GRADE_OPTIONS.find((g) => g.value === customVal)
+                : null;
+              const displayCustomVal = selectedGradeOpt ? selectedGradeOpt.label : customVal;
+              const label = template.needsCustomValue && displayCustomVal ? `${template.label}: ${displayCustomVal}` : template.label;
               return {
                 code,
                 label,
@@ -192,7 +242,7 @@ export default function CreateCampaignPage() {
       : [];
 
     return {
-      title: values.title.trim(),
+      title: (values.title || "").trim(),
       description: values.description?.trim(),
       eligibilityCriteria: values.eligibilityCriteria?.trim(),
       targetBudget: Number(values.targetBudget),
@@ -200,7 +250,9 @@ export default function CreateCampaignPage() {
       awardAmountPerStudent: Number(values.awardAmountPerStudent),
       priorityCriteria: formattedPriorityCriteria,
       allowSlotExpansion: Boolean(values.allowSlotExpansion),
-      paperDeliveryGraceDays: Number(values.paperDeliveryGraceDays ?? 5),
+      ...(isLegacyDirect
+        ? { paperDeliveryGraceDays: Number(values.paperDeliveryGraceDays ?? 5) }
+        : {}),
       fundingStart: values.fundingStart ? values.fundingStart.toISOString() : null,
       fundingEnd: values.fundingEnd ? values.fundingEnd.toISOString() : null,
       applicationStart: values.applicationStart ? values.applicationStart.toISOString() : null,
@@ -210,19 +262,50 @@ export default function CreateCampaignPage() {
   };
 
   const handleSaveDraft = async () => {
+    if (isSubmitting) return;
     try {
-      const values = await form.validateFields();
+      // Khi Lưu nháp: chỉ bắt buộc các thông tin cốt lõi (Tên chiến dịch, ngân sách, định mức)
+      await form.validateFields(["title", "targetBudget", "awardAmountPerStudent"]);
       setIsSubmitting(true);
-      const payload = buildPayload(values);
-      await createMutation.mutateAsync(payload);
+      const allValues = form.getFieldsValue(true);
+
+      // Nếu có nhập ngày giờ thì kiểm tra logic thứ tự hợp lệ và quy tắc múi giờ Việt Nam
+      const dateValidation = validateCampaignDates({
+        fundingStart: allValues.fundingStart,
+        fundingEnd: allValues.fundingEnd,
+        applicationStart: allValues.applicationStart,
+        applicationEnd: allValues.applicationEnd,
+        timelineMode: "SEQUENTIAL",
+      });
+      if (!dateValidation.valid) {
+        message.error(dateValidation.errorMessage || "Lịch chiến dịch không hợp lệ.");
+        if (dateValidation.errorField) form.scrollToField(dateValidation.errorField);
+        setIsSubmitting(false);
+        return;
+      }
+
+      const payload = buildPayload(allValues);
+      let campaignId = draftCampaignId;
+      if (campaignId) {
+        // Cập nhật lại bản nháp đã tạo trước đó để không tạo trùng lặp
+        await updateMutation.mutateAsync({ id: campaignId, payload });
+      } else {
+        const created = await createMutation.mutateAsync(payload);
+        campaignId = created.id;
+        setDraftCampaignId(campaignId);
+        window.history.replaceState(null, "", `?draftId=${campaignId}`);
+      }
+
       queryClient.invalidateQueries({ queryKey: campaignKeys.all });
-      message.success("Đã tạo và lưu nháp chiến dịch thành công.");
+      message.success("Đã lưu nháp chiến dịch thành công.");
       navigate(ROUTES.ADMIN.CAMPAIGNS);
     } catch (err: any) {
       if (err.errorFields) {
-        message.error("Vui lòng điền đầy đủ các thông tin bắt buộc.");
+        const firstField = err.errorFields[0]?.name;
+        if (firstField) form.scrollToField(firstField);
+        message.error("Vui lòng điền tên chiến dịch và mức ngân sách hợp lệ để lưu nháp.");
       } else {
-        message.error(err.message || "Không thể tạo chiến dịch.");
+        message.error(err.message || "Không thể lưu nháp chiến dịch.");
       }
     } finally {
       setIsSubmitting(false);
@@ -230,27 +313,68 @@ export default function CreateCampaignPage() {
   };
 
   const handlePublish = async () => {
+    if (isSubmitting) return;
     try {
+      // Khi Phát hành ngay: bắt buộc hoàn thiện đầy đủ mọi trường thông tin
       const values = await form.validateFields();
-      if (!values.fundingPeriod || !values.fundingPeriod[0] || !values.fundingPeriod[1]) {
+
+      if (!values.fundingStart || !values.fundingEnd) {
         message.error("Thời gian huy động quỹ là bắt buộc để phát hành chiến dịch.");
+        form.scrollToField(!values.fundingStart ? "fundingStart" : "fundingEnd");
         return;
       }
-      if (!values.appPeriod || !values.appPeriod[0] || !values.appPeriod[1]) {
+      if (!values.applicationStart || !values.applicationEnd) {
         message.error("Thời gian nhận hồ sơ là bắt buộc để phát hành chiến dịch.");
+        form.scrollToField(!values.applicationStart ? "applicationStart" : "applicationEnd");
+        return;
+      }
+      if (!values.eligibilityCriteria?.trim()) {
+        message.error("Tiêu chí xét duyệt học bổng (Điều kiện cần) là bắt buộc để phát hành chiến dịch.");
+        form.scrollToField("eligibilityCriteria");
+        return;
+      }
+
+      // Ràng buộc thời gian tuần tự (SEQUENTIAL): Gây quỹ -> Nhận hồ sơ và múi giờ Việt Nam
+      const dateValidation = validateCampaignDates({
+        fundingStart: values.fundingStart,
+        fundingEnd: values.fundingEnd,
+        applicationStart: values.applicationStart,
+        applicationEnd: values.applicationEnd,
+        timelineMode: "SEQUENTIAL",
+      });
+      if (!dateValidation.valid) {
+        message.error(dateValidation.errorMessage || "Lịch chiến dịch không hợp lệ.");
+        if (dateValidation.errorField) form.scrollToField(dateValidation.errorField);
         return;
       }
 
       setIsSubmitting(true);
       const payload = buildPayload(values);
-      const created = await createMutation.mutateAsync(payload);
-      await publishMutation.mutateAsync(created.id);
+
+      let campaignId = draftCampaignId;
+      if (campaignId) {
+        // Cập nhật bản nháp đã tạo trước khi kích hoạt phát hành
+        await updateMutation.mutateAsync({ id: campaignId, payload });
+      } else {
+        const created = await createMutation.mutateAsync(payload);
+        campaignId = created.id;
+        setDraftCampaignId(campaignId);
+        window.history.replaceState(null, "", `?draftId=${campaignId}`);
+      }
+
+      if (!campaignId) {
+        throw new Error("Không thể xác định mã chiến dịch để phát hành.");
+      }
+
+      await publishMutation.mutateAsync(campaignId);
       queryClient.invalidateQueries({ queryKey: campaignKeys.all });
-      message.success("Đã tạo và phát hành chiến dịch thành công (OPEN_FOR_FUNDING).");
+      message.success("Đã tạo và phát hành chiến dịch thành công.");
       navigate(ROUTES.ADMIN.CAMPAIGNS);
     } catch (err: any) {
       if (err.errorFields) {
-        message.error("Vui lòng kiểm tra lại thông tin bắt buộc.");
+        const firstField = err.errorFields[0]?.name;
+        if (firstField) form.scrollToField(firstField);
+        message.error("Vui lòng hoàn thiện các thông tin bắt buộc còn thiếu.");
       } else {
         message.error(err.message || "Không thể phát hành chiến dịch.");
       }
@@ -260,45 +384,35 @@ export default function CreateCampaignPage() {
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1000px] mx-auto pb-10">
-      <Breadcrumb
-        className="mb-2 text-sm font-medium"
-        items={[
-          { title: <Link to={ROUTES.ADMIN.HOME}>Tổng quan</Link> },
-          { title: <Link to={ROUTES.ADMIN.CAMPAIGNS}>Chiến dịch</Link> },
-          { title: "Tạo chiến dịch mới" },
-        ]}
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<SafetyCertificateOutlined />}
+        title={draftCampaignId ? "Chỉnh sửa chiến dịch học bổng" : "Tạo chiến dịch học bổng mới"}
+        crumb={draftCampaignId ? "Chỉnh sửa chiến dịch" : "Tạo chiến dịch mới"}
+        parents={[{ label: "Chiến dịch", to: ROUTES.ADMIN.CAMPAIGNS }]}
+        description="Thiết lập chương trình tài trợ cộng đồng, ngân sách mục tiêu, định mức học bổng và lịch vận hành."
+        extra={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              icon={<SaveOutlined />}
+              loading={isSubmitting}
+              className="rounded-xl font-semibold"
+              onClick={handleSaveDraft}
+            >
+              Lưu nháp
+            </Button>
+            <Button
+              type="primary"
+              icon={<RocketOutlined />}
+              loading={isSubmitting}
+              className="rounded-xl bg-[#0D9488] hover:bg-[#0B746C] font-semibold shadow-xs"
+              onClick={handlePublish}
+            >
+              Phát hành ngay
+            </Button>
+          </div>
+        }
       />
-
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-2">
-        <div>
-          <Title level={2} className="!m-0 text-slate-900 font-bold">
-            Tạo chiến dịch học bổng mới
-          </Title>
-          <Text className="text-slate-500 text-sm">
-            Thiết lập chương trình tài trợ cộng đồng, ngân sách mục tiêu và định mức học bổng.
-          </Text>
-        </div>
-        <div className="flex items-center gap-3">
-          <Button
-            icon={<SaveOutlined />}
-            loading={isSubmitting}
-            className="rounded-xl h-11 font-semibold"
-            onClick={handleSaveDraft}
-          >
-            Lưu nháp
-          </Button>
-          <Button
-            type="primary"
-            icon={<RocketOutlined />}
-            loading={isSubmitting}
-            className="rounded-xl h-11 bg-teal-600 hover:bg-teal-700 font-semibold shadow-xs"
-            onClick={handlePublish}
-          >
-            Phát hành ngay
-          </Button>
-        </div>
-      </div>
 
       <Form
         form={form}
@@ -307,11 +421,10 @@ export default function CreateCampaignPage() {
           targetBudget: 100_000_000,
           awardAmountPerStudent: 2_000_000,
           allowSlotExpansion: false,
-          paperDeliveryGraceDays: 5,
         }}
       >
         {/* SECTION A */}
-        <Card className="rounded-2xl shadow-xs border-slate-200/80 mb-6" title="Thông tin chung">
+        <Card className="rounded-2xl shadow-sm border-[#D6E5E2] mb-5" title="Thông tin chung">
           <Form.Item
             label="Tên chiến dịch"
             name="title"
@@ -336,7 +449,11 @@ export default function CreateCampaignPage() {
             />
           </Form.Item>
 
-          <Form.Item label="Tiêu chí xét duyệt học bổng (Điều kiện cần)" name="eligibilityCriteria">
+          <Form.Item
+            label="Tiêu chí xét duyệt học bổng (Điều kiện cần để phát hành)"
+            name="eligibilityCriteria"
+            rules={[{ required: true, message: "Vui lòng nhập tiêu chí xét duyệt học bổng để phát hành chiến dịch" }]}
+          >
             <Input.TextArea
               rows={3}
               className="rounded-xl"
@@ -345,7 +462,7 @@ export default function CreateCampaignPage() {
           </Form.Item>
         </Card>
 
-        <Card className="rounded-2xl shadow-xs border-slate-200/80 mb-6">
+        <Card className="rounded-2xl shadow-sm border-[#D6E5E2] mb-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
             <div>
               <div className="text-base font-semibold text-slate-800">Tiêu chí xếp hạng ưu tiên</div>
@@ -504,7 +621,7 @@ export default function CreateCampaignPage() {
         </Card>
 
         {/* SECTION B */}
-        <Card className="rounded-2xl shadow-xs border-slate-200/80 mb-6" title="Ngân sách & Định mức học bổng">
+        <Card className="rounded-2xl shadow-sm border-[#D6E5E2] mb-5" title="Ngân sách & Định mức học bổng">
           <Row gutter={24}>
             <Col xs={24} md={12}>
               <Form.Item
@@ -562,32 +679,48 @@ export default function CreateCampaignPage() {
           </Row>
         </Card>
 
-        <Card className="rounded-2xl shadow-xs border-slate-200/80 mb-6" title="Quy tắc xét suất và hồ sơ giấy">
+        <Card className="rounded-2xl shadow-sm border-[#D6E5E2] mb-5" title="Quy tắc phân bổ suất học bổng">
           <Row gutter={24}>
-            <Col xs={24} md={12}>
+            <Col xs={24} md={isLegacyDirect ? 12 : 24}>
               <Form.Item
                 label="Cho phép tăng số suất khi tài trợ vượt mục tiêu"
                 name="allowSlotExpansion"
                 valuePropName="checked"
-                extra="Nếu bật, số suất chính thức có thể vượt số suất mục tiêu khi đủ nguồn tài trợ."
+                extra="Nếu bật, số suất chính thức có thể vượt số suất mục tiêu ban đầu khi chiến dịch huy động được nguồn tài trợ vượt mức."
               >
                 <Switch />
               </Form.Item>
+              {!isLegacyDirect && (
+                <Alert
+                  type="info"
+                  showIcon
+                  className="rounded-xl border-[#99F6E4] bg-[#F0F8F6] text-xs"
+                  message="Quy trình xác minh qua đơn vị đối tác địa phương / nhà trường"
+                  description="Học sinh đăng ký trực tuyến và được đơn vị xác minh địa phương thẩm định trực tiếp. Không yêu cầu học sinh gửi hồ sơ bản giấy về Edunity."
+                />
+              )}
             </Col>
-            <Col xs={24} md={12}>
-              <Form.Item
-                label="Số ngày nhận hồ sơ giấy sau hạn nộp trực tuyến"
-                name="paperDeliveryGraceDays"
-                rules={[{ required: true, message: "Vui lòng chọn thời gian nhận bổ sung hồ sơ giấy" }]}
-              >
-                <InputNumber min={3} max={5} precision={0} className="w-full" addonAfter="ngày làm việc" />
-              </Form.Item>
-            </Col>
+            {isLegacyDirect && (
+              <Col xs={24} md={12}>
+                <Form.Item
+                  label="Số ngày nhận hồ sơ giấy sau hạn nộp trực tuyến"
+                  name="paperDeliveryGraceDays"
+                  rules={[{ required: true, message: "Vui lòng chọn thời gian nhận bổ sung hồ sơ giấy" }]}
+                >
+                  <Space.Compact className="w-full">
+                    <InputNumber min={3} max={5} precision={0} className="w-full rounded-l-xl" />
+                    <span className="inline-flex items-center px-3 bg-slate-100 text-slate-600 border border-l-0 border-slate-300 rounded-r-xl text-xs font-medium whitespace-nowrap">
+                      ngày làm việc
+                    </span>
+                  </Space.Compact>
+                </Form.Item>
+              </Col>
+            )}
           </Row>
         </Card>
 
         {/* SECTION C */}
-        <Card className="rounded-2xl shadow-xs border-slate-200/80 mb-6" title="Khung thời gian hoạt động (Tuần tự: Gây quỹ → Nhận hồ sơ)">
+        <Card className="rounded-2xl shadow-sm border-[#D6E5E2] mb-5" title="Khung thời gian hoạt động (Tuần tự: Gây quỹ → Nhận hồ sơ)">
           <div className="mb-4 text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">
             <strong>Quy tắc tuần tự bắt buộc:</strong> Giai đoạn Gây quỹ phải hoàn tất trước. Thời gian mở nhận hồ sơ phải sau khi kết thúc gây quỹ (không được trùng ngày hoặc chồng lấn).
           </div>
@@ -620,10 +753,13 @@ export default function CreateCampaignPage() {
                       ({ getFieldValue }) => ({
                         validator(_, value) {
                           const start = getFieldValue("fundingStart");
-                          if (!value || !start || value.isAfter(start)) {
+                          if (!value || !start) {
                             return Promise.resolve();
                           }
-                          return Promise.reject(new Error("Thời gian kết thúc gây quỹ phải sau thời gian bắt đầu"));
+                          if (!value.isAfter(start)) {
+                            return Promise.reject(new Error("Thời gian kết thúc gây quỹ phải sau thời gian bắt đầu"));
+                          }
+                          return Promise.resolve();
                         },
                       }),
                     ]}
@@ -653,10 +789,20 @@ export default function CreateCampaignPage() {
                       ({ getFieldValue }) => ({
                         validator(_, value) {
                           const fEnd = getFieldValue("fundingEnd");
-                          if (!value || !fEnd || value.isAfter(fEnd) || value.isSame(fEnd)) {
+                          if (!value || !fEnd) {
                             return Promise.resolve();
                           }
-                          return Promise.reject(new Error("Ngày mở nhận hồ sơ phải sau ngày kết thúc gây quỹ"));
+                          if (!value.isAfter(fEnd)) {
+                            return Promise.reject(new Error("Thời gian mở nhận hồ sơ phải sau thời gian kết thúc gây quỹ"));
+                          }
+                          const vnFEnd = getVietnamDateKey(fEnd);
+                          const vnAStart = getVietnamDateKey(value);
+                          if (vnFEnd && vnAStart && vnAStart <= vnFEnd) {
+                            return Promise.reject(
+                              new Error("Ngày mở nhận hồ sơ phải sau ngày kết thúc gây quỹ theo múi giờ Việt Nam (phải từ ngày hôm sau trở đi, không được mở cùng ngày kể cả khác giờ)")
+                            );
+                          }
+                          return Promise.resolve();
                         },
                       }),
                     ]}
@@ -680,10 +826,13 @@ export default function CreateCampaignPage() {
                       ({ getFieldValue }) => ({
                         validator(_, value) {
                           const aStart = getFieldValue("applicationStart");
-                          if (!value || !aStart || value.isAfter(aStart)) {
+                          if (!value || !aStart) {
                             return Promise.resolve();
                           }
-                          return Promise.reject(new Error("Ngày đóng nhận hồ sơ phải sau ngày mở nhận hồ sơ"));
+                          if (!value.isAfter(aStart)) {
+                            return Promise.reject(new Error("Thời gian đóng nhận hồ sơ phải sau thời gian mở nhận hồ sơ"));
+                          }
+                          return Promise.resolve();
                         },
                       }),
                     ]}

@@ -69,6 +69,41 @@ const dossierPolicySchema = new Schema(
   { _id: false }
 );
 
+const tieBreakRuleSchema = new Schema(
+  {
+    ruleCode: { type: String, trim: true },
+    label: { type: String, trim: true },
+    order: { type: Number, default: 1 },
+  },
+  { _id: false }
+);
+
+const selectionOverrideSchema = new Schema(
+  {
+    applicationId: { type: Schema.Types.ObjectId, ref: "ScholarshipApplication", required: true },
+    action: {
+      type: String,
+      enum: [
+        "MOVE_TO_WAITLIST",
+        "EXCLUDE_THIS_ROUND",
+        "PROMOTE_FROM_WAITLIST",
+        "RESTORE_TO_SELECTED",
+      ],
+      required: true,
+    },
+    reasonCode: { type: String, trim: true, default: null },
+    reasonText: { type: String, required: true, trim: true, maxlength: 500 },
+    targetStatus: {
+      type: String,
+      enum: ["SELECTED", "WAITLISTED", "ELIGIBLE_NOT_SELECTED"],
+      required: true,
+    },
+    adjustedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    adjustedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const scopeSchema = new Schema(
   {
     categoryIds: [{ type: Schema.Types.ObjectId, ref: "Category" }],
@@ -83,6 +118,11 @@ const scholarshipCampaignSchema = new Schema(
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true }, // BR-16: Admin tạo Campaign
     updatedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
 
+    verificationWorkflow: {
+      type: String,
+      enum: ["LEGACY_DIRECT", "ORGANIZATION_BASED"],
+      default: "ORGANIZATION_BASED",
+    },
     title: { type: String, required: true, trim: true },
     description: String,
     eligibilityCriteria: String,
@@ -114,7 +154,21 @@ const scholarshipCampaignSchema = new Schema(
     applicationStart: Date,
     applicationEnd: Date,
     resultPublicationDate: { type: Date, default: null },
+    verificationDeadlineAt: { type: Date, default: null },
+    managerReviewDeadlineAt: { type: Date, default: null },
+    organizationSubmissionDeadlineAt: { type: Date, default: null },
+    adminReviewDeadlineAt: { type: Date, default: null },
     timelineMode: { type: String, enum: ["SEQUENTIAL", "PARALLEL"], default: "PARALLEL" },
+
+    // Prompt 05 & FIX 10 — Centralized Award & Selection Adjustment State
+    activeAwardBatchId: { type: Schema.Types.ObjectId, ref: "ScholarshipAwardBatch", default: null },
+    awardStatus: {
+      type: String,
+      enum: ["NOT_STARTED", "IN_SELECTION", "BATCH_LOCKED", "DISBURSED", "PARTIALLY_DISBURSED"],
+      default: "NOT_STARTED",
+    },
+    tieBreakRules: [tieBreakRuleSchema],
+    selectionOverrides: { type: [selectionOverrideSchema], default: [] },
 
     // Các cờ quản lý độc lập vòng đời Gây quỹ & Tiếp nhận hồ sơ
     isFundingPaused: { type: Boolean, default: false },

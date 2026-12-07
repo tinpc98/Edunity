@@ -16,7 +16,20 @@ const transactionSchema = new Schema(
       ],
       required: true,
     },
-    sourceUserId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    sourceUserId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      validate: {
+        validator: function (v) {
+          if (["ENROLLMENT_PAYMENT", "UNAPPLIED_TUITION_RECEIPT", "SCHOLARSHIP_USAGE"].includes(this.transactionType)) {
+            return mongoose.isValidObjectId(v);
+          }
+          return true;
+        },
+        message: "sourceUserId is required for tuition and scholarship transactions",
+      },
+    },
     destinationUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
 
     relatedEnrollmentId: { type: Schema.Types.ObjectId, ref: "Enrollment" },

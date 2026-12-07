@@ -68,17 +68,12 @@ import AdminAttendanceCorrectionsPage from "../features/admin/attendance/AdminAt
 import AdminReviewsPage from "../features/admin/reviews/AdminReviewsPage";
 import AdminTrashPage from "../features/admin/trash/AdminTrashPage";
 import AdminNotificationsPage from "../features/admin/notifications/AdminNotificationsPage";
-import SponsorLayout from "../components/layout/SponsorLayout";
-import SponsorHomePage from "../features/sponsor/home/SponsorHomePage";
-import SponsorProfilePage from "../features/sponsor/profile/SponsorProfilePage";
-import SponsorContributionsPage from "../features/sponsor/contributions/SponsorContributionsPage";
 import LoginPage from "../features/auth/LoginPage";
 import PasswordRecoveryPage from "../features/auth/PasswordRecoveryPage";
 import RegisterPage from "../features/auth/RegisterPage";
 import TeacherRegisterPage from "../features/auth/TeacherRegisterPage";
 import TeacherQualificationPage from "../features/auth/TeacherQualificationPage";
 import TeacherPendingPage from "../features/auth/TeacherPendingPage";
-import SponsorRegisterPage from "../features/auth/SponsorRegisterPage";
 import { ROUTES } from "../routes/routePaths";
 import ClassDetailPage from "../features/class/ClassDetailPage";
 import CoursesPage from "../features/course/CoursesPage";
@@ -94,7 +89,20 @@ import NotFoundPage from "../components/common/NotFoundPage";
 import RouteErrorBoundary from "../components/common/RouteErrorBoundary";
 import AboutPage from "../features/about/AboutPage";
 import SupportPage from "../features/support/SupportPage";
+import VerificationOrganizationsPage from "../features/admin/verificationOrganizations/VerificationOrganizationsPage";
+import VerificationOrganizationDetailPage from "../features/admin/verificationOrganizations/VerificationOrganizationDetailPage";
+import VerifierLayout from "../components/layout/VerifierLayout";
+import VerifierDashboardPage from "../features/verifier/VerifierDashboardPage";
+import VerifierOrganizationPage from "../features/verifier/VerifierOrganizationPage";
+import VerifierMembersPage from "../features/verifier/VerifierMembersPage";
+import VerifierProfilePage from "../features/verifier/VerifierProfilePage";
+import AcceptVerifierInvitationPage from "../features/auth/AcceptVerifierInvitationPage";
 import VerifierScholarshipApplicationsPage from "../features/verifier/VerifierScholarshipApplicationsPage";
+import VerifierDossierDetailPage from "../features/verifier/VerifierDossierDetailPage";
+import VerifierReviewDetailPage from "../features/verifier/VerifierReviewDetailPage";
+import VerifierBatchDetailPage from "../features/verifier/VerifierBatchDetailPage";
+import AdminCampaignVerificationResultsPage from "../features/admin/campaigns/AdminCampaignVerificationResultsPage";
+import AdminCampaignAwardPage from "../features/admin/campaigns/AdminCampaignAwardPage";
 
 const router = createBrowserRouter([
   {
@@ -195,7 +203,7 @@ const router = createBrowserRouter([
       },
       {
         path: ROUTES.AUTH.SPONSOR_REGISTER,
-        element: <SponsorRegisterPage />,
+        element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
       },
       {
         path: ROUTES.CAMPAIGNS,
@@ -203,6 +211,14 @@ const router = createBrowserRouter([
       },
       {
         path: ROUTES.CAMPAIGN_DETAIL,
+        element: <PublicCampaignDetailPage />,
+      },
+      {
+        path: "charity",
+        element: <CampaignsPage />,
+      },
+      {
+        path: "charity/campaigns/:campaignId",
         element: <PublicCampaignDetailPage />,
       },
       {
@@ -411,6 +427,18 @@ const router = createBrowserRouter([
         element: <CampaignDetailPage />,
       },
       {
+        path: "campaigns/:campaignId/verification-results",
+        element: <AdminCampaignVerificationResultsPage />,
+      },
+      {
+        path: "campaigns/:campaignId/awards",
+        element: <AdminCampaignAwardPage />,
+      },
+      {
+        path: "verification-batches/:batchId",
+        element: <VerifierBatchDetailPage />,
+      },
+      {
         path: "scholarship-applications",
         element: <ScholarshipApplicationsPage />,
       },
@@ -421,6 +449,14 @@ const router = createBrowserRouter([
       {
         path: "paper-dossiers",
         element: <PaperDossierIntakePage />,
+      },
+      {
+        path: "verification-organizations",
+        element: <VerificationOrganizationsPage />,
+      },
+      {
+        path: "verification-organizations/:organizationId",
+        element: <VerificationOrganizationDetailPage />,
       },
       {
         path: "finance-overview",
@@ -477,28 +513,79 @@ const router = createBrowserRouter([
     ],
   },
   {
+    path: "sponsor/*",
+    element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
+    errorElement: <RouteErrorBoundary />,
+  },
+  {
     path: ROUTES.SPONSOR.HOME,
-    element: <SponsorLayout />,
+    element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
+    errorElement: <RouteErrorBoundary />,
+  },
+  {
+    path: ROUTES.VERIFIER.ACCEPT_INVITATION,
+    element: <Jade><AcceptVerifierInvitationPage /></Jade>,
+    errorElement: <RouteErrorBoundary />,
+  },
+  {
+    path: "auth/verifier-invitations/accept",
+    element: <Jade><AcceptVerifierInvitationPage /></Jade>,
+    errorElement: <RouteErrorBoundary />,
+  },
+  {
+    path: ROUTES.VERIFIER.HOME,
+    element: <VerifierLayout />,
     errorElement: <RouteErrorBoundary />,
     children: [
       {
         index: true,
-        element: <SponsorHomePage />,
+        element: <VerifierDashboardPage />,
+      },
+      {
+        path: "dashboard",
+        element: <VerifierDashboardPage />,
+      },
+      {
+        path: "organization",
+        element: <VerifierOrganizationPage />,
+      },
+      {
+        path: "members",
+        element: <VerifierMembersPage />,
+      },
+      {
+        path: "scholarship-applications",
+        element: <VerifierScholarshipApplicationsPage />,
+      },
+      {
+        path: "reviews",
+        element: <Navigate to="/verifier/scholarship-applications?tab=reviews" replace />,
+      },
+      {
+        path: "reviews/:reportId",
+        element: <VerifierReviewDetailPage />,
+      },
+      {
+        path: "verification-batches",
+        element: <Navigate to="/verifier/scholarship-applications?tab=handover" replace />,
+      },
+      {
+        path: "verification-batches/:batchId",
+        element: <VerifierBatchDetailPage />,
+      },
+      {
+        path: "scholarship-applications/:assignmentId",
+        element: <VerifierDossierDetailPage />,
+      },
+      {
+        path: "applications/:assignmentId",
+        element: <VerifierDossierDetailPage />,
       },
       {
         path: "profile",
-        element: <SponsorProfilePage />,
-      },
-      {
-        path: "contributions",
-        element: <SponsorContributionsPage />,
+        element: <VerifierProfilePage />,
       },
     ],
-  },
-  {
-    path: ROUTES.VERIFIER.SCHOLARSHIP_APPLICATIONS,
-    element: <Jade><VerifierScholarshipApplicationsPage /></Jade>,
-    errorElement: <RouteErrorBoundary />,
   },
   {
     path: ROUTES.CLASSROOM,

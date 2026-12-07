@@ -17,8 +17,15 @@ const getRoot = () => path.resolve(process.env.STORAGE_DIR || path.join(__dirnam
 const getPublicDir = () => path.join(getRoot(), "public");
 
 // What clients may upload. Recording and contract keys are only ever created by the backend.
-const PRIVATE_PURPOSES = ["IDENTITY", "QUALIFICATION", "SCHOLARSHIP_PROOF", "INCIDENT_EVIDENCE", "SESSION_MATERIAL"];
-const PUBLIC_PURPOSES = ["AVATAR", "COVER_IMAGE"];
+const PRIVATE_PURPOSES = [
+  "IDENTITY",
+  "QUALIFICATION",
+  "SCHOLARSHIP_PROOF",
+  "INCIDENT_EVIDENCE",
+  "SESSION_MATERIAL",
+  "VERIFICATION_DOCUMENT",
+];
+const PUBLIC_PURPOSES = ["AVATAR", "COVER_IMAGE", "CAMPAIGN_ACTIVITY"];
 const MAX_PRIVATE_SIZE = 10 * 1024 * 1024;
 const MAX_PUBLIC_SIZE = 5 * 1024 * 1024;
 // Slides with pictures are bigger than scanned documents

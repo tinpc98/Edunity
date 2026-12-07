@@ -2,6 +2,7 @@ import { UnorderedListOutlined, ArrowRightOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import type { RecentFinanceTransaction } from "../../../../types/payment";
 import { ROUTES } from "../../../../routes/routePaths";
+import AdminStatusBadge from "../../../../components/admin/AdminStatusBadge";
 
 interface RecentTransactionsTableProps {
   transactions?: RecentFinanceTransaction[];
@@ -11,15 +12,15 @@ export default function RecentTransactionsTable({
   transactions = [],
 }: RecentTransactionsTableProps) {
   return (
-    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-4 sm:p-5 shadow-2xs flex flex-col justify-between">
+    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-5 shadow-sm flex flex-col justify-between">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-xl bg-[#CCFBF1] flex items-center justify-center text-[#0D9488]">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-[#E5F5F1] flex items-center justify-center text-[#0F766E]">
               <UnorderedListOutlined />
             </span>
-            <span className="font-extrabold text-[#163B40] text-sm sm:text-base">
+            <span className="font-bold text-[#163B40] text-sm sm:text-base">
               Giao dịch gần đây
             </span>
           </div>
@@ -30,7 +31,7 @@ export default function RecentTransactionsTable({
 
         <Link
           to={ROUTES.ADMIN.TRANSACTIONS}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0F8F6] hover:bg-[#E5F5F1] text-[#0F766E] border border-[#D6E5E2] text-xs font-bold transition-all shadow-2xs"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5FAF9] hover:bg-[#E5F5F1] text-[#0F766E] border border-[#D6E5E2] text-xs font-bold transition-all"
         >
           <span>Xem tất cả giao dịch</span>
           <ArrowRightOutlined className="text-[10px]" />
@@ -46,57 +47,53 @@ export default function RecentTransactionsTable({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="border-b border-[#E2E8F0] text-[#64748B] font-bold">
-                <th className="py-2.5 px-3">Mã GD</th>
-                <th className="py-2.5 px-3">Loại giao dịch</th>
+              <tr className="bg-[#F5FAF9] border-y border-[#D6E5E2] text-[#163B40] font-semibold">
+                <th className="py-2.5 px-3 whitespace-nowrap">Mã GD</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Loại giao dịch</th>
                 <th className="py-2.5 px-3">Đối tượng</th>
-                <th className="py-2.5 px-3 text-right">Số tiền</th>
-                <th className="py-2.5 px-3">Thời gian</th>
-                <th className="py-2.5 px-3 text-center">Trạng thái</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Số tiền</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Thời gian</th>
+                <th className="py-2.5 px-3 text-center whitespace-nowrap">Trạng thái</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F1F5F9]">
+            <tbody className="divide-y divide-[#E6F0EE]">
               {transactions.map((tx) => {
+                const badgeType =
+                  tx.statusType === "success"
+                    ? "success"
+                    : tx.statusType === "warning"
+                    ? "warning"
+                    : tx.statusType === "error"
+                    ? "error"
+                    : "neutral";
                 return (
                   <tr
                     key={tx.id}
-                    className="hover:bg-[#F8FAFC] transition-colors font-medium text-[#163B40]"
+                    className="hover:bg-[#F5FAF9]/70 transition-colors font-medium text-[#163B40]"
                   >
-                    <td className="py-3 px-3 font-mono text-[11px] font-bold text-[#0F766E]">
+                    <td className="py-3 px-3 text-xs font-bold text-[#0F766E] tabular-nums whitespace-nowrap">
                       {tx.code}
                     </td>
-                    <td className="py-3 px-3">
-                      <span className="px-2 py-0.5 rounded-lg bg-[#F0F8F6] border border-[#D6E5E2] font-semibold text-[11px] text-[#163B40]">
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-lg bg-[#F5FAF9] border border-[#D6E5E2] font-semibold text-[11px] text-[#163B40]">
                         {tx.type}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-[#64748B] truncate max-w-[140px]">
+                    <td className="py-3 px-3 text-[#64748B] truncate max-w-[160px]">
                       {tx.actorName || "—"}
                     </td>
                     <td
-                      className={`py-3 px-3 text-right font-mono font-bold text-xs ${
-                        tx.isCredit ? "text-[#15803D]" : "text-[#DC2626]"
+                      className={`py-3 px-3 text-right tabular-nums font-bold text-xs whitespace-nowrap ${
+                        tx.isCredit ? "text-[#0F766E]" : "text-[#BE123C]"
                       }`}
                     >
                       {tx.formattedAmount}
                     </td>
-                    <td className="py-3 px-3 text-[#64748B] text-[11px] whitespace-nowrap">
+                    <td className="py-3 px-3 text-[#64748B] text-xs whitespace-nowrap">
                       {tx.formattedDate}
                     </td>
-                    <td className="py-3 px-3 text-center">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                          tx.statusType === "success"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : tx.statusType === "warning"
-                            ? "bg-amber-50 text-amber-700 border-amber-200"
-                            : tx.statusType === "error"
-                            ? "bg-rose-50 text-rose-700 border-rose-200"
-                            : "bg-slate-50 text-slate-600 border-slate-200"
-                        }`}
-                      >
-                        {tx.status}
-                      </span>
+                    <td className="py-3 px-3 text-center whitespace-nowrap">
+                      <AdminStatusBadge label={tx.status} type={badgeType} />
                     </td>
                   </tr>
                 );

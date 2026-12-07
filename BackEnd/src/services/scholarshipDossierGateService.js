@@ -82,31 +82,88 @@ const assertOptionalText = (value, field, { max = 500 } = {}) => {
   return trimmed;
 };
 
-const parseGuardianInfo = (raw, { required = false } = {}) => {
-  if (raw === undefined || raw === null) {
+const SCHOLARSHIP_ORG_GRADE_LEVELS = [
+  "GRADE_6",
+  "GRADE_7",
+  "GRADE_8",
+  "GRADE_9",
+  "GRADE_10",
+  "GRADE_11",
+  "GRADE_12",
+];
+
+const isPlainGroupEmpty = (raw) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return true;
+  return Object.values(raw).every(
+    (v) =>
+      v === undefined ||
+      v === null ||
+      (typeof v === "string" && v.trim() === "") ||
+      (Array.isArray(v) && v.length === 0)
+  );
+};
+
+const parseGuardianInfo = (raw, { required = false, isDraft = false, isOrgBased = false } = {}) => {
+  if (raw === undefined || raw === null || (isDraft && isPlainGroupEmpty(raw))) {
     if (required) {
-      throw validationError("guardianInfo is required for scholarship dossier", { missing: ["guardianInfo"] });
+      throw validationError(
+        isOrgBased
+          ? "Vui lòng nhập đầy đủ thông tin người giám hộ"
+          : "guardianInfo is required for scholarship dossier",
+        { missing: ["guardianInfo"] }
+      );
     }
     return null;
   }
   assertPlainObject(raw, "guardianInfo");
 
-  const fullName = assertRequiredText(raw.fullName, "guardianInfo.fullName", { min: 2, max: 120 });
+  const fullName =
+    isDraft && (raw.fullName === undefined || raw.fullName === null || String(raw.fullName).trim() === "")
+      ? null
+      : assertRequiredText(raw.fullName, isOrgBased ? "Họ tên người giám hộ" : "guardianInfo.fullName", {
+          min: 2,
+          max: 120,
+        });
 
-  if (typeof raw.relationship !== "string") {
-    throw validationError("guardianInfo.relationship is required");
-  }
-  const relationship = raw.relationship.trim().toUpperCase();
-  if (!GUARDIAN_RELATIONSHIPS.includes(relationship)) {
+  let relationship = null;
+  if (raw.relationship !== undefined && raw.relationship !== null && String(raw.relationship).trim() !== "") {
+    if (typeof raw.relationship !== "string") {
+      throw validationError(
+        isOrgBased ? "Quan hệ với học sinh không hợp lệ" : "guardianInfo.relationship is required"
+      );
+    }
+    relationship = raw.relationship.trim().toUpperCase();
+    if (!GUARDIAN_RELATIONSHIPS.includes(relationship)) {
+      throw validationError(
+        isOrgBased
+          ? "Quan hệ người giám hộ không hợp lệ"
+          : `guardianInfo.relationship must be one of ${GUARDIAN_RELATIONSHIPS.join(", ")}`
+      );
+    }
+  } else if (!isDraft) {
     throw validationError(
-      `guardianInfo.relationship must be one of ${GUARDIAN_RELATIONSHIPS.join(", ")}`
+      isOrgBased ? "Vui lòng chọn quan hệ với học sinh" : "guardianInfo.relationship is required"
     );
   }
 
-  const phone = assertRequiredText(raw.phone, "guardianInfo.phone", { min: 8, max: 20 });
-  const digitsOnly = phone.replace(/\D/g, "");
-  if (!PHONE_PATTERN.test(phone) || digitsOnly.length < 8 || digitsOnly.length > 15) {
-    throw validationError("guardianInfo.phone is not a valid phone number");
+  let phone = null;
+  if (raw.phone !== undefined && raw.phone !== null && String(raw.phone).trim() !== "") {
+    phone = assertRequiredText(raw.phone, isOrgBased ? "Số điện thoại người giám hộ" : "guardianInfo.phone", {
+      min: 8,
+      max: 20,
+    });
+    const digitsOnly = phone.replace(/\D/g, "");
+    if (!PHONE_PATTERN.test(phone) || digitsOnly.length < 8 || digitsOnly.length > 15) {
+      throw validationError(
+        isOrgBased
+          ? "Số điện thoại người giám hộ không hợp lệ"
+          : "guardianInfo.phone is not a valid phone number"
+      );
+    }
+  } else if (!isDraft) {
+    throw validationError(
+      isOrgBased ? "Vui lòng nhập số điện thoại người giám hộ" : "guardianInfo.phone is required"
+    );
   }
 
   let email = null;
@@ -167,9 +224,9 @@ const parseGuardianInfo = (raw, { required = false } = {}) => {
   }
 
   return {
-    fullName,
-    relationship,
-    phone,
+    ...(fullName !== null ? { fullName } : {}),
+    ...(relationship !== null ? { relationship } : {}),
+    ...(phone !== null ? { phone } : {}),
     email,
     occupation: assertOptionalText(raw.occupation, "guardianInfo.occupation", { max: 120 }),
     address: assertOptionalText(raw.address, "guardianInfo.address", { max: 300 }),
@@ -214,10 +271,32 @@ const parseApplicantInfo = (raw, { required = false } = {}) => {
   if (isDisadvantaged && hardshipCategories.length === 0) {
     throw validationError("Select at least one hardship category when applicantInfo.isDisadvantaged is true");
   }
+  let dob = null;
+  if (raw.dob) {
+    const parsedDob = new Date(raw.dob);
+    if (!isNaN(parsedDob.getTime())) dob = parsedDob;
+  }
+
+  const residenceProvinceCode = assertOptionalText(raw.residenceProvinceCode, "applicantInfo.residenceProvinceCode", { max: 10 });
+  const residenceProvinceName = assertOptionalText(raw.residenceProvinceName, "applicantInfo.residenceProvinceName", { max: 100 });
+  const residenceWardCode = assertOptionalText(raw.residenceWardCode, "applicantInfo.residenceWardCode", { max: 10 });
+  const residenceWardName = assertOptionalText(raw.residenceWardName, "applicantInfo.residenceWardName", { max: 100 });
+  const permanentProvinceCode = assertOptionalText(raw.permanentProvinceCode, "applicantInfo.permanentProvinceCode", { max: 10 });
+  const permanentWardCode = assertOptionalText(raw.permanentWardCode, "applicantInfo.permanentWardCode", { max: 10 });
+  const locationDatasetVersion = assertOptionalText(raw.locationDatasetVersion, "applicantInfo.locationDatasetVersion", { max: 50 }) || "QĐ-19/2025";
+
   return {
     fullName,
+    dob,
     phone,
     email,
+    residenceProvinceCode,
+    residenceProvinceName,
+    residenceWardCode,
+    residenceWardName,
+    permanentProvinceCode,
+    permanentWardCode,
+    locationDatasetVersion,
     permanentAddress: required
       ? assertRequiredText(raw.permanentAddress, "applicantInfo.permanentAddress", { max: 300 })
       : assertOptionalText(raw.permanentAddress, "applicantInfo.permanentAddress", { max: 300 }),
@@ -229,26 +308,49 @@ const parseApplicantInfo = (raw, { required = false } = {}) => {
   };
 };
 
-const parseSchoolInfo = (raw, { required = false } = {}) => {
-  if (raw === undefined || raw === null) {
+const parseSchoolInfo = (raw, { required = false, isOrgBased = false, isDraft = false } = {}) => {
+  if (raw === undefined || raw === null || (isDraft && isPlainGroupEmpty(raw))) {
     if (required) {
-      throw validationError("schoolInfo is required for scholarship dossier", { missing: ["schoolInfo"] });
+      throw validationError(
+        isOrgBased
+          ? "Vui lòng nhập đầy đủ thông tin trường học"
+          : "schoolInfo is required for scholarship dossier",
+        { missing: ["schoolInfo"] }
+      );
     }
     return null;
   }
   assertPlainObject(raw, "schoolInfo");
 
-  const schoolName = assertRequiredText(raw.schoolName, "schoolInfo.schoolName", { min: 2, max: 200 });
+  const schoolName =
+    isDraft && (raw.schoolName === undefined || raw.schoolName === null || String(raw.schoolName).trim() === "")
+      ? null
+      : assertRequiredText(raw.schoolName, isOrgBased ? "Tên trường học" : "schoolInfo.schoolName", {
+          min: 2,
+          max: 200,
+        });
 
-  if (typeof raw.gradeLevel !== "string") {
-    throw validationError("schoolInfo.gradeLevel is required");
-  }
-  const gradeLevel = raw.gradeLevel.trim().toUpperCase();
-  if (!GRADE_LEVELS.includes(gradeLevel)) {
-    throw validationError(`schoolInfo.gradeLevel must be one of ${GRADE_LEVELS.join(", ")}`);
+  let gradeLevel = null;
+  if (raw.gradeLevel !== undefined && raw.gradeLevel !== null && String(raw.gradeLevel).trim() !== "") {
+    if (typeof raw.gradeLevel !== "string") {
+      throw validationError(isOrgBased ? "Vui lòng chọn cấp lớp hợp lệ" : "schoolInfo.gradeLevel is required");
+    }
+    gradeLevel = raw.gradeLevel.trim().toUpperCase();
+    if (isOrgBased) {
+      if (!SCHOLARSHIP_ORG_GRADE_LEVELS.includes(gradeLevel)) {
+        throw validationError("Cấp lớp đăng ký học bổng chỉ áp dụng từ Lớp 6 đến Lớp 12");
+      }
+    } else if (!GRADE_LEVELS.includes(gradeLevel)) {
+      throw validationError(`schoolInfo.gradeLevel must be one of ${GRADE_LEVELS.join(", ")}`);
+    }
+  } else if (!isDraft) {
+    throw validationError(isOrgBased ? "Vui lòng chọn cấp lớp" : "schoolInfo.gradeLevel is required");
   }
 
-  const className = assertRequiredText(raw.className, "schoolInfo.className", { min: 1, max: 50 });
+  const className =
+    isOrgBased || isDraft
+      ? assertOptionalText(raw.className, "schoolInfo.className", { max: 50 })
+      : assertRequiredText(raw.className, "schoolInfo.className", { min: 1, max: 50 });
 
   const academicYear = assertOptionalText(raw.academicYear, "schoolInfo.academicYear", { max: 30 });
   const province = assertOptionalText(raw.province, "schoolInfo.province", { max: 100 });
@@ -276,9 +378,9 @@ const parseSchoolInfo = (raw, { required = false } = {}) => {
   }
 
   return {
-    schoolName,
-    gradeLevel,
-    className,
+    ...(schoolName !== null ? { schoolName } : {}),
+    ...(gradeLevel !== null ? { gradeLevel } : {}),
+    ...(className !== null ? { className } : {}),
     studentCode: assertOptionalText(raw.studentCode, "schoolInfo.studentCode", { max: 50 }),
     academicYear,
     province,
@@ -294,6 +396,15 @@ const parseSchoolInfo = (raw, { required = false } = {}) => {
 };
 
 const parseSubmissionMode = (rawMode, campaign) => {
+  if (campaign?.verificationWorkflow === "ORGANIZATION_BASED") {
+    if (rawMode !== undefined && rawMode !== null && rawMode !== "") {
+      const normalized = String(rawMode).trim().toUpperCase();
+      if (!DOSSIER_SUBMISSION_MODES.includes(normalized)) {
+        throw validationError(`submissionMode must be one of ${DOSSIER_SUBMISSION_MODES.join(", ")}`);
+      }
+    }
+    return "ONLINE";
+  }
   const allowPaper = campaign?.dossierPolicy?.allowPaperDossier !== false;
   const defaultMode = allowPaper ? "HYBRID" : "ONLINE";
   let mode = rawMode === undefined || rawMode === null || rawMode === ""

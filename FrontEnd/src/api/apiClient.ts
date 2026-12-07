@@ -30,6 +30,24 @@ const REFRESH_LOCK = "edunity-auth-refresh";
 let refreshPromise: Promise<string | null> | null = null;
 
 /**
+ * Checks whether a 3-part JWT access token is expired (or within `skewMs` of expiring).
+ * Returns false for non-JWT tokens (e.g. test/mock strings) so they proceed normally.
+ */
+function isJwtTokenExpired(token: string, skewMs = 10_000): boolean {
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now() + skewMs;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Refresh tokens are single-use and shared by every tab: the backend treats a second use as theft and ends all
  * sessions. So only one tab refreshes at a time. navigator.locks needs a secure context (HTTPS or localhost).
  */
@@ -122,12 +140,61 @@ export function unwrapApiResponse<T = any>(data: any): T {
   return data as T;
 }
 
+/**
+ * Resolve a valid access token, proactively refreshing an expired JWT so requests do not fail immediately with 401.
+ */
+async function resolveAccessToken(endpoint: string, isRetry: boolean): Promise<string | null> {
+  const store = useAuthStore.getState();
+  let tokenToUse = store.accessToken;
+  if (
+    tokenToUse &&
+    !isRetry &&
+    !NO_REFRESH_ENDPOINTS.includes(endpoint) &&
+    isJwtTokenExpired(tokenToUse)
+  ) {
+    if (!store.refreshToken) {
+      store.logout();
+      throw new FetchError({
+        status: 401,
+        code: "UNAUTHORIZED",
+        message: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+      });
+    }
+    if (!refreshPromise) {
+      refreshPromise = refreshSession(tokenToUse);
+    }
+    const refreshed = await refreshPromise;
+    if (!refreshed) {
+      throw new FetchError({
+        status: 401,
+        code: "UNAUTHORIZED",
+        message: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+      });
+    }
+    tokenToUse = refreshed;
+  }
+  return tokenToUse;
+}
+
+/**
+ * Refresh the access token once after a 401 response for eligible endpoints.
+ */
+async function refreshAfterUnauthorized(endpoint: string, isRetry: boolean): Promise<string | null> {
+  if (isRetry || NO_REFRESH_ENDPOINTS.includes(endpoint)) {
+    return null;
+  }
+  const store = useAuthStore.getState();
+  if (!refreshPromise) {
+    refreshPromise = refreshSession(store.accessToken);
+  }
+  return refreshPromise;
+}
+
 export async function apiClient<T>(
   endpoint: string,
   options: RequestInit = {},
   isRetry = false
 ): Promise<T> {
-  const store = useAuthStore.getState();
   const headers = new Headers(options.headers || {});
 
   // Default to JSON if not FormData
@@ -135,32 +202,25 @@ export async function apiClient<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  // Inject Access Token
-  if (store.accessToken) {
-    headers.set("Authorization", `Bearer ${store.accessToken}`);
+  const tokenToUse = await resolveAccessToken(endpoint, isRetry);
+  if (tokenToUse) {
+    headers.set("Authorization", `Bearer ${tokenToUse}`);
   }
 
   const url = `${BASE_URL}${endpoint}`;
-  
+
   try {
     const response = await fetch(url, { ...options, headers });
 
-    // Handle 401 Unauthorized. On the credential endpoints a 401 means wrong credentials or a dead
-    // refresh token, not an expired access token, so it must not trigger a refresh.
-    if (response.status === 401 && !isRetry && !NO_REFRESH_ENDPOINTS.includes(endpoint)) {
-      if (!refreshPromise) {
-        refreshPromise = refreshSession(store.accessToken);
-      }
-      const newAccessToken = await refreshPromise;
-      
+    if (response.status === 401) {
+      const newAccessToken = await refreshAfterUnauthorized(endpoint, isRetry);
       if (newAccessToken) {
-        // Retry with new token
         const retryHeaders = new Headers(options.headers || {});
         if (!retryHeaders.has("Content-Type") && !(options.body instanceof FormData)) {
           retryHeaders.set("Content-Type", "application/json");
         }
         retryHeaders.set("Authorization", `Bearer ${newAccessToken}`);
-        
+
         return apiClient<T>(endpoint, { ...options, headers: retryHeaders }, true);
       }
     }
@@ -193,4 +253,81 @@ export async function apiClient<T>(
       code: "NETWORK_ERROR",
     });
   }
+}
+
+/**
+ * Upload a FormData payload with XMLHttpRequest progress tracking while sharing apiClient auth and error handling.
+ */
+export async function uploadFormDataWithProgress<T>(
+  endpoint: string,
+  formData: FormData,
+  onProgress?: (percent: number) => void,
+  isRetry = false
+): Promise<T> {
+  const tokenToUse = await resolveAccessToken(endpoint, isRetry);
+
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BASE_URL}${endpoint}`);
+
+    if (tokenToUse) {
+      xhr.setRequestHeader("Authorization", `Bearer ${tokenToUse}`);
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        const percent = Math.min(99, Math.round((event.loaded / event.total) * 100));
+        onProgress(percent);
+      }
+    };
+
+    xhr.onload = async () => {
+      let data: any = null;
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        data = null;
+      }
+
+      if (xhr.status === 401 && !isRetry) {
+        try {
+          const refreshed = await refreshAfterUnauthorized(endpoint, isRetry);
+          if (refreshed) {
+            const retried = await uploadFormDataWithProgress<T>(endpoint, formData, onProgress, true);
+            resolve(retried);
+            return;
+          }
+        } catch (err) {
+          reject(err);
+          return;
+        }
+      }
+
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(
+          new FetchError({
+            status: xhr.status,
+            code: data?.error || "UPLOAD_ERROR",
+            message: data?.message || "Tải lên tệp không thành công",
+            details: data?.details || data,
+          })
+        );
+        return;
+      }
+
+      if (onProgress) onProgress(100);
+      resolve(unwrapApiResponse<T>(data));
+    };
+
+    xhr.onerror = () => {
+      reject(
+        new FetchError({
+          message: "Không thể kết nối máy chủ khi tải lên tệp",
+          code: "NETWORK_ERROR",
+        })
+      );
+    };
+
+    xhr.send(formData);
+  });
 }

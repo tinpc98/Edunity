@@ -27,6 +27,11 @@ import {
   FileSearchOutlined,
   SendOutlined,
   InboxOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  CloseCircleOutlined,
+  ArrowRightOutlined,
+  BankOutlined,
 } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import PaperDossierInstructionCard from "../../../components/scholarship/PaperDossierInstructionCard";
@@ -136,8 +141,526 @@ const formatDateTime = (value?: string | null) =>
       })
     : "";
 
-/** Submitted → Under review → Result, mapped from the 4 backend statuses. */
+const isOrgBasedApplication = (app: ScholarshipApplication) =>
+  (app.verificationWorkflow ?? (app.campaign as any)?.verificationWorkflow) !==
+  "LEGACY_DIRECT";
+
+interface OrgTimelineStep {
+  key: string;
+  title: string;
+  description: string;
+  timestamp?: string | null;
+}
+
+interface OrgProgressInfo {
+  currentIndex: number;
+  currentLabel: string;
+  currentTagColor: string;
+  nextStepHint: string;
+  isError: boolean;
+  isFinished: boolean;
+  organizationName?: string | null;
+  steps: OrgTimelineStep[];
+}
+
+function resolveOrgProgress(app: ScholarshipApplication): OrgProgressInfo {
+  const rep = app.verificationReport;
+  const assign = app.currentAssignment;
+  const vStatus = app.verificationStatus || rep?.verificationStatus || null;
+  const hStatus = app.handoverStatus || rep?.handoverStatus || null;
+  const orgName = assign?.organizationName || null;
+
+  const isNeedSupplement =
+    app.status === "NEED_MORE_INFORMATION" || vStatus === "NEEDS_SUPPLEMENT";
+
+  const steps: OrgTimelineStep[] = [
+    {
+      key: "SUBMITTED",
+      title: "Đã gửi đăng ký",
+      description: "Hệ thống đã tiếp nhận hồ sơ đăng ký học bổng của bạn.",
+      timestamp: app.submittedAt || app.createdAt,
+    },
+    {
+      key: "WAITING_ASSIGNMENT",
+      title: "Chờ phân công",
+      description:
+        "Edunity đang rà soát địa bàn cư trú hoặc trường học để phân công đơn vị xác minh phù hợp.",
+      timestamp: assign ? assign.assignedAt : null,
+    },
+    {
+      key: "ASSIGNED_ORG",
+      title: "Đã phân công đơn vị xác minh",
+      description: orgName
+        ? `Hồ sơ đã được chuyển đến đơn vị: ${orgName}.`
+        : "Hồ sơ sẽ được giao cho đơn vị phụ trách tại địa phương hoặc trường học.",
+      timestamp: assign?.assignedAt || null,
+    },
+    {
+      key: "ORG_RECEIVED",
+      title: "Đơn vị đã tiếp nhận",
+      description:
+        "Đơn vị xác minh đã tiếp nhận hồ sơ và phân công cán bộ phụ trách kiểm tra.",
+      timestamp: assign?.receivedAt || null,
+    },
+    {
+      key: "VERIFYING",
+      title: "Đang xác minh hồ sơ",
+      description:
+        "Cán bộ phụ trách đang kiểm tra thông tin cá nhân, hoàn cảnh và minh chứng thực tế.",
+      timestamp:
+        rep?.startedAt ||
+        (assign?.status === "ASSIGNED_TO_STAFF" ||
+        assign?.status === "RECEIVED_BY_STAFF" ||
+        assign?.status === "IN_VERIFICATION"
+          ? assign.updatedAt
+          : null),
+    },
+    ...(isNeedSupplement
+      ? [
+          {
+            key: "NEED_SUPPLEMENT",
+            title: "Cần bổ sung thông tin",
+            description:
+              app.reviewNote ||
+              "Đơn vị xác minh đang cần bạn bổ sung thêm thông tin hoặc giấy tờ đối chiếu.",
+            timestamp: app.updatedAt || null,
+          },
+        ]
+      : []),
+    {
+      key: "MANAGER_REVIEW",
+      title: "Chờ quản lý đơn vị kiểm duyệt",
+      description:
+        "Cán bộ đã hoàn tất báo cáo xác minh và chuyển trưởng nhóm đơn vị thẩm duyệt.",
+      timestamp: rep?.submittedForReviewAt || null,
+    },
+    {
+      key: "ORG_COMPLETED",
+      title: "Đơn vị hoàn tất xác minh",
+      description:
+        "Đơn vị xác minh đã phê duyệt kết quả và chuẩn bị bàn giao về Edunity.",
+      timestamp: rep?.approvedAt || rep?.lockedAt || null,
+    },
+    {
+      key: "EDUNITY_REVIEWING",
+      title: "Edunity đang kiểm tra kết quả",
+      description:
+        "Edunity đang nghiệm thu kết quả xác minh từ đơn vị để đưa vào danh sách xét chọn.",
+      timestamp: rep?.submittedToAdminAt || null,
+    },
+    {
+      key: "FINAL_RESULT",
+      title:
+        app.status === "APPROVED"
+          ? "Đã cấp học bổng"
+          : app.status === "REJECTED"
+            ? "Không đạt điều kiện"
+            : app.selectionStatus === "SELECTED"
+              ? "Được chọn nhận học bổng"
+              : "Đã duyệt hồ sơ – Chờ xét chọn",
+      description:
+        app.status === "APPROVED"
+          ? "Chúc mừng! Bạn đã được trao học bổng từ chiến dịch."
+          : app.status === "REJECTED"
+            ? "Hồ sơ chưa đáp ứng điều kiện nhận học bổng trong đợt này."
+            : "Hồ sơ đủ điều kiện sẽ tham gia xếp hạng xét chọn và giải ngân tập trung theo lịch chiến dịch.",
+      timestamp:
+        app.disbursedAt || rep?.adminAcceptedAt || app.reviewedAt || null,
+    },
+  ];
+
+  const idxOf = (key: string) => {
+    const i = steps.findIndex((s) => s.key === key);
+    return i >= 0 ? i : 0;
+  };
+
+  let currentIndex = idxOf("WAITING_ASSIGNMENT");
+  let isError = false;
+  let isFinished = false;
+  let currentLabel = "Chờ phân công";
+  let currentTagColor = "gold";
+
+  if (app.status === "REJECTED") {
+    currentIndex = idxOf("FINAL_RESULT");
+    isError = true;
+    currentLabel = "Không được duyệt";
+    currentTagColor = "red";
+  } else if (app.status === "WITHDRAWN") {
+    currentIndex = idxOf("SUBMITTED");
+    isError = true;
+    currentLabel = "Đã rút hồ sơ";
+    currentTagColor = "default";
+  } else if (app.status === "APPROVED") {
+    currentIndex = idxOf("FINAL_RESULT");
+    isFinished = true;
+    currentLabel = "Đã cấp học bổng";
+    currentTagColor = "green";
+  } else if (app.status === "DRAFT") {
+    currentIndex = idxOf("SUBMITTED");
+    currentLabel = "Bản nháp";
+    currentTagColor = "default";
+  } else if (isNeedSupplement) {
+    currentIndex = idxOf("NEED_SUPPLEMENT");
+    currentLabel = "Cần bổ sung thông tin";
+    currentTagColor = "orange";
+  } else if (
+    app.status === "DOSSIER_VERIFIED" ||
+    hStatus === "ADMIN_ACCEPTED"
+  ) {
+    currentIndex = idxOf("FINAL_RESULT");
+    isFinished = app.approvedConclusion === "ELIGIBLE" || app.status === "DOSSIER_VERIFIED";
+    currentLabel =
+      app.selectionStatus === "SELECTED"
+        ? "Được chọn nhận học bổng"
+        : app.selectionStatus === "WAITLISTED"
+          ? "Danh sách dự phòng"
+          : app.approvedConclusion === "INELIGIBLE"
+            ? "Không đủ điều kiện"
+            : app.approvedConclusion === "UNABLE_TO_VERIFY"
+              ? "Chưa đủ căn cứ"
+              : "Đã duyệt hồ sơ – Chờ xét chọn";
+    currentTagColor =
+      app.approvedConclusion === "INELIGIBLE"
+        ? "red"
+        : app.approvedConclusion === "UNABLE_TO_VERIFY"
+          ? "orange"
+          : "green";
+  } else if (hStatus === "ADMIN_REVISION_REQUIRED") {
+    currentIndex = idxOf("VERIFYING");
+    currentLabel = "Đơn vị đang rà soát lại hồ sơ";
+    currentTagColor = "processing";
+  } else if (
+    hStatus === "SUBMITTED_TO_ADMIN" ||
+    hStatus === "ADMIN_REVIEWING"
+  ) {
+    currentIndex = idxOf("EDUNITY_REVIEWING");
+    currentLabel = "Edunity đang kiểm tra kết quả";
+    currentTagColor = "blue";
+  } else if (
+    vStatus === "MANAGER_APPROVED" ||
+    hStatus === "LOCKED_IN_BATCH"
+  ) {
+    currentIndex = idxOf("ORG_COMPLETED");
+    currentLabel = "Đơn vị hoàn tất xác minh";
+    currentTagColor = "cyan";
+  } else if (
+    vStatus === "READY_FOR_REVIEW" ||
+    vStatus === "MANAGER_REVIEWING"
+  ) {
+    currentIndex = idxOf("MANAGER_REVIEW");
+    currentLabel = "Chờ quản lý đơn vị kiểm duyệt";
+    currentTagColor = "geekblue";
+  } else if (
+    vStatus === "IN_PROGRESS" ||
+    vStatus === "REVISION_REQUIRED" ||
+    assign?.status === "ASSIGNED_TO_STAFF" ||
+    assign?.status === "RECEIVED_BY_STAFF" ||
+    assign?.status === "IN_VERIFICATION" ||
+    assign?.assignedToStaff
+  ) {
+    currentIndex = idxOf("VERIFYING");
+    currentLabel = "Đang xác minh hồ sơ";
+    currentTagColor = "processing";
+  } else if (assign?.status === "RECEIVED_BY_ORGANIZATION") {
+    currentIndex = idxOf("ORG_RECEIVED");
+    currentLabel = "Đơn vị đã tiếp nhận";
+    currentTagColor = "cyan";
+  } else if (assign?.status === "ASSIGNED_TO_ORGANIZATION" || assign) {
+    currentIndex = idxOf("ASSIGNED_ORG");
+    currentLabel = "Đã phân công đơn vị xác minh";
+    currentTagColor = "blue";
+  } else {
+    currentIndex = idxOf("WAITING_ASSIGNMENT");
+    currentLabel = "Chờ phân công";
+    currentTagColor = "gold";
+  }
+
+  const nextStep =
+    !isFinished && !isError && currentIndex + 1 < steps.length
+      ? steps[currentIndex + 1]
+      : null;
+
+  const nextStepHint = isFinished
+    ? app.status === "APPROVED"
+      ? "Học bổng đã được cấp và kích hoạt trên tài khoản của bạn."
+      : "Chờ Hội đồng xét chọn công bố kết quả và giải ngân theo lịch chiến dịch."
+    : isError
+      ? "Hồ sơ đã kết thúc quy trình xử lý."
+      : nextStep
+        ? `${nextStep.title} — ${nextStep.description}`
+        : "Đang hoàn tất bước cuối cùng.";
+
+  return {
+    currentIndex,
+    currentLabel,
+    currentTagColor,
+    nextStepHint,
+    isError,
+    isFinished,
+    organizationName: orgName,
+    steps,
+  };
+}
+
+/** Submitted → Verification → Result progress view. */
 function ApplicationProgress({ app }: { app: ScholarshipApplication }) {
+  const isOrgBased = isOrgBasedApplication(app);
+  const [showFullTimeline, setShowFullTimeline] = useState(true);
+
+  if (isOrgBased) {
+    const progress = resolveOrgProgress(app);
+    const hStatus =
+      app.handoverStatus || app.verificationReport?.handoverStatus;
+    const completedCount = progress.isFinished
+      ? progress.steps.length
+      : progress.currentIndex;
+
+    return (
+      <div className="space-y-3">
+        {/* Summary bar: Current Step + Next Step + Org */}
+        <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-100 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-teal-950">
+                Tiến trình xử lý hồ sơ
+              </span>
+              <Tag
+                color={progress.currentTagColor}
+                className="m-0 font-semibold text-xs border-0"
+              >
+                {progress.currentLabel}
+              </Tag>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-medium text-teal-800">
+                Bước {Math.min(progress.currentIndex + 1, progress.steps.length)}/
+                {progress.steps.length}
+              </span>
+              <Button
+                type="link"
+                size="small"
+                className="!p-0 !h-auto text-xs font-semibold text-teal-700"
+                onClick={() => setShowFullTimeline((v) => !v)}
+              >
+                {showFullTimeline ? "Thu gọn" : "Xem chi tiết tiến trình"}
+              </Button>
+            </div>
+          </div>
+
+          {progress.organizationName && (
+            <div className="text-xs text-slate-700 flex items-center gap-1.5">
+              <BankOutlined className="text-teal-600" />
+              <span>
+                Đơn vị xác minh phụ trách:{" "}
+                <strong className="text-slate-900">
+                  {progress.organizationName}
+                </strong>
+              </span>
+            </div>
+          )}
+
+          <div className="text-xs text-slate-600 flex items-start gap-1.5 pt-0.5">
+            <ArrowRightOutlined className="text-teal-600 mt-0.5 shrink-0" />
+            <span>
+              <strong className="text-slate-800">Bước tiếp theo:</strong>{" "}
+              {progress.nextStepHint}
+            </span>
+          </div>
+        </div>
+
+        {/* Clean Responsive Vertical Timeline */}
+        {showFullTimeline && (
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
+            <ol className="relative space-y-3 m-0 p-0 list-none">
+              {progress.steps.map((step, idx) => {
+                const isDone =
+                  progress.isFinished ||
+                  (!progress.isError && idx < completedCount);
+                const isCurrent =
+                  !progress.isFinished && idx === progress.currentIndex;
+                const isErrStep = progress.isError && isCurrent;
+                const isLast = idx === progress.steps.length - 1;
+
+                return (
+                  <li
+                    key={step.key}
+                    className="relative flex items-start gap-3"
+                  >
+                    {/* Vertical connector line */}
+                    {!isLast && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute left-[11px] top-6 -bottom-3 w-0.5 ${
+                          isDone ? "bg-emerald-300" : "bg-slate-200"
+                        }`}
+                      />
+                    )}
+
+                    {/* Status icon */}
+                    <span
+                      className={`relative z-10 mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                        isErrStep
+                          ? "bg-rose-100 text-rose-600 ring-2 ring-rose-200"
+                          : isDone
+                            ? "bg-emerald-100 text-emerald-700"
+                            : isCurrent
+                              ? "bg-teal-600 text-white ring-4 ring-teal-100"
+                              : "bg-slate-100 text-slate-400"
+                      }`}
+                    >
+                      {isErrStep ? (
+                        <CloseCircleOutlined />
+                      ) : isDone ? (
+                        <CheckCircleOutlined />
+                      ) : isCurrent ? (
+                        <ClockCircleOutlined />
+                      ) : (
+                        idx + 1
+                      )}
+                    </span>
+
+                    {/* Step content */}
+                    <div
+                      className={`flex-1 min-w-0 rounded-lg px-2.5 py-1.5 ${
+                        isCurrent
+                          ? isErrStep
+                            ? "bg-rose-50/70 border border-rose-200"
+                            : "bg-teal-50/70 border border-teal-200"
+                          : ""
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`text-xs font-bold leading-snug ${
+                              isErrStep
+                                ? "text-rose-800"
+                                : isCurrent
+                                  ? "text-teal-900"
+                                  : isDone
+                                    ? "text-slate-800"
+                                    : "text-slate-400"
+                            }`}
+                          >
+                            {step.title}
+                          </span>
+                          {isDone && (
+                            <Tag
+                              color="success"
+                              className="!m-0 text-[10px] leading-tight px-1.5 py-0 border-0"
+                            >
+                              Hoàn thành
+                            </Tag>
+                          )}
+                          {isCurrent && !isErrStep && (
+                            <Tag
+                              color="processing"
+                              className="!m-0 text-[10px] leading-tight px-1.5 py-0 border-0"
+                            >
+                              Đang thực hiện
+                            </Tag>
+                          )}
+                          {isErrStep && (
+                            <Tag
+                              color="error"
+                              className="!m-0 text-[10px] leading-tight px-1.5 py-0 border-0"
+                            >
+                              Đã dừng
+                            </Tag>
+                          )}
+                        </div>
+                        {step.timestamp && (isDone || isCurrent) && (
+                          <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                            {formatDateTime(step.timestamp)}
+                          </span>
+                        )}
+                      </div>
+                      {(isCurrent || isDone) && (
+                        <p className="text-[11px] text-slate-600 mt-0.5 mb-0 leading-relaxed">
+                          {step.description}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        )}
+
+        {app.status === "APPROVED" ? (
+          <div className="pt-1">
+            <Alert
+              type="success"
+              showIcon
+              title="Đã cấp học bổng thành công"
+              description="Chúc mừng bạn! Hồ sơ của bạn đã được trao học bổng thành công từ chiến dịch. Quyền lợi học tập đã được kích hoạt trên tài khoản của bạn."
+              className="rounded-xl text-xs"
+            />
+          </div>
+        ) : (app.status === "DOSSIER_VERIFIED" ||
+            hStatus === "ADMIN_ACCEPTED") && (
+          <div className="pt-1">
+            {app.selectionStatus === "SELECTED" ? (
+              <Alert
+                type="success"
+                showIcon
+                title="Được lựa chọn nhận học bổng"
+                description="Hồ sơ của bạn đã được Hội đồng lựa chọn nhận học bổng và đang chờ đợt giải ngân chính thức."
+                className="rounded-xl text-xs"
+              />
+            ) : app.selectionStatus === "WAITLISTED" ? (
+              <Alert
+                type="warning"
+                showIcon
+                title="Danh sách dự phòng"
+                description="Hồ sơ của bạn đủ điều kiện và nằm trong danh sách dự phòng của chiến dịch."
+                className="rounded-xl text-xs"
+              />
+            ) : app.selectionStatus === "ELIGIBLE_NOT_SELECTED" ? (
+              <Alert
+                type="info"
+                showIcon
+                title="Đủ điều kiện nhưng chưa được lựa chọn"
+                description="Hồ sơ của bạn đủ điều kiện nhưng số lượng suất học bổng theo quỹ của chiến dịch đã được phân bổ hết cho các hồ sơ có điểm ưu tiên cao hơn."
+                className="rounded-xl text-xs"
+              />
+            ) : app.approvedConclusion === "ELIGIBLE" ||
+              app.dossierVerification?.status === "VERIFIED" ||
+              app.status === "DOSSIER_VERIFIED" ? (
+              <Alert
+                type="success"
+                showIcon
+                title="Đã duyệt hồ sơ – Chờ xét chọn"
+                description="Hồ sơ của bạn đã được Edunity duyệt kết quả xác minh và tự động đưa vào danh sách xét chọn học bổng."
+                className="rounded-xl text-xs"
+              />
+            ) : app.approvedConclusion === "INELIGIBLE" ? (
+              <Alert
+                type="info"
+                showIcon
+                title="Kết quả xác minh hồ sơ"
+                description={
+                  app.reviewNote ||
+                  "Hồ sơ của bạn đã hoàn thành xác minh nhưng chưa đủ điều kiện nhận học bổng theo quy chế chiến dịch."
+                }
+                className="rounded-xl text-xs"
+              />
+            ) : (
+              <Alert
+                type="warning"
+                showIcon
+                title="Chưa đủ căn cứ xác nhận hồ sơ"
+                description="Đơn vị xác minh chưa có đủ căn cứ để hoàn tất việc xác nhận hồ sơ. Edunity sẽ hướng dẫn các bước tiếp theo nếu có."
+                className="rounded-xl text-xs"
+              />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const resultTitle =
     app.status === "APPROVED"
       ? "Được cấp học bổng"
@@ -175,7 +698,7 @@ function ApplicationProgress({ app }: { app: ScholarshipApplication }) {
             app.status === "DRAFT"
               ? "Đang hoàn thiện bản nháp"
               : "Đã nộp hồ sơ",
-          description: formatDateTime(
+          content: formatDateTime(
             app.status === "DRAFT"
               ? app.updatedAt || app.createdAt
               : app.submittedAt,
@@ -189,7 +712,7 @@ function ApplicationProgress({ app }: { app: ScholarshipApplication }) {
         },
         {
           title: resultTitle,
-          description:
+          content:
             app.reviewedAt && current === 2
               ? formatDateTime(app.reviewedAt)
               : undefined,
@@ -481,7 +1004,7 @@ export default function StudentScholarshipApplicationsPage() {
         <Alert
           type="warning"
           showIcon
-          message={`Bạn có ${counts.NEED_MORE_INFORMATION} hồ sơ cần bổ sung thông tin`}
+          title={`Bạn có ${counts.NEED_MORE_INFORMATION} hồ sơ cần bổ sung thông tin`}
           description="Vui lòng bổ sung theo yêu cầu của Ban quản trị để hồ sơ tiếp tục được xét duyệt."
           action={
             <Button
@@ -499,20 +1022,22 @@ export default function StudentScholarshipApplicationsPage() {
       )}
 
       {!isLoading && !isError && allItems.length > 0 && (
-        <Segmented<StatusFilter>
-          value={statusFilter}
-          onChange={(value) => {
-            setStatusFilter(value);
-            setCurrentPage(1);
-          }}
-          options={[
-            { label: `Tất cả (${allItems.length})`, value: "ALL" },
-            ...STATUS_ORDER.map((status) => ({
-              label: `${SCHOLARSHIP_APP_STATUS_LABELS[status]} (${counts[status]})`,
-              value: status,
-            })),
-          ]}
-        />
+        <div className="overflow-x-auto pb-1 max-w-full">
+          <Segmented<StatusFilter>
+            value={statusFilter}
+            onChange={(value) => {
+              setStatusFilter(value);
+              setCurrentPage(1);
+            }}
+            options={[
+              { label: `Tất cả (${allItems.length})`, value: "ALL" },
+              ...STATUS_ORDER.map((status) => ({
+                label: `${SCHOLARSHIP_APP_STATUS_LABELS[status]} (${counts[status]})`,
+                value: status,
+              })),
+            ]}
+          />
+        </div>
       )}
 
       {isLoading ? (
@@ -524,7 +1049,7 @@ export default function StudentScholarshipApplicationsPage() {
         <Alert
           type="error"
           showIcon
-          message="Lỗi tải danh sách hồ sơ"
+          title="Lỗi tải danh sách hồ sơ"
           description="Không thể tải danh sách hồ sơ học bổng. Vui lòng thử lại."
           action={
             <Button size="small" type="primary" onClick={() => refetch()}>
@@ -561,6 +1086,8 @@ export default function StudentScholarshipApplicationsPage() {
             const isApproved = app.status === "APPROVED";
             const isRejected = app.status === "REJECTED";
             const isDraft = app.status === "DRAFT";
+            const isOrgBased = isOrgBasedApplication(app);
+            const orgProgress = isOrgBased ? resolveOrgProgress(app) : null;
 
             return (
               <Card
@@ -587,10 +1114,16 @@ export default function StudentScholarshipApplicationsPage() {
                       </Link>
 
                       <Tag
-                        color={SCHOLARSHIP_APP_STATUS_COLORS[app.status]}
+                        color={
+                          orgProgress
+                            ? orgProgress.currentTagColor
+                            : SCHOLARSHIP_APP_STATUS_COLORS[app.status]
+                        }
                         className="text-[11px] font-semibold border-none"
                       >
-                        {SCHOLARSHIP_APP_STATUS_LABELS[app.status]}
+                        {orgProgress
+                          ? orgProgress.currentLabel
+                          : SCHOLARSHIP_APP_STATUS_LABELS[app.status]}
                       </Tag>
                     </div>
 
@@ -609,17 +1142,21 @@ export default function StudentScholarshipApplicationsPage() {
                             `#${app.id.slice(-6).toUpperCase()}`}
                         </strong>
                       </span>
-                      <span>•</span>
-                      <span>
-                        Hình thức:{" "}
-                        <span className="font-semibold text-slate-700">
-                          {SUBMISSION_MODE_LABELS[app.submissionMode || "HYBRID"] || "Kết hợp trực tuyến và giấy"}
-                        </span>
-                      </span>
+                      {!isOrgBased && (
+                        <>
+                          <span>•</span>
+                          <span>
+                            Hình thức:{" "}
+                            <span className="font-semibold text-slate-700">
+                              {SUBMISSION_MODE_LABELS[app.submissionMode || "HYBRID"] || "Kết hợp trực tuyến và giấy"}
+                            </span>
+                          </span>
+                        </>
+                      )}
                     </div>
 
-                    {/* Paper Dossier Dispatch & Intake Status */}
-                    {app.submissionMode !== "ONLINE" && (
+                    {/* Paper Dossier Status for legacy workflows only */}
+                    {!isOrgBased && app.submissionMode !== "ONLINE" && (
                       <div className="p-3 rounded-xl bg-teal-50/50 border border-teal-100 text-xs space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="font-bold text-teal-900 flex items-center gap-1.5">
@@ -674,7 +1211,7 @@ export default function StudentScholarshipApplicationsPage() {
                       </div>
                     )}
 
-                    <div className="pt-1 max-w-2xl">
+                    <div className="pt-1">
                       <ApplicationProgress app={app} />
                     </div>
 
@@ -734,7 +1271,9 @@ export default function StudentScholarshipApplicationsPage() {
                     >
                       {expandedApplicationId === app.id
                         ? "Ẩn chi tiết"
-                        : "Xem checklist và lịch sử hồ sơ"}
+                        : isOrgBased
+                          ? "Xem thông tin đã đăng ký"
+                          : "Xem checklist và lịch sử hồ sơ"}
                     </Button>
 
                     {isApproved && (
@@ -760,7 +1299,7 @@ export default function StudentScholarshipApplicationsPage() {
                           <Alert
                             type="error"
                             showIcon
-                            message="Không tải được chi tiết hồ sơ"
+                            title="Không tải được chi tiết hồ sơ"
                             description="Vui lòng thử lại."
                             action={
                               <Button
@@ -777,13 +1316,42 @@ export default function StudentScholarshipApplicationsPage() {
                           <>
                             <div className="text-xs text-slate-600">
                               Mã hồ sơ:{" "}
-                              <strong className="font-mono text-slate-800">{expandedDetailQuery.data.applicationCode || "—"}</strong>{" "}
-                              · Hình thức nộp:{" "}
-                              <strong className="text-slate-800">
-                                {SUBMISSION_MODE_LABELS[expandedDetailQuery.data.submissionMode || "HYBRID"] ||
-                                  expandedDetailQuery.data.submissionMode}
-                              </strong>
+                              <strong className="font-mono text-slate-800">{expandedDetailQuery.data.applicationCode || "—"}</strong>
+                              {!isOrgBased && (
+                                <>
+                                  {" "}· Hình thức nộp:{" "}
+                                  <strong className="text-slate-800">
+                                    {SUBMISSION_MODE_LABELS[expandedDetailQuery.data.submissionMode || "HYBRID"] ||
+                                      expandedDetailQuery.data.submissionMode}
+                                  </strong>
+                                </>
+                              )}
                             </div>
+                            {isOrgBased ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700 bg-slate-50 rounded-lg p-3 border border-slate-100">
+                                <div>
+                                  <span className="text-slate-500">Họ tên: </span>
+                                  <strong>{expandedDetailQuery.data.applicantInfo?.fullName || "—"}</strong>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Trường học: </span>
+                                  <strong>{expandedDetailQuery.data.schoolInfo?.schoolName || "—"}</strong>
+                                </div>
+                                <div className="sm:col-span-2">
+                                  <span className="text-slate-500">Địa chỉ đang cư trú: </span>
+                                  <strong>
+                                    {[
+                                      expandedDetailQuery.data.applicantInfo?.permanentAddress,
+                                      expandedDetailQuery.data.applicantInfo?.residenceWardName,
+                                      expandedDetailQuery.data.applicantInfo?.residenceProvinceName,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(", ") || "—"}
+                                  </strong>
+                                </div>
+                              </div>
+                            ) : (
+                              <>
                             <PaperDossierInstructionCard
                               applicationCode={
                                 expandedDetailQuery.data.applicationCode
@@ -853,7 +1421,7 @@ export default function StudentScholarshipApplicationsPage() {
                                   </div>
                                   <div className="text-xs text-amber-700 mt-0.5">
                                     Vui lòng gửi bản cứng qua bưu điện hoặc nộp
-                                    trực tiếp và bấm xác nhận để Admin đối
+                                    trực tiếp và bấm xác nhận để ban xét duyệt đối
                                     chiếu.
                                   </div>
                                 </div>
@@ -872,7 +1440,9 @@ export default function StudentScholarshipApplicationsPage() {
                                 </Button>
                               </div>
                             ) : null}
-                            {expandedDetailQuery.data.checklistProgress
+                              </>
+                            )}
+                            {!isOrgBased && expandedDetailQuery.data.checklistProgress
                               ?.length ? (
                               <div className="space-y-1">
                                 {expandedDetailQuery.data.checklistProgress.map(
@@ -1083,7 +1653,7 @@ export default function StudentScholarshipApplicationsPage() {
         footer={null}
         width={600}
         destroyOnHidden
-        maskClosable={!isResubmitting}
+        mask={{ closable: !isResubmitting }}
         title={
           <div className="text-base font-bold text-slate-900">
             Bổ sung thông tin hồ sơ học bổng
@@ -1096,7 +1666,7 @@ export default function StudentScholarshipApplicationsPage() {
               type="warning"
               showIcon
               icon={<ExclamationCircleOutlined />}
-              message="Yêu cầu từ Quản trị viên"
+              title="Yêu cầu bổ sung hồ sơ"
               description={
                 resubmitTarget.reviewNote ||
                 "Vui lòng bổ sung đầy đủ thông tin được yêu cầu."
@@ -1108,7 +1678,7 @@ export default function StudentScholarshipApplicationsPage() {
               <Alert
                 type="error"
                 showIcon
-                message="Không tải được hồ sơ của bạn"
+                title="Không tải được hồ sơ của bạn"
                 description="Yêu cầu hồ sơ hiện hành không sẵn sàng; vui lòng thử lại."
                 action={
                   <Button
@@ -1439,8 +2009,8 @@ export default function StudentScholarshipApplicationsPage() {
                 <Alert
                   type="info"
                   showIcon
-                  message={`Hồ sơ hiện có ${resubmitDetailQuery.data.documents.length} nhóm tài liệu`}
-                  description="Tải lên tài liệu mới theo yêu cầu của Admin; tài liệu cũ vẫn được giữ nguyên."
+                  title={`Hồ sơ hiện có ${resubmitDetailQuery.data.documents.length} nhóm tài liệu`}
+                  description="Tải lên tài liệu mới theo yêu cầu bổ sung; tài liệu cũ vẫn được giữ nguyên."
                 />
               ) : null}
 

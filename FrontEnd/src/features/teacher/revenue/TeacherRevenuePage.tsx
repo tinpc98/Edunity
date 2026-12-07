@@ -284,18 +284,18 @@ export default function TeacherRevenuePage() {
           </Col>
 
           <Col xs={24} sm={12} md={8} lg={5}>
-            <Card className="rounded-xl border-slate-200 shadow-2xs bg-purple-50/30">
+            <Card className="rounded-xl border-[#D6E5E2] shadow-2xs bg-[#F0F8F6]/60">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="text-xs text-purple-700 font-medium flex items-center gap-1">
+                  <div className="text-xs text-[#0F766E] font-medium flex items-center gap-1">
                     <SyncOutlined /> Đang chờ giải ngân
                   </div>
-                  <div className="text-base font-bold text-purple-800 mt-1">
+                  <div className="text-base font-bold text-[#163B40] mt-1">
                     {formatVND(inPayoutAmount)}
                   </div>
                 </div>
               </div>
-              <div className="text-[10px] text-purple-600/80 mt-1">Lệnh đã tạo, chờ thứ Sáu</div>
+              <div className="text-[10px] text-teal-600/80 mt-1">Lệnh đã tạo, chờ thứ Sáu</div>
             </Card>
           </Col>
 
@@ -348,15 +348,18 @@ export default function TeacherRevenuePage() {
             }
           />
         ) : (
-          <Table<TeacherEarningItem>
-            columns={columns}
-            dataSource={earnings}
-            rowKey="id"
-            pagination={{
-              pageSize: 10,
-              showTotal: (total) => `Tổng cộng ${total} khoản thu`,
-            }}
-          />
+          <div className="w-full overflow-x-auto">
+            <Table<TeacherEarningItem>
+              columns={columns}
+              dataSource={earnings}
+              rowKey="id"
+              scroll={{ x: 860 }}
+              pagination={{
+                pageSize: 10,
+                showTotal: (total) => `Tổng cộng ${total} khoản thu`,
+              }}
+            />
+          </div>
         )}
       </Card>
     </div>

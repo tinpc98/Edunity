@@ -32,6 +32,10 @@ export function adaptScholarshipApplication(api: ApiScholarshipApplication): Sch
 
   return {
     id: api._id || (api as any).id || "",
+    verificationWorkflow:
+      api.verificationWorkflow || (api.campaign as any)?.verificationWorkflow,
+    verificationConsent: api.verificationConsent === true,
+    verificationConsentAt: api.verificationConsentAt || null,
     campaignId: resolveId(api.campaignId),
     studentId: resolveId(api.studentId),
     statement: api.statement || "",
@@ -82,6 +86,19 @@ export function adaptScholarshipApplication(api: ApiScholarshipApplication): Sch
     paperDispatch: api.paperDispatch,
     checklistSummary: api.checklistSummary,
     scholarship: api.scholarship ? adaptScholarship(api.scholarship) : undefined,
+    currentAssignment: api.currentAssignment || null,
+    assignmentHistory: api.assignmentHistory || [],
+    verificationReport: api.verificationReport || null,
+    verificationStatus: api.verificationStatus ?? api.verificationReport?.verificationStatus ?? null,
+    handoverStatus: api.handoverStatus ?? api.verificationReport?.handoverStatus ?? null,
+    approvedConclusion:
+      api.approvedConclusion ??
+      api.verificationReport?.adminAcceptedConclusion ??
+      api.verificationReport?.approvedConclusion ??
+      null,
+    selectionStatus: api.selectionStatus ?? null,
+    disbursementStatus: api.disbursementStatus ?? null,
+    disbursedAt: api.disbursedAt ?? null,
   };
 }
 

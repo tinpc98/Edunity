@@ -33,13 +33,13 @@ import {
 } from "../../../services/finance.service";
 import {
   formatVND,
-  PAYOUT_STATUS_COLORS,
   ADMIN_PAYOUT_STATUS_LABELS,
 } from "../../../types/payment";
 import { maskBankAccountNumber } from "../../../utils/maskBankAccount";
 import { teacherBankAccountService } from "../../../services/teacherBankAccount.service";
-import AdminPageHeader from "../../../components/admin/AdminPageHeader";
-import AdminSectionCard from "../../../components/admin/AdminSectionCard";
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import { AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 import AdminBankAccountsTab from "./AdminBankAccountsTab";
 
 
@@ -172,22 +172,27 @@ export default function AdminPayoutsPage() {
     onError: (err: any) => message.error(err?.message || "Lỗi quét quyết toán."),
   });
 
+  const getPayoutBadgeType = (s: PayoutStatus) => {
+    if (s === "COMPLETED") return "success";
+    if (s === "REJECTED" || s === "FAILED") return "error";
+    if (s === "PENDING") return "warning";
+    return "teal";
+  };
+
   const tabItems = [
     {
       key: "requests",
       label: (
         <span className="flex items-center gap-2 font-semibold text-xs sm:text-sm">
-          <TransactionOutlined className="text-teal-700" />
+          <TransactionOutlined className="text-[#0F766E]" />
           Yêu cầu rút tiền
         </span>
       ),
       children: (
-        <div className="space-y-6 pt-2">
-          {/* Filter and Search Bar: 5 statuses on 1 line on desktop, search aligned right */}
-          <div className="bg-white p-4 rounded-2xl border border-[#D6E5E2] shadow-[0_2px_8px_rgba(15,118,110,0.04)]">
+        <div>
+          <div className="p-4 sm:p-5 border-b border-[#E6F0EE] bg-white">
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-              {/* 5 Status Buttons: 1 single row on desktop */}
-              <div className="overflow-x-auto pb-1 xl:pb-0 scrollbar-none">
+              <div className="overflow-x-auto pb-1 xl:pb-0">
                 <Radio.Group
                   value={status}
                   onChange={(e) => {
@@ -215,11 +220,10 @@ export default function AdminPayoutsPage() {
                 </Radio.Group>
               </div>
 
-              {/* Search box on the right, vertically centered */}
               <div className="flex items-center gap-2 w-full xl:w-auto xl:min-w-[360px]">
                 <Input
                   placeholder="Tìm theo tên giáo viên, email, mã GD..."
-                  prefix={<SearchOutlined className="text-slate-400" />}
+                  prefix={<SearchOutlined className="text-[#64748B]" />}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onPressEnter={handleSearch}
@@ -229,40 +233,36 @@ export default function AdminPayoutsPage() {
                 <Button
                   type="primary"
                   onClick={handleSearch}
-                  className="!bg-[#0D9488] hover:!bg-[#0F766E] rounded-xl font-medium shrink-0"
+                  className="rounded-xl shrink-0"
                 >
-                  Tìm
+                  Tìm kiếm
                 </Button>
                 {activeSearch && (
                   <Button onClick={handleResetSearch} className="rounded-xl shrink-0">
-                    Xóa lọc
+                    Đặt lại
                   </Button>
                 )}
               </div>
             </div>
+            <div className="mt-3 text-xs text-[#64748B]">
+              Hiển thị <span className="font-semibold text-[#163B40]">{data?.items?.length || 0}</span> trên tổng số{" "}
+              <span className="font-semibold text-[#0F766E]">{data?.total || 0}</span> yêu cầu rút tiền
+            </div>
           </div>
 
-          {/* Payouts Table in AdminSectionCard */}
-          <AdminSectionCard
-            title="Danh sách yêu cầu rút tiền"
-            subtitle={`Hiển thị ${data?.items?.length || 0} trên tổng số ${data?.total || 0} yêu cầu rút tiền.`}
-            icon={<BankOutlined />}
-            extra={
-              <span className="text-xs font-semibold text-slate-500">
-                Tổng: <span className="font-bold text-[#0F766E]">{data?.total || 0}</span> yêu cầu
-              </span>
-            }
-          >
+          <div className="overflow-x-auto">
             <Table<Payout>
               rowKey="id"
               loading={isLoading}
               dataSource={data?.items || []}
+              scroll={{ x: 960 }}
               pagination={{
                 current: page,
                 total: data?.total || 0,
                 pageSize: 20,
                 onChange: setPage,
                 showSizeChanger: false,
+                className: "px-5 pb-4",
               }}
               locale={{ emptyText: "Không có yêu cầu rút tiền nào." }}
               columns={[
@@ -272,19 +272,14 @@ export default function AdminPayoutsPage() {
                   render: (_, p) => (
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-slate-800 text-xs sm:text-sm">
+                        <span className="font-semibold text-[#163B40] text-xs sm:text-sm">
                           {p.teacherName || "—"}
                         </span>
                         {p.isTestData && (
-                          <Tag
-                            color="orange"
-                            className="!m-0 text-[10px] font-semibold border-0 bg-amber-100 text-amber-800"
-                          >
-                            TEST
-                          </Tag>
+                          <AdminStatusBadge label="Thử nghiệm" type="warning" />
                         )}
                       </div>
-                      <div className="text-xs text-slate-500">{p.teacherEmail}</div>
+                      <div className="text-xs text-[#64748B]">{p.teacherEmail}</div>
                     </div>
                   ),
                 },
@@ -293,7 +288,7 @@ export default function AdminPayoutsPage() {
                   dataIndex: "amount",
                   align: "right",
                   render: (v: string) => (
-                    <span className="font-bold text-slate-900 text-xs sm:text-sm whitespace-nowrap">
+                    <span className="font-bold text-[#163B40] tabular-nums text-xs sm:text-sm whitespace-nowrap">
                       {formatVND(Number(v))}
                     </span>
                   ),
@@ -303,12 +298,12 @@ export default function AdminPayoutsPage() {
                   dataIndex: "bankAccountSnapshot",
                   render: (b: Payout["bankAccountSnapshot"]) => (
                     <div className="text-xs">
-                      <div className="font-medium text-slate-700">{b?.bankName || "—"}</div>
-                      <div className="font-mono text-slate-600">
+                      <div className="font-medium text-[#163B40]">{b?.bankName || "—"}</div>
+                      <div className="tabular-nums text-[#64748B]">
                         {maskBankAccountNumber(b?.accountNumber)}
                       </div>
                       {b?.accountHolderName && (
-                        <div className="text-[11px] text-slate-400 uppercase">
+                        <div className="text-[11px] text-[#94A3B8] uppercase">
                           {b.accountHolderName}
                         </div>
                       )}
@@ -319,10 +314,10 @@ export default function AdminPayoutsPage() {
                   title: "Thời gian",
                   key: "timing",
                   render: (_, p) => (
-                    <div className="text-xs text-slate-600 space-y-0.5 whitespace-nowrap">
+                    <div className="text-xs text-[#64748B] space-y-0.5 whitespace-nowrap">
                       <div>Yêu cầu: {new Date(p.requestedAt).toLocaleDateString("vi-VN")}</div>
                       {p.scheduledAt && (
-                        <div className="text-purple-600 font-medium">
+                        <div className="text-[#0F766E] font-medium">
                           Lịch chi: {new Date(p.scheduledAt).toLocaleDateString("vi-VN")}
                         </div>
                       )}
@@ -334,12 +329,10 @@ export default function AdminPayoutsPage() {
                   dataIndex: "status",
                   align: "center",
                   render: (s: PayoutStatus) => (
-                    <Tag
-                      color={PAYOUT_STATUS_COLORS[s] || "default"}
-                      className="font-semibold text-xs whitespace-nowrap"
-                    >
-                      {ADMIN_PAYOUT_STATUS_LABELS[s] || s}
-                    </Tag>
+                    <AdminStatusBadge
+                      label={ADMIN_PAYOUT_STATUS_LABELS[s] || s}
+                      type={getPayoutBadgeType(s)}
+                    />
                   ),
                 },
                 {
@@ -354,13 +347,13 @@ export default function AdminPayoutsPage() {
                             : "—"
                         }`}
                       >
-                        <Tag color="cyan" className="cursor-pointer font-mono text-[11px]">
-                          <FileDoneOutlined className="mr-1" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F5FAF9] border border-[#D6E5E2] text-xs font-medium text-[#0F766E] tabular-nums cursor-pointer whitespace-nowrap">
+                          <FileDoneOutlined />
                           {p.bankTransferProof.bankReference}
-                        </Tag>
+                        </span>
                       </Tooltip>
                     ) : (
-                      <span className="text-xs text-slate-400">—</span>
+                      <span className="text-xs text-[#94A3B8]">—</span>
                     ),
                 },
                 {
@@ -385,7 +378,7 @@ export default function AdminPayoutsPage() {
                             type="primary"
                             size="small"
                             icon={<CheckCircleOutlined />}
-                            className="!bg-[#0D9488] hover:!bg-[#0F766E] text-xs"
+                            className="rounded-lg text-xs"
                             onClick={() => setApproving(p)}
                           >
                             Phê duyệt
@@ -397,7 +390,7 @@ export default function AdminPayoutsPage() {
                             type="primary"
                             size="small"
                             icon={<BankOutlined />}
-                            className="!bg-emerald-600 hover:!bg-emerald-700 text-xs"
+                            className="!bg-emerald-600 hover:!bg-emerald-700 rounded-lg text-xs"
                             onClick={() => {
                               setCompleting(p);
                               completeForm.resetFields();
@@ -412,7 +405,7 @@ export default function AdminPayoutsPage() {
                             danger
                             size="small"
                             icon={<CloseCircleOutlined />}
-                            className="text-xs"
+                            className="rounded-lg text-xs"
                             onClick={() => {
                               setRejecting(p);
                               setRejectNote("");
@@ -423,7 +416,7 @@ export default function AdminPayoutsPage() {
                         )}
 
                         {!canApprove && !canComplete && !canReject && (
-                          <span className="text-xs text-slate-400">{p.reviewNote || "—"}</span>
+                          <span className="text-xs text-[#64748B]">{p.reviewNote || "—"}</span>
                         )}
                       </Space>
                     );
@@ -431,7 +424,7 @@ export default function AdminPayoutsPage() {
                 },
               ]}
             />
-          </AdminSectionCard>
+          </div>
         </div>
       ),
     },
@@ -439,7 +432,7 @@ export default function AdminPayoutsPage() {
       key: "bank-accounts",
       label: (
         <span className="flex items-center gap-2 font-semibold text-xs sm:text-sm">
-          <SafetyCertificateOutlined className="text-teal-700" />
+          <SafetyCertificateOutlined className="text-[#0F766E]" />
           Tài khoản nhận tiền
           {pendingBankCount > 0 && (
             <Tag color="gold" className="!ml-1 !mr-0 font-bold border-0 bg-amber-100 text-amber-800">
@@ -448,43 +441,39 @@ export default function AdminPayoutsPage() {
           )}
         </span>
       ),
-      children: (
-        <div className="pt-2">
-          <AdminBankAccountsTab />
-        </div>
-      ),
+      children: <AdminBankAccountsTab />,
     },
   ];
 
   return (
-    <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto space-y-6">
-      {/* Page Header */}
-      <AdminPageHeader
-        eyebrow="TÀI CHÍNH & ĐỐI SOÁT"
-        eyebrowIcon={<BankOutlined />}
-        title="Quản lý rút tiền giáo viên"
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<BankOutlined />}
+        title="Rút tiền giáo viên"
+        crumb="Rút tiền giáo viên"
         description="Quản lý yêu cầu rút tiền, xác minh tài khoản nhận và theo dõi quá trình chi trả thù lao."
         extra={
           <Button
             icon={<SyncOutlined spin={evaluateMutation.isPending} />}
             onClick={() => evaluateMutation.mutate()}
             loading={evaluateMutation.isPending}
-            className="rounded-xl border-[#D6E5E2] text-[#0F766E] hover:border-[#0D9488]"
+            className="rounded-xl"
           >
             Quét quyết toán
           </Button>
         }
       />
 
-      {/* Primary 2 Tabs */}
-      <Tabs
-        activeKey={currentTab}
-        onChange={handleTabChange}
-        items={tabItems}
-        className="admin-payout-tabs"
-      />
+      <AdminTableCard>
+        <Tabs
+          activeKey={currentTab}
+          onChange={handleTabChange}
+          items={tabItems}
+          className="admin-payout-tabs [&>.ant-tabs-nav]:px-5 [&>.ant-tabs-nav]:pt-2 [&>.ant-tabs-nav]:mb-0"
+        />
+      </AdminTableCard>
 
-      {/* Approve Modal */}
+      {/* Primary Tabs closed inside AdminTableCard */}
       <Modal
         title="Phê duyệt yêu cầu rút tiền"
         open={Boolean(approving)}
@@ -544,8 +533,8 @@ export default function AdminPayoutsPage() {
           <Alert
             type="warning"
             showIcon
-            message="Cảnh báo: Bản ghi thử nghiệm (TEST)"
-            description="Đây là dữ liệu test UI (tag TEST_TEACHER_PAYOUT_UI_V1). Hệ thống chặn tuyệt đối việc xác nhận chi tiền thật cho bản ghi này để bảo vệ an toàn tài chính."
+            title="Cảnh báo: Bản ghi dữ liệu mẫu"
+            description="Đây là dữ liệu kiểm thử giao diện. Hệ thống chặn tuyệt đối việc xác nhận chi tiền thật cho bản ghi này để bảo vệ an toàn tài chính."
             className="mb-4 rounded-xl"
           />
         )}
@@ -585,7 +574,7 @@ export default function AdminPayoutsPage() {
         >
           <Form.Item
             name="bankReference"
-            label="Mã giao dịch ngân hàng (FT Code / Reference Code)"
+            label="Mã giao dịch tham chiếu ngân hàng"
             rules={[
               { required: true, message: "Bắt buộc phải nhập mã giao dịch ngân hàng để đối soát" },
               { min: 4, message: "Mã giao dịch ngân hàng tối thiểu 4 ký tự" },

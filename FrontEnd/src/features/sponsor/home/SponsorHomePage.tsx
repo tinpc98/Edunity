@@ -38,7 +38,7 @@ const VIETNAMESE_STATUS_MAP: Record<string, { label: string; color: string }> = 
   COMPLETED: { label: "Thành công", color: "success" },
   RECONCILIATION_REQUIRED: { label: "Chờ đối soát", color: "warning" },
   FAILED: { label: "Đã hủy", color: "default" },
-  REFUNDED: { label: "Đã hoàn tiền", color: "purple" },
+  REFUNDED: { label: "Đã hoàn tiền", color: "default" },
 };
 
 export default function SponsorHomePage() {
@@ -213,6 +213,7 @@ export default function SponsorHomePage() {
                   columns={recentColumns}
                   dataSource={recentContributions}
                   rowKey="id"
+                  scroll={{ x: 640 }}
                   pagination={false}
                   size="small"
                 />
@@ -227,7 +228,7 @@ export default function SponsorHomePage() {
             <div className="p-4 sm:px-6 border-b border-[#D6E5E2] bg-[#F5FAF9] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <SafetyCertificateOutlined className="text-[#0D9488]" />
-                <span className="font-bold text-[#163B40] text-sm">Chiến dịch đang gây quỹ</span>
+                <span className="font-bold text-[#163B40] text-sm">Chiến dịch học bổng đang triển khai</span>
               </div>
               <Link
                 to={ROUTES.CAMPAIGNS}

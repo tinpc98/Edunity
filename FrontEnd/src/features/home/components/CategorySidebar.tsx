@@ -12,7 +12,7 @@ interface CategorySidebarProps {
 
 export default function CategorySidebar({ categories, isLoading = false, activeCategoryId, onSelectCategory }: CategorySidebarProps) {
   return (
-    <aside className="w-[248px] h-full bg-white rounded-[18px] border border-[#D6E5E2] shadow-xs p-3 flex flex-col shrink-0">
+    <aside className="hidden lg:flex w-[248px] h-full bg-white rounded-[18px] border border-[#D6E5E2] shadow-xs p-3 flex-col shrink-0">
       <div className="min-h-0 flex flex-col">
         <div className="px-3 py-2 flex items-center gap-2 text-[13px] font-black tracking-wide text-[#163B40] uppercase">
           <AppstoreOutlined className="text-[#0D9488] text-sm" />

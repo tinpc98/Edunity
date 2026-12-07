@@ -91,15 +91,15 @@ export default function RevenueAreaChart({ data = [] }: RevenueAreaChartProps) {
   const isHighPoint = rawY < 90;
 
   return (
-    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-5 shadow-2xs flex flex-col justify-between h-full">
+    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-5 shadow-sm flex flex-col justify-between h-full">
       {/* Header & Controls */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-xl bg-[#CCFBF1] flex items-center justify-center text-[#0D9488] text-base">
+            <span className="w-8 h-8 rounded-xl bg-[#E5F5F1] flex items-center justify-center text-[#0F766E] text-base">
               <AreaChartOutlined />
             </span>
-            <span className="font-extrabold text-[#163B40] text-sm sm:text-base">
+            <span className="font-bold text-[#163B40] text-sm sm:text-base">
               Doanh thu theo thời gian
             </span>
           </div>
@@ -201,7 +201,7 @@ export default function RevenueAreaChart({ data = [] }: RevenueAreaChartProps) {
                     fontSize="11"
                     fill="#94A3B8"
                     fontWeight="600"
-                    fontFamily="monospace"
+                    fontFamily="inherit"
                   >
                     {tickVal >= 1000000
                       ? `${(tickVal / 1000000).toFixed(1)}M`
@@ -326,19 +326,19 @@ export default function RevenueAreaChart({ data = [] }: RevenueAreaChartProps) {
               </span>
               <div className="flex justify-between items-center gap-2 text-[11px]">
                 <span className="text-teal-200">Học phí:</span>
-                <span className="font-mono font-bold">
+                <span className="tabular-nums font-bold">
                   {formatVND(points[hoveredIndex].tuition)}
                 </span>
               </div>
               <div className="flex justify-between items-center gap-2 text-[11px]">
                 <span className="text-emerald-200">Tài trợ:</span>
-                <span className="font-mono font-bold">
+                <span className="tabular-nums font-bold">
                   {formatVND(points[hoveredIndex].donation)}
                 </span>
               </div>
               <div className="flex justify-between items-center gap-2 pt-1 border-t border-teal-700/60 font-bold text-white">
                 <span>Tổng cộng:</span>
-                <span className="font-mono text-[#99F6E4] font-bold">
+                <span className="tabular-nums text-[#99F6E4] font-bold">
                   {formatVND(points[hoveredIndex].total)}
                 </span>
               </div>

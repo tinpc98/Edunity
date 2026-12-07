@@ -74,6 +74,14 @@ app.use("/api", require("./routes/scholarshipRoutes"));
 app.use("/api", require("./routes/accountRoutes"));
 app.use("/api", require("./routes/communityRoutes"));
 app.use("/api", require("./routes/scholarshipPrivacyRoutes"));
+app.use("/api", require("./routes/verificationOrganizationRoutes"));
+app.use("/api", require("./routes/verificationAssignmentRoutes"));
+app.use("/api", require("./routes/dossierVerificationRoutes"));
+app.use("/api", require("./routes/verificationReviewRoutes"));
+app.use("/api", require("./routes/verificationBatchRoutes"));
+app.use("/api", require("./routes/scholarshipAwardRoutes"));
+app.use("/api", require("./routes/campaignTransparencyRoutes"));
+app.use("/api", require("./routes/locationRoutes"));
 app.use("/api", require("./routes/trashRoutes"));
 
 // AID-08: guardian consent for minors is checked against Admin-verified consent forms (BAO-11)
@@ -89,6 +97,7 @@ app.use((err, req, res, next) => {
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({
       success: false,
+      code: err.code,
       error: err.code,
       message: err.rawMessage || err.message,
       ...(err.details ? { details: err.details } : {})

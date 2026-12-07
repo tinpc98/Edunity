@@ -53,7 +53,7 @@ export default function ClassSessionsTab({ sessions, isLoading }: ClassSessionsT
                 key={session._id || session.title + index}
                 className="py-3 px-3 rounded-xl hover:bg-slate-50/80 transition-colors flex items-center gap-3.5 group"
               >
-                <div className="w-8 h-8 rounded-lg bg-indigo-50/80 border border-indigo-100/80 text-indigo-600 font-bold text-xs flex items-center justify-center font-mono shrink-0 group-hover:bg-indigo-600 group-hover:text-white transition-colors">
+                <div className="w-8 h-8 rounded-lg bg-[#F0F8F6] border border-[#D6E5E2] text-[#0F766E] font-bold text-xs flex items-center justify-center font-mono shrink-0 group-hover:bg-[#0D9488] group-hover:text-white transition-colors">
                   {sessionNum}
                 </div>
                 <div className="min-w-0">

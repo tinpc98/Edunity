@@ -213,6 +213,16 @@ const resolveTargetApplication = async ({ applicationId, applicationCode, campai
     isDeleted: { $ne: true },
   }).lean();
   if (!campaign) throw new AppError("Campaign not found", "CAMPAIGN_NOT_FOUND", 404);
+  if (
+    campaign.verificationWorkflow === "ORGANIZATION_BASED" ||
+    application.verificationWorkflow === "ORGANIZATION_BASED"
+  ) {
+    throw new AppError(
+      "Hồ sơ thuộc quy trình xác minh qua đơn vị địa phương/trường học, không tiếp nhận hồ sơ giấy tại Edunity.",
+      "PAPER_DOSSIER_NOT_ALLOWED_FOR_ORG_WORKFLOW",
+      409
+    );
+  }
   if (campaign.dossierPolicy && campaign.dossierPolicy.allowPaperDossier === false) {
     throw new AppError("Campaign does not accept paper dossier submissions", "PAPER_DOSSIER_NOT_ALLOWED", 400);
   }

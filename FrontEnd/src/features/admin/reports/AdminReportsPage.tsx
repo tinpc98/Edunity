@@ -15,10 +15,9 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import {
   AlertOutlined,
-  ClockCircleOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
-  SyncOutlined,
+  ReloadOutlined,
   UserOutlined,
   BookOutlined,
   EyeOutlined,
@@ -33,8 +32,10 @@ import {
   type ReportItem,
   type ReportStatus,
 } from "../../../types/communication";
-import AdminPageHeader from "../../../components/admin/AdminPageHeader";
+import AdminPageHero from "../../../components/admin/AdminPageHero";
 import AdminSectionCard from "../../../components/admin/AdminSectionCard";
+import { AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 
 const { TextArea } = Input;
 
@@ -52,27 +53,23 @@ const ROLE_LABELS: Record<string, string> = {
 
 const COMPLAINT_STATUS_CONFIG: Record<
   ReportStatus,
-  { label: string; color: string; icon: React.ReactNode }
+  { label: string; badgeType: "warning" | "info" | "success" | "error" | "teal" | "purple" | "neutral" }
 > = {
   OPEN: {
     label: "Chờ tiếp nhận",
-    color: "gold",
-    icon: <ClockCircleOutlined />,
+    badgeType: "warning",
   },
   IN_REVIEW: {
     label: "Đang xem xét",
-    color: "processing",
-    icon: <SyncOutlined spin />,
+    badgeType: "info",
   },
   RESOLVED: {
     label: "Đã giải quyết",
-    color: "success",
-    icon: <CheckCircleOutlined />,
+    badgeType: "success",
   },
   REJECTED: {
     label: "Đã từ chối",
-    color: "error",
-    icon: <CloseCircleOutlined />,
+    badgeType: "error",
   },
 };
 
@@ -104,22 +101,22 @@ const INCIDENT_REQUESTED_ACTION_LABELS: Record<string, string> = {
 
 const INCIDENT_REVIEW_STATUS_CONFIG: Record<
   string,
-  { label: string; color: string }
+  { label: string; badgeType: "warning" | "success" | "error" | "info" | "neutral" }
 > = {
-  PENDING: { label: "Chờ xét duyệt", color: "gold" },
-  APPROVED: { label: "Đã chấp thuận", color: "success" },
-  REJECTED: { label: "Đã từ chối", color: "error" },
-  NEEDS_MORE_EVIDENCE: { label: "Cần thêm minh chứng", color: "warning" },
+  PENDING: { label: "Chờ xét duyệt", badgeType: "warning" },
+  APPROVED: { label: "Đã chấp thuận", badgeType: "success" },
+  REJECTED: { label: "Đã từ chối", badgeType: "error" },
+  NEEDS_MORE_EVIDENCE: { label: "Cần thêm minh chứng", badgeType: "warning" },
 };
 
 const RESCHEDULE_STATUS_CONFIG: Record<
   string,
-  { label: string; color: string }
+  { label: string; badgeType: "warning" | "success" | "error" | "neutral" }
 > = {
-  PENDING_ADMIN_APPROVAL: { label: "Chờ Admin duyệt", color: "gold" },
-  APPROVED: { label: "Đã chấp thuận", color: "success" },
-  REJECTED: { label: "Đã từ chối", color: "error" },
-  CANCELLED: { label: "Đã hủy", color: "default" },
+  PENDING_ADMIN_APPROVAL: { label: "Chờ Admin duyệt", badgeType: "warning" },
+  APPROVED: { label: "Đã chấp thuận", badgeType: "success" },
+  REJECTED: { label: "Đã từ chối", badgeType: "error" },
+  CANCELLED: { label: "Đã hủy", badgeType: "neutral" },
 };
 
 const REFUND_REVIEW_REASON_LABELS: Record<string, string> = {
@@ -132,12 +129,12 @@ const REFUND_REVIEW_REASON_LABELS: Record<string, string> = {
 
 const REFUND_REVIEW_STATUS_CONFIG: Record<
   string,
-  { label: string; color: string }
+  { label: string; badgeType: "warning" | "info" | "teal" | "error" | "neutral" }
 > = {
-  NEEDS_FINANCIAL_REVIEW: { label: "Cần rà soát tài chính", color: "gold" },
-  APPROVED_FOR_PAYMENT_TEAM: { label: "Đã chuyển kiểm tra tài chính", color: "blue" },
-  RESCHEDULED_WAIVED: { label: "Đã học bù (Miễn hoàn)", color: "cyan" },
-  REJECTED: { label: "Đã từ chối", color: "error" },
+  NEEDS_FINANCIAL_REVIEW: { label: "Cần rà soát tài chính", badgeType: "warning" },
+  APPROVED_FOR_PAYMENT_TEAM: { label: "Đã chuyển kiểm tra tài chính", badgeType: "info" },
+  RESCHEDULED_WAIVED: { label: "Đã học bù (Miễn hoàn)", badgeType: "teal" },
+  REJECTED: { label: "Đã từ chối", badgeType: "error" },
 };
 
 export const AdminReportsPage: React.FC = () => {
@@ -166,7 +163,7 @@ export const AdminReportsPage: React.FC = () => {
 
   // Fetch reports list
   const statusParam = activeTab === "ALL" ? undefined : activeTab;
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: reportKeys.adminList({
       status: statusParam,
       type: selectedType,
@@ -183,7 +180,7 @@ export const AdminReportsPage: React.FC = () => {
   });
 
   // Fetch Smart Classroom & Teacher Incident / Discipline / Reschedule / Refund Overview
-  const { data: smartOverview, isLoading: isLoadingSmart } = useQuery({
+  const { data: smartOverview, isLoading: isLoadingSmart, isFetching: isFetchingSmart, refetch: refetchSmart } = useQuery({
     queryKey: sessionKeys.adminSmartClassroom(),
     queryFn: () => sessionService.getAdminSmartClassroomOverview(),
     enabled: mainSection === "SMART_CLASSROOM",
@@ -293,10 +290,10 @@ export const AdminReportsPage: React.FC = () => {
       width: 130,
       render: (id: string, record) => (
         <div>
-          <span className="font-mono text-xs font-semibold text-slate-800">
-            #{id.slice(-6)}
+          <span className="tabular-nums text-xs font-semibold text-[#163B40]">
+            #{id.slice(-6).toUpperCase()}
           </span>
-          <div className="text-[11px] text-slate-400 mt-0.5">
+          <div className="text-[11px] text-[#64748B] mt-0.5">
             {new Date(record.createdAt).toLocaleDateString("vi-VN")}
           </div>
         </div>
@@ -362,28 +359,25 @@ export const AdminReportsPage: React.FC = () => {
       width: 140,
       render: (status: ReportStatus) => {
         const cfg = COMPLAINT_STATUS_CONFIG[status] || COMPLAINT_STATUS_CONFIG.OPEN;
-        return (
-          <Tag color={cfg.color} icon={cfg.icon} className="rounded-full px-2.5 py-0.5 text-xs font-semibold">
-            {cfg.label}
-          </Tag>
-        );
+        return <AdminStatusBadge label={cfg.label} type={cfg.badgeType} />;
       },
     },
     {
       title: "Thao tác",
       key: "actions",
-      width: 180,
+      width: 210,
       render: (_, record) => {
         const isFinal = record.status === "RESOLVED" || record.status === "REJECTED";
         return (
           <Space size="small" wrap>
-            <Button
-              size="small"
-              icon={<EyeOutlined />}
+            <button
+              type="button"
               onClick={() => setViewingReport(record)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
             >
-              Chi tiết
-            </Button>
+              <EyeOutlined className="text-[11px]" />
+              <span>Chi tiết</span>
+            </button>
 
             {!isFinal && record.status === "OPEN" && (
               <Button
@@ -391,6 +385,7 @@ export const AdminReportsPage: React.FC = () => {
                 type="dashed"
                 onClick={() => handleTakeInReview(record)}
                 loading={updateStatusMutation.isPending}
+                className="rounded-lg text-xs"
               >
                 Tiếp nhận
               </Button>
@@ -401,7 +396,7 @@ export const AdminReportsPage: React.FC = () => {
                 <Button
                   size="small"
                   type="primary"
-                  className="!bg-emerald-600 hover:!bg-emerald-700 text-xs"
+                  className="rounded-lg text-xs"
                   onClick={() => handleOpenActionModal(record, "RESOLVED")}
                 >
                   Giải quyết
@@ -409,7 +404,7 @@ export const AdminReportsPage: React.FC = () => {
                 <Button
                   size="small"
                   danger
-                  className="text-xs"
+                  className="rounded-lg text-xs"
                   onClick={() => handleOpenActionModal(record, "REJECTED")}
                 >
                   Từ chối
@@ -423,17 +418,24 @@ export const AdminReportsPage: React.FC = () => {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
-      {/* Page Header */}
-      <AdminPageHeader
-        eyebrow="VẬN HÀNH & KHIẾU NẠI"
-        eyebrowIcon={<AlertOutlined />}
-        title="Quản lý khiếu nại và sự cố lớp học"
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<AlertOutlined />}
+        title="Khiếu nại và sự cố lớp học"
+        crumb="Khiếu nại"
         description="Tiếp nhận phản ánh, xử lý sự cố giảng dạy và theo dõi các yêu cầu liên quan đến lớp học."
+        extra={
+          <Button
+            icon={<ReloadOutlined spin={isFetching || isFetchingSmart} />}
+            onClick={() => (mainSection === "SMART_CLASSROOM" ? refetchSmart() : refetch())}
+            className="rounded-xl"
+          >
+            Làm mới
+          </Button>
+        }
       />
 
-      {/* Main Navigation Tabs */}
-      <div className="bg-white px-4 pt-2 rounded-2xl border border-[#D6E5E2] shadow-[0_2px_8px_rgba(15,118,110,0.04)]">
+      <div className="bg-white px-5 pt-2 rounded-2xl border border-[#D6E5E2] shadow-sm">
         <Tabs
           activeKey={mainSection}
           onChange={setMainSection}
@@ -441,7 +443,7 @@ export const AdminReportsPage: React.FC = () => {
             { key: "REPORTS", label: "Khiếu nại người dùng" },
             { key: "SMART_CLASSROOM", label: "Sự cố giảng dạy và kỷ luật" },
           ]}
-          className="admin-complaints-tabs mb-0"
+          className="admin-complaints-tabs [&>.ant-tabs-nav]:mb-0"
         />
       </div>
 
@@ -462,6 +464,7 @@ export const AdminReportsPage: React.FC = () => {
               loading={isLoadingSmart}
               dataSource={smartOverview?.incidents?.items || []}
               rowKey="_id"
+              scroll={{ x: 860 }}
               pagination={{ pageSize: 5, showSizeChanger: false }}
               columns={[
                 {
@@ -526,12 +529,8 @@ export const AdminReportsPage: React.FC = () => {
                   dataIndex: "reviewStatus",
                   key: "reviewStatus",
                   render: (st: string) => {
-                    const cfg = INCIDENT_REVIEW_STATUS_CONFIG[st] || { label: st, color: "default" };
-                    return (
-                      <Tag color={cfg.color} className="font-semibold text-xs whitespace-nowrap">
-                        {cfg.label}
-                      </Tag>
-                    );
+                    const cfg = INCIDENT_REVIEW_STATUS_CONFIG[st] || { label: st, badgeType: "neutral" as const };
+                    return <AdminStatusBadge label={cfg.label} type={cfg.badgeType} />;
                   },
                 },
                 {
@@ -594,6 +593,7 @@ export const AdminReportsPage: React.FC = () => {
               loading={isLoadingSmart}
               dataSource={smartOverview?.rescheduleRequests || []}
               rowKey="_id"
+              scroll={{ x: 780 }}
               pagination={{ pageSize: 5, showSizeChanger: false }}
               columns={[
                 {
@@ -622,12 +622,8 @@ export const AdminReportsPage: React.FC = () => {
                   dataIndex: "status",
                   key: "status",
                   render: (st: string) => {
-                    const cfg = RESCHEDULE_STATUS_CONFIG[st] || { label: st, color: "default" };
-                    return (
-                      <Tag color={cfg.color} className="font-semibold text-xs whitespace-nowrap">
-                        {cfg.label}
-                      </Tag>
-                    );
+                    const cfg = RESCHEDULE_STATUS_CONFIG[st] || { label: st, badgeType: "neutral" as const };
+                    return <AdminStatusBadge label={cfg.label} type={cfg.badgeType} />;
                   },
                 },
                 {
@@ -690,6 +686,7 @@ export const AdminReportsPage: React.FC = () => {
               loading={isLoadingSmart}
               dataSource={smartOverview?.refundReviews || []}
               rowKey="_id"
+              scroll={{ x: 780 }}
               pagination={{ pageSize: 5, showSizeChanger: false }}
               columns={[
                 {
@@ -720,12 +717,8 @@ export const AdminReportsPage: React.FC = () => {
                   dataIndex: "status",
                   key: "status",
                   render: (st: string) => {
-                    const cfg = REFUND_REVIEW_STATUS_CONFIG[st] || { label: st, color: "gold" };
-                    return (
-                      <Tag color={cfg.color} className="font-semibold text-xs whitespace-nowrap">
-                        {cfg.label}
-                      </Tag>
-                    );
+                    const cfg = REFUND_REVIEW_STATUS_CONFIG[st] || { label: st, badgeType: "warning" as const };
+                    return <AdminStatusBadge label={cfg.label} type={cfg.badgeType} />;
                   },
                 },
                 {
@@ -771,9 +764,8 @@ export const AdminReportsPage: React.FC = () => {
           </AdminSectionCard>
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-[#D6E5E2] shadow-[0_2px_8px_rgba(15,118,110,0.04)] overflow-hidden">
-          {/* Filters */}
-          <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <AdminTableCard>
+          <div className="px-4 sm:px-5 py-3 border-b border-[#E6F0EE] bg-white flex flex-col md:flex-row md:items-center justify-between gap-4">
             <Tabs
               activeKey={activeTab}
               onChange={(k) => {
@@ -787,7 +779,7 @@ export const AdminReportsPage: React.FC = () => {
                 { key: "RESOLVED", label: "Đã giải quyết" },
                 { key: "REJECTED", label: "Đã từ chối" },
               ]}
-              className="mb-0"
+              className="[&>.ant-tabs-nav]:mb-0"
             />
 
             <Select
@@ -806,25 +798,28 @@ export const AdminReportsPage: React.FC = () => {
             />
           </div>
 
-          {/* Table */}
-          <Table
-            columns={columns}
-            dataSource={items}
-            rowKey="id"
-            loading={isLoading}
-            pagination={{
-              current: page,
-              pageSize,
-              total,
-              onChange: (p, ps) => {
-                setPage(p);
-                setPageSize(ps);
-              },
-              showSizeChanger: true,
-            }}
-            className="admin-reports-table"
-          />
-        </div>
+          <div className="overflow-x-auto">
+            <Table
+              columns={columns}
+              dataSource={items}
+              rowKey="id"
+              loading={isLoading}
+              scroll={{ x: 920 }}
+              pagination={{
+                current: page,
+                pageSize,
+                total,
+                onChange: (p, ps) => {
+                  setPage(p);
+                  setPageSize(ps);
+                },
+                showSizeChanger: true,
+                className: "px-5 pb-4",
+              }}
+              className="admin-reports-table"
+            />
+          </div>
+        </AdminTableCard>
       )}
 
       {/* Detail Modal */}
@@ -847,15 +842,12 @@ export const AdminReportsPage: React.FC = () => {
           centered
         >
           <div className="py-2 space-y-4">
-            <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
+            <div className="flex items-center justify-between p-3 bg-[#F5FAF9] border border-[#D6E5E2] rounded-xl">
               <div className="flex items-center gap-2">
-                <Tag
-                  color={COMPLAINT_STATUS_CONFIG[viewingReport.status]?.color}
-                  icon={COMPLAINT_STATUS_CONFIG[viewingReport.status]?.icon}
-                  className="rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                >
-                  {COMPLAINT_STATUS_CONFIG[viewingReport.status]?.label}
-                </Tag>
+                <AdminStatusBadge
+                  label={COMPLAINT_STATUS_CONFIG[viewingReport.status]?.label || viewingReport.status}
+                  type={COMPLAINT_STATUS_CONFIG[viewingReport.status]?.badgeType || "neutral"}
+                />
                 <Tag className="rounded-md font-semibold text-xs border-0 bg-slate-200/70 text-slate-700">
                   {COMPLAINT_TYPE_LABELS[viewingReport.type] || viewingReport.type}
                 </Tag>
@@ -866,7 +858,7 @@ export const AdminReportsPage: React.FC = () => {
             </div>
 
             {/* Reporter info */}
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 bg-slate-50/60 rounded-xl border border-slate-100">
                 <span className="font-semibold text-slate-500 uppercase tracking-wider block mb-1">
                   Người khiếu nại
@@ -988,7 +980,7 @@ export const AdminReportsPage: React.FC = () => {
           </Button>,
         ]}
         centered
-        destroyOnClose
+        destroyOnHidden
       >
         <div className="py-2">
           <p className="text-sm text-slate-600 mb-4">

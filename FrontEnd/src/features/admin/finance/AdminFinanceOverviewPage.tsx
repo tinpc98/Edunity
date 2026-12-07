@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Row, Col, Spin, Alert } from "antd";
+import { Row, Col, Spin, Alert, Button } from "antd";
 import { BankOutlined, AuditOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { financeService, financeKeys } from "../../../services/finance.service";
 import type { FinancePeriodType } from "../../../types/payment";
 import { ROUTES } from "../../../routes/routePaths";
-import AdminPageHeader from "../../../components/admin/AdminPageHeader";
+import AdminPageHero from "../../../components/admin/AdminPageHero";
 import FinanceTimeFilterBar from "./components/FinanceTimeFilterBar";
 import FinanceKpiGrid from "./components/FinanceKpiGrid";
 import RevenueAreaChart from "./components/RevenueAreaChart";
@@ -41,8 +41,11 @@ export default function AdminFinanceOverviewPage() {
 
   if (isLoading) {
     return (
-      <div className="flex h-96 items-center justify-center">
-        <Spin size="large" tip="Đang tải dữ liệu phân tích tài chính..." />
+      <div className="flex flex-col gap-3 h-96 items-center justify-center">
+        <Spin size="large" />
+        <span className="text-sm font-medium text-[#64748B]">
+          Đang tải dữ liệu phân tích tài chính...
+        </span>
       </div>
     );
   }
@@ -53,7 +56,7 @@ export default function AdminFinanceOverviewPage() {
         <Alert
           type="error"
           showIcon
-          message="Không thể tải dữ liệu tài chính"
+          title="Không thể tải dữ liệu tài chính"
           description={
             (error as any)?.message ||
             "Đã xảy ra lỗi khi kết nối với máy chủ tài chính. Vui lòng thử lại."
@@ -79,33 +82,31 @@ export default function AdminFinanceOverviewPage() {
   const periodInfo = data?.period;
 
   return (
-    <div className="flex flex-col gap-6 w-full pb-10">
-      {/* Top Header */}
-      <AdminPageHeader
-        eyebrow="Phân hệ Kế toán & Đối soát"
-        eyebrowIcon={<BankOutlined />}
-        title="Tổng quan Tài chính & Đối soát"
-        description="Theo dõi dòng tiền học phí, quỹ học bổng, sổ cái thù lao và phân tích tài chính đa chiều theo thời gian thực."
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<BankOutlined />}
+        title="Tổng quan tài chính"
+        crumb="Tổng quan tài chính"
+        description="Theo dõi dòng tiền học phí, quỹ học bổng, sổ cái thù lao và phân tích tài chính theo thời gian thực."
         extra={
-          <div className="flex items-center gap-2.5">
-            <button
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              icon={<ReloadOutlined spin={isFetching} />}
               onClick={() => refetch()}
-              disabled={isFetching}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#D6E5E2] text-[#163B40] hover:text-[#0F766E] hover:bg-[#E5F5F1] text-xs font-bold shadow-2xs transition-all cursor-pointer"
+              loading={isFetching}
+              className="rounded-xl"
             >
-              <ReloadOutlined className={isFetching ? "animate-spin text-[#0D9488]" : "text-[#0D9488]"} />
-              <span>Làm mới số liệu</span>
-            </button>
-            <Link
-              to={ROUTES.ADMIN.RECONCILIATIONS}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs ${
-                reconciliations && reconciliations.open > 0
-                  ? "bg-rose-600 hover:bg-rose-700 text-white"
-                  : "bg-teal-600 hover:bg-teal-700 text-white"
-              }`}
-            >
-              <AuditOutlined />
-              <span>Hàng đợi đối soát ({reconciliations?.open || 0})</span>
+              Làm mới
+            </Button>
+            <Link to={ROUTES.ADMIN.RECONCILIATIONS}>
+              <Button
+                type="primary"
+                danger={Boolean(reconciliations && reconciliations.open > 0)}
+                icon={<AuditOutlined />}
+                className="rounded-xl"
+              >
+                Hàng đợi đối soát ({reconciliations?.open || 0})
+              </Button>
             </Link>
           </div>
         }

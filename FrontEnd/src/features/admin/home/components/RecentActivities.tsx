@@ -86,9 +86,43 @@ export default function RecentActivities({ activities = [] }: RecentActivitiesPr
     }
   };
 
+  const ACTION_LABELS: Record<string, string> = {
+    TEACHER_VERIFIED: "Xác minh hồ sơ giáo viên",
+    TEACHER_REJECTED: "Từ chối hồ sơ giáo viên",
+    CAMPAIGN_CREATED: "Tạo chiến dịch học bổng",
+    CAMPAIGN_UPDATED: "Cập nhật chiến dịch học bổng",
+    CAMPAIGN_PUBLISHED: "Phát hành chiến dịch",
+    CAMPAIGN_CLOSED: "Đóng chiến dịch",
+    CAMPAIGN_REOPENED: "Khôi phục chiến dịch",
+    CLASS_APPROVED: "Phê duyệt lớp học",
+    CLASS_REJECTED: "Từ chối lớp học",
+    COURSE_PROPOSAL_APPROVED: "Duyệt đề xuất khóa học",
+    USER_STATUS_UPDATED: "Cập nhật trạng thái tài khoản",
+    VERIFICATION_RESULT_ACCEPTED: "Chấp nhận kết quả xác minh",
+    VERIFICATION_REVISION_REQUESTED: "Yêu cầu đơn vị chỉnh sửa",
+    AWARD_BATCH_LOCKED: "Chốt danh sách xét chọn",
+    AWARD_DISBURSED: "Cấp học bổng hàng loạt",
+  };
+
+  const TARGET_LABELS: Record<string, string> = {
+    User: "Người dùng",
+    ScholarshipCampaign: "Chiến dịch học bổng",
+    ScholarshipApplication: "Hồ sơ học bổng",
+    VerificationReport: "Biên bản xác minh",
+    VerificationBatch: "Đợt bàn giao xác minh",
+    ScholarshipAwardBatch: "Đợt xét chọn học bổng",
+    Class: "Lớp học",
+    Course: "Khóa học",
+    CourseProposal: "Đề xuất khóa học",
+    Report: "Khiếu nại",
+    RefundCase: "Yêu cầu hoàn tiền",
+  };
+
   const getActionDescription = (act: AdminDashboardActivity) => {
     const actor = act.actorEmail ? `Bởi ${act.actorEmail}` : "Hệ thống";
-    return `${actor} • Thao tác: ${act.action} [${act.targetType}]`;
+    const actionLabel = ACTION_LABELS[act.action] || "Cập nhật nghiệp vụ";
+    const targetLabel = TARGET_LABELS[act.targetType] || "Dữ liệu hệ thống";
+    return `${actor} • ${actionLabel} (${targetLabel})`;
   };
 
   return (
@@ -104,9 +138,10 @@ export default function RecentActivities({ activities = [] }: RecentActivitiesPr
       ) : (
         <div className="pt-2 max-h-[380px] overflow-y-auto pr-2">
           <Timeline
-            items={activities.map((act) => {
+            items={activities.map((act, index) => {
               const cfg = getActionConfig(act.action);
               return {
+                key: (act as any).id || (act as any)._id || `${act.action}-${index}`,
                 dot: (
                   <div className="w-6 h-6 rounded-full bg-[#F0F8F6] border border-[#D6E5E2] flex items-center justify-center shadow-2xs">
                     {cfg.icon}

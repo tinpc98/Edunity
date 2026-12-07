@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, App as AntdApp, Button, Card, Form, Input, Modal, Select, Space, Table, Tag } from "antd";
+import { Alert, App as AntdApp, Button, Form, Input, Modal, Select, Space, Table } from "antd";
+import { AuditOutlined, EyeOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FetchError } from "../../../api/apiClient";
 import { sessionKeys, sessionService } from "../../../services/session.service";
@@ -15,6 +16,9 @@ import type {
   CorrectableAttendanceStatus,
 } from "../../../types/session";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 
 type ReviewValues = {
   decision: AttendanceReviewDecision;
@@ -52,49 +56,207 @@ export default function AdminAttendanceCorrectionsPage() {
     ? "Nhật ký LiveKit chưa đủ để tính lại. Hãy đối chiếu lý do và chọn duyệt thủ công hoặc từ chối."
     : getFriendlyErrorMessage(review.error, "Không thể xử lý yêu cầu. Hãy tải lại danh sách và thử lại.");
 
-  return (
-    <div className="space-y-5">
-      <h1 className="m-0 text-2xl font-bold">Điều chỉnh điểm danh</h1>
-      <Card>
-        <label htmlFor="attendance-correction-status" className="mr-3 font-medium">Trạng thái</label>
-        <Select id="attendance-correction-status" className="mb-4 w-40" value={status} options={statusOptions}
-          onChange={(value) => { setStatus(value); setPage(1); }} />
-        {requests.isError && <Alert type="error" showIcon title="Không thể tải yêu cầu điểm danh."
-          action={<Button size="small" onClick={() => requests.refetch()}>Thử lại</Button>} />}
-        <Table<AdminAttendanceCorrection>
-          rowKey="_id" dataSource={requests.data?.items ?? []} loading={requests.isPending}
-          pagination={{
-            current: page, pageSize: requests.data?.pageSize ?? 20, total: requests.data?.total ?? 0,
-            onChange: setPage, showSizeChanger: false,
-          }}
-          scroll={{ x: 780 }} locale={{ emptyText: "Chưa có yêu cầu ở trạng thái này." }}
-          columns={[
-            { title: "Buổi học", key: "session", render: (_, item) => (
-              <div><strong>{item.sessionId?.title || "Buổi học"}</strong><div>{item.classId?.className}</div></div>
-            ) },
-            { title: "Học viên", key: "student", render: (_, item) => item.studentId?.studentProfile?.fullName || "Học viên" },
-            { title: "Kết quả hiện tại", key: "status", render: (_, item) => ATTENDANCE_STATUS_LABELS[item.attendanceStatus] },
-            { title: "Đề xuất", key: "proposed", render: (_, item) => ATTENDANCE_STATUS_LABELS[item.correctionRequest.requestedStatus] },
-            { title: "Thao tác", key: "action", render: (_, item) => (
-              <Button onClick={() => { review.reset(); setSelected(item); }}>
-                {item.correctionRequest.status === "PENDING" ? "Xem và duyệt" : "Xem kết quả"}
-              </Button>
-            ) },
-          ]}
-        />
-      </Card>
+  const getAttendanceBadgeType = (st?: string) => {
+    if (st === "PRESENT") return "success";
+    if (st === "ABSENT") return "error";
+    if (st === "LATE") return "warning";
+    return "neutral";
+  };
 
-      <Modal open={Boolean(selected)} destroyOnHidden footer={null} title="Yêu cầu điều chỉnh điểm danh"
-        onCancel={() => !review.isPending && setSelected(null)}>
+  return (
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<AuditOutlined />}
+        title="Điều chỉnh điểm danh"
+        crumb="Điều chỉnh điểm danh"
+        description="Xem xét và phê duyệt các yêu cầu điều chỉnh trạng thái điểm danh buổi học từ giáo viên."
+        extra={
+          <Button
+            icon={<ReloadOutlined spin={requests.isFetching} />}
+            onClick={() => requests.refetch()}
+            loading={requests.isFetching}
+            className="rounded-xl"
+          >
+            Làm mới
+          </Button>
+        }
+      />
+
+      {requests.isError && (
+        <Alert
+          type="error"
+          showIcon
+          title="Không thể tải yêu cầu điểm danh."
+          action={
+            <Button size="small" onClick={() => requests.refetch()}>
+              Thử lại
+            </Button>
+          }
+          className="rounded-xl"
+        />
+      )}
+
+      <AdminTableCard>
+        <AdminFilterBar
+          title="Bộ lọc yêu cầu điểm danh"
+          gridClassName="grid-cols-1 sm:grid-cols-[240px_auto]"
+          hasFilter={status !== "PENDING"}
+          onReset={() => {
+            setStatus("PENDING");
+            setPage(1);
+          }}
+          summary={
+            requests.data ? (
+              <>
+                Tổng số{" "}
+                <span className="font-semibold text-[#0F766E]">
+                  {requests.data.total ?? 0}
+                </span>{" "}
+                yêu cầu
+              </>
+            ) : null
+          }
+        >
+          <AdminFilterField label="Trạng thái">
+            <Select
+              id="attendance-correction-status"
+              className="w-full"
+              value={status}
+              options={statusOptions}
+              onChange={(value) => {
+                setStatus(value);
+                setPage(1);
+              }}
+            />
+          </AdminFilterField>
+        </AdminFilterBar>
+
+        <div className="overflow-x-auto">
+          <Table<AdminAttendanceCorrection>
+            rowKey="_id"
+            dataSource={requests.data?.items ?? []}
+            loading={requests.isPending}
+            pagination={{
+              current: page,
+              pageSize: requests.data?.pageSize ?? 20,
+              total: requests.data?.total ?? 0,
+              onChange: setPage,
+              showSizeChanger: false,
+              showTotal: (tot) => `Tổng cộng ${tot} yêu cầu`,
+              className: "px-5 pb-4",
+            }}
+            scroll={{ x: 820 }}
+            locale={{ emptyText: "Chưa có yêu cầu ở trạng thái này." }}
+            columns={[
+              {
+                title: "Buổi học",
+                key: "session",
+                render: (_, item) => (
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-[#163B40] text-sm">
+                      {item.sessionId?.title || "Buổi học"}
+                    </div>
+                    {item.classId?.className && (
+                      <div className="text-xs text-[#64748B]">{item.classId.className}</div>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                title: "Học viên",
+                key: "student",
+                render: (_, item) => (
+                  <span className="font-medium text-[#163B40]">
+                    {item.studentId?.studentProfile?.fullName || "Học viên"}
+                  </span>
+                ),
+              },
+              {
+                title: "Kết quả hiện tại",
+                key: "status",
+                render: (_, item) => (
+                  <AdminStatusBadge
+                    label={ATTENDANCE_STATUS_LABELS[item.attendanceStatus]}
+                    type={getAttendanceBadgeType(item.attendanceStatus)}
+                  />
+                ),
+              },
+              {
+                title: "Đề xuất",
+                key: "proposed",
+                render: (_, item) => (
+                  <AdminStatusBadge
+                    label={ATTENDANCE_STATUS_LABELS[item.correctionRequest.requestedStatus]}
+                    type="teal"
+                  />
+                ),
+              },
+              {
+                title: "Thao tác",
+                key: "action",
+                align: "right",
+                width: 150,
+                render: (_, item) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      review.reset();
+                      setSelected(item);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <EyeOutlined className="text-[11px]" />
+                    <span>
+                      {item.correctionRequest.status === "PENDING" ? "Xem và duyệt" : "Xem kết quả"}
+                    </span>
+                  </button>
+                ),
+              },
+            ]}
+          />
+        </div>
+      </AdminTableCard>
+
+      <Modal
+        open={Boolean(selected)}
+        destroyOnHidden
+        footer={null}
+        title={
+          <div className="flex items-center gap-2 text-[#163B40] font-bold text-base">
+            <AuditOutlined className="text-[#0F766E]" />
+            <span>Yêu cầu điều chỉnh điểm danh</span>
+          </div>
+        }
+        onCancel={() => !review.isPending && setSelected(null)}
+        width={600}
+      >
         {selected && (
-          <div className="space-y-3">
-            <div><strong>{selected.correctionRequest.requestedBy?.teacherProfile?.fullName || "Giáo viên"}</strong></div>
-            <div className="whitespace-pre-wrap break-words">{selected.correctionRequest.reason}</div>
-            <Space wrap>
-              <Tag>Đang ghi nhận: {ATTENDANCE_STATUS_LABELS[selected.attendanceStatus]}</Tag>
-              <Tag color="blue">Đề xuất: {ATTENDANCE_STATUS_LABELS[selected.correctionRequest.requestedStatus]}</Tag>
-              {selected.attendancePercentage != null && <Tag>LiveKit ghi nhận {selected.attendancePercentage}%</Tag>}
-            </Space>
+          <div className="space-y-4 pt-2">
+            <div className="p-3.5 rounded-xl bg-[#F5FAF9] border border-[#D6E5E2] space-y-2">
+              <div className="font-semibold text-sm text-[#163B40]">
+                Giáo viên đề xuất:{" "}
+                {selected.correctionRequest.requestedBy?.teacherProfile?.fullName || "Giáo viên"}
+              </div>
+              <div className="text-xs text-[#64748B] whitespace-pre-wrap break-words leading-relaxed">
+                {selected.correctionRequest.reason}
+              </div>
+              <Space wrap className="pt-1">
+                <AdminStatusBadge
+                  label={`Đang ghi nhận: ${ATTENDANCE_STATUS_LABELS[selected.attendanceStatus]}`}
+                  type={getAttendanceBadgeType(selected.attendanceStatus)}
+                />
+                <AdminStatusBadge
+                  label={`Đề xuất: ${ATTENDANCE_STATUS_LABELS[selected.correctionRequest.requestedStatus]}`}
+                  type="teal"
+                />
+                {selected.attendancePercentage != null && (
+                  <AdminStatusBadge
+                    label={`Thời lượng tham gia: ${selected.attendancePercentage}%`}
+                    type="info"
+                  />
+                )}
+              </Space>
+            </div>
             {(selected.correctionHistory ?? []).length > 0 && (
               <details>
                 <summary className="cursor-pointer font-medium">Lịch sử xử lý</summary>

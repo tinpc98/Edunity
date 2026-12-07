@@ -128,6 +128,12 @@ const navGroups: NavGroup[] = [
         icon: <ProfileOutlined className="text-[17px]" />,
         path: ROUTES.ADMIN.SCHOLARSHIP_APPLICATIONS,
       },
+      {
+        key: ROUTES.ADMIN.VERIFICATION_ORGANIZATIONS,
+        label: "Đối tác xác minh",
+        icon: <TeamOutlined className="text-[17px]" />,
+        path: ROUTES.ADMIN.VERIFICATION_ORGANIZATIONS,
+      },
     ],
   },
   {
@@ -234,8 +240,14 @@ export default function AdminSidebar({
 
   return (
     <aside
-      className={`fixed top-0 left-0 h-screen z-50 flex flex-col bg-[#F0F8F6] border-r border-[#D6E5E2] transition-all duration-300 shadow-[0_1px_8px_rgba(13,148,136,0.06)] ${
-        collapsed ? (isMobile ? "-translate-x-full w-0" : "w-20") : "w-72"
+      className={`fixed top-0 left-0 h-screen z-50 flex flex-col bg-[#F0F8F6] border-r border-[#D6E5E2] transition-all duration-300 overflow-hidden shadow-[0_1px_8px_rgba(13,148,136,0.06)] ${
+        isMobile
+          ? collapsed
+            ? "-translate-x-full w-72 pointer-events-none invisible"
+            : "translate-x-0 w-72"
+          : collapsed
+            ? "w-20"
+            : "w-72"
       }`}
     >
       {/* Brand Header */}
@@ -250,11 +262,11 @@ export default function AdminSidebar({
                 Edunity
               </span>
               <span className="text-[11px] font-medium text-[#64748B] mt-0.5">
-                Management V3
+                Cổng Quản Trị
               </span>
             </div>
             <span className="ml-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#CCFBF1] text-[#0F766E] border border-[#99F6E4]">
-              Admin
+              Quản trị
             </span>
           </div>
         ) : (

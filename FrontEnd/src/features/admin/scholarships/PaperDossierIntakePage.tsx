@@ -14,13 +14,13 @@ import {
   InputNumber,
   Modal,
   Select,
-  Space,
   Table,
   Tag,
   Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { FileSearchOutlined, InboxOutlined, LinkOutlined, ReloadOutlined } from "@ant-design/icons";
+import { AdminPageHero, AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin";
 import {
   scholarshipApplicationKeys,
   scholarshipApplicationService,
@@ -34,7 +34,24 @@ import { ROUTES } from "../../../routes/routePaths";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
 import dayjs, { type Dayjs } from "dayjs";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
+const PACKAGE_CONDITION_LABELS: Record<string, string> = {
+  INTACT: "Nguyên vẹn",
+  DAMAGED: "Hư hỏng",
+  TORN: "Rách bì thư",
+  WET: "Bị ướt",
+  PARTIAL: "Thiếu thành phần",
+};
+const DELIVERY_METHOD_LABELS: Record<string, string> = {
+  POSTAL_MAIL: "Bưu điện",
+  COURIER: "Chuyển phát nhanh",
+  IN_PERSON_DROP_OFF: "Nộp trực tiếp",
+};
+const SUBMISSION_MODE_LABELS: Record<string, string> = {
+  ONLINE: "Trực tuyến",
+  PAPER: "Bản giấy",
+  HYBRID: "Kết hợp trực tuyến và bản giấy",
+};
 const RECEIPT_STATUSES = [
   "RECEIVED",
   "IN_RECONCILIATION",
@@ -334,38 +351,68 @@ export default function PaperDossierIntakePage() {
   ];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <Title level={2} className="!mb-1">Tiếp nhận hồ sơ học bổng bản giấy</Title>
-          <Text type="secondary">Ghi nhận biên nhận, liên kết hồ sơ trực tuyến và đối chiếu theo checklist của chiến dịch.</Text>
-        </div>
-        <Button type="primary" icon={<InboxOutlined />} onClick={() => setIsIntakeOpen(true)}>Ghi nhận tiếp nhận</Button>
-      </div>
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<InboxOutlined />}
+        title="Tiếp nhận hồ sơ học bổng bản giấy"
+        crumb="Tiếp nhận hồ sơ giấy"
+        description="Ghi nhận biên nhận, liên kết hồ sơ trực tuyến và đối chiếu theo danh mục yêu cầu của chiến dịch thuộc quy trình tiếp nhận trực tiếp."
+        extra={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button icon={<ReloadOutlined />} onClick={() => void listQuery.refetch()} className="rounded-xl">
+              Làm mới
+            </Button>
+            <Button
+              type="primary"
+              icon={<InboxOutlined />}
+              onClick={() => setIsIntakeOpen(true)}
+              className="bg-[#0D9488] hover:bg-[#0B746C] rounded-xl font-semibold"
+            >
+              Ghi nhận tiếp nhận
+            </Button>
+          </div>
+        }
+      />
 
-      <Card>
-        <Space wrap className="mb-4">
-          <Select
-            value={statusFilter}
-            onChange={(value) => { setStatusFilter(value); setPage(1); }}
-            options={[{ value: "ALL", label: "Tất cả trạng thái" }, ...RECEIPT_STATUSES.map((status) => ({ value: status, label: STATUS_LABELS[status] }))]}
-            className="w-56"
-          />
-          <Input.Search
-            value={receiptCodeFilter}
-            onChange={(event) => { setReceiptCodeFilter(event.target.value); setPage(1); }}
-            placeholder="Tìm mã biên nhận"
-            allowClear
-            className="w-64"
-          />
-          <Button icon={<ReloadOutlined />} onClick={() => void listQuery.refetch()}>Làm mới</Button>
-        </Space>
+      <AdminTableCard>
+        <AdminFilterBar
+          title="Bộ lọc biên nhận"
+          gridClassName="md:grid-cols-2 xl:grid-cols-[220px_minmax(0,1fr)_auto]"
+          hasFilter={statusFilter !== "ALL" || Boolean(receiptCodeFilter)}
+          onReset={() => {
+            setStatusFilter("ALL");
+            setReceiptCodeFilter("");
+            setPage(1);
+          }}
+        >
+          <AdminFilterField label="Trạng thái">
+            <Select
+              value={statusFilter}
+              onChange={(value) => { setStatusFilter(value); setPage(1); }}
+              options={[{ value: "ALL", label: "Tất cả trạng thái" }, ...RECEIPT_STATUSES.map((status) => ({ value: status, label: STATUS_LABELS[status] }))]}
+              className="w-full"
+            />
+          </AdminFilterField>
+          <AdminFilterField label="Mã biên nhận">
+            <Input
+              value={receiptCodeFilter}
+              onChange={(event) => { setReceiptCodeFilter(event.target.value); setPage(1); }}
+              placeholder="Tìm mã biên nhận..."
+              allowClear
+              className="w-full"
+            />
+          </AdminFilterField>
+        </AdminFilterBar>
         {listQuery.isError ? (
-          <Alert type="error" showIcon message="Không tải được danh sách biên nhận" description="Vui lòng thử lại. Lỗi API không làm thay đổi trạng thái biên nhận." action={<Button size="small" onClick={() => void listQuery.refetch()}>Thử lại</Button>} />
+          <div className="p-4">
+            <Alert type="error" showIcon message="Không tải được danh sách biên nhận" description="Vui lòng thử lại. Lỗi kết nối không làm thay đổi trạng thái biên nhận." action={<Button size="small" onClick={() => void listQuery.refetch()}>Thử lại</Button>} />
+          </div>
         ) : (
+          <div className="overflow-x-auto">
           <Table
             rowKey={(row) => row._id || row.id || row.receiptCode}
             columns={columns}
+            scroll={{ x: 960 }}
             dataSource={listQuery.data?.items ?? []}
             loading={listQuery.isLoading}
             pagination={{
@@ -377,8 +424,9 @@ export default function PaperDossierIntakePage() {
             }}
             locale={{ emptyText: "Chưa có biên nhận hồ sơ giấy." }}
           />
+          </div>
         )}
-      </Card>
+      </AdminTableCard>
 
       <Modal
         title="Ghi nhận tiếp nhận hồ sơ giấy"
@@ -451,7 +499,12 @@ export default function PaperDossierIntakePage() {
               <DatePicker className="w-full" />
             </Form.Item>
             <Form.Item name="packageCondition" label="Tình trạng gói" rules={[{ required: true }]}>
-              <Select options={["INTACT", "DAMAGED", "TORN", "WET", "PARTIAL"].map((value) => ({ value, label: value }))} />
+              <Select
+                options={["INTACT", "DAMAGED", "TORN", "WET", "PARTIAL"].map((value) => ({
+                  value,
+                  label: PACKAGE_CONDITION_LABELS[value] || value,
+                }))}
+              />
             </Form.Item>
             <Form.Item name="envelopeSealed" valuePropName="checked" label="Phong bì">
               <Checkbox>Phong bì còn niêm phong</Checkbox>
@@ -485,15 +538,25 @@ export default function PaperDossierIntakePage() {
               </Descriptions.Item>
               <Descriptions.Item label="Chiến dịch">{receipt.campaign?.title || "—"}</Descriptions.Item>
               <Descriptions.Item label="Trạng thái hồ sơ trực tuyến">
-                {receipt.application?.status || "Chưa liên kết"}
+                {receipt.application?.status
+                  ? (STATUS_LABELS as Record<string, string>)[receipt.application.status] || "Đã liên kết"
+                  : "Chưa liên kết"}
               </Descriptions.Item>
               <Descriptions.Item label="Hình thức hồ sơ">
-                {receipt.application?.submissionMode || "—"}
+                {receipt.application?.submissionMode
+                  ? SUBMISSION_MODE_LABELS[receipt.application.submissionMode] || receipt.application.submissionMode
+                  : "—"}
               </Descriptions.Item>
               <Descriptions.Item label="Người gửi">{receipt.postalInfo.senderName}</Descriptions.Item>
-              <Descriptions.Item label="Vận chuyển">{receipt.postalInfo.deliveryMethod} · {receipt.postalInfo.carrierName}</Descriptions.Item>
-              <Descriptions.Item label="Tracking">{receipt.postalInfo.trackingNumber || "—"}</Descriptions.Item>
-              <Descriptions.Item label="Tình trạng gói">{receipt.postalInfo.packageCondition || "—"}</Descriptions.Item>
+              <Descriptions.Item label="Vận chuyển">
+                {DELIVERY_METHOD_LABELS[receipt.postalInfo.deliveryMethod] || receipt.postalInfo.deliveryMethod} · {receipt.postalInfo.carrierName}
+              </Descriptions.Item>
+              <Descriptions.Item label="Mã vận đơn">{receipt.postalInfo.trackingNumber || "—"}</Descriptions.Item>
+              <Descriptions.Item label="Tình trạng gói">
+                {receipt.postalInfo.packageCondition
+                  ? PACKAGE_CONDITION_LABELS[receipt.postalInfo.packageCondition] || receipt.postalInfo.packageCondition
+                  : "—"}
+              </Descriptions.Item>
               <Descriptions.Item label="Ghi chú" span={2}>{receipt.intakeNote || receipt.reconciliationNote || "—"}</Descriptions.Item>
             </Descriptions>
 
@@ -589,7 +652,10 @@ export default function PaperDossierIntakePage() {
                   {receipt.history.map((event, index) => (
                     <div key={`${event.action}-${event.recordedAt}-${index}`} className="border-b last:border-0 pb-2 text-sm">
                       <div className="flex flex-wrap justify-between gap-2">
-                        <strong>{event.action}: {event.fromStatus || "—"} → {event.toStatus}</strong>
+                        <strong>
+                          {((STATUS_LABELS as Record<string, string>)[event.toStatus] || "Cập nhật")}
+                          {event.fromStatus ? ` (${(STATUS_LABELS as Record<string, string>)[event.fromStatus] || "Trước đó"} → ${(STATUS_LABELS as Record<string, string>)[event.toStatus] || "Cập nhật"})` : ""}
+                        </strong>
                         <Text type="secondary">{formatDate(event.recordedAt)}</Text>
                       </div>
                       {event.note && <div className="text-slate-600">{event.note}</div>}

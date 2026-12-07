@@ -17,11 +17,12 @@ export function adaptNotification(api: ApiNotification): NotificationItem {
     id: api._id,
     userId: api.userId,
     title: api.title || "",
-    content: api.content || "",
+    content: api.content || api.message || "",
     type: api.type || "SYSTEM",
     isRead: Boolean(api.isRead),
     readAt: api.readAt || null,
     sessionId: api.sessionId || null,
+    data: api.data || null,
     createdAt: api.createdAt,
   };
 }

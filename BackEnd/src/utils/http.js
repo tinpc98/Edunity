@@ -73,4 +73,5 @@ module.exports = {
   escapeRegex,
   isBlank,
   parseImageUrl,
+  NOT_FOUND: require("./errors").NOT_FOUND,
 };

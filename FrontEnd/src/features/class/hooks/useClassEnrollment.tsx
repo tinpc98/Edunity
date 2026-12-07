@@ -125,9 +125,9 @@ export function useClassEnrollment() {
             type="primary"
             size="small"
             onClick={() => navigate(ROUTES.STUDENT.HOME)}
-            className="bg-indigo-600 font-semibold text-xs rounded-md"
+            className="bg-[#0D9488] hover:bg-[#0F766E] font-semibold text-xs rounded-md border-none"
           >
-            Đến My Learning
+            Đến Học tập của tôi
           </Button>
         ),
         duration: 6,
@@ -175,7 +175,7 @@ export function useClassEnrollment() {
     if (user.role !== "STUDENT") {
       notification.error({
         message: "Quyền truy cập bị từ chối",
-        description: "Chỉ tài khoản học viên (Student) mới có thể đăng ký tham gia lớp học.",
+        description: "Chỉ tài khoản học viên mới có thể đăng ký tham gia lớp học.",
         placement: "topRight",
       });
       return;

@@ -33,36 +33,23 @@ export default function TransactionStatusChart({
     }
   };
 
-  const getBgClass = (key: string) => {
-    switch (key) {
-      case "completed":
-        return "bg-[#F0F8F6] border-[#CCFBF1]";
-      case "pending":
-        return "bg-[#FEF3C7]/40 border-[#FDE68A]";
-      case "reconciliation":
-        return "bg-[#FEE2E2]/40 border-[#FECACA]";
-      case "refund":
-        return "bg-[#F3E8FF]/40 border-[#E9D5FF]";
-      default:
-        return "bg-[#F8FAFC] border-[#E2E8F0]";
-    }
-  };
+  const getBgClass = () => "bg-[#F5FAF9] border-[#D6E5E2]";
 
   return (
-    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-5 shadow-2xs flex flex-col justify-between h-full">
+    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-5 shadow-sm flex flex-col justify-between h-full">
       {/* Header */}
       <div>
-        <div className="flex items-center justify-between mb-1">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-xl bg-[#CCFBF1] flex items-center justify-center text-[#0D9488] text-base">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-[#E5F5F1] flex items-center justify-center text-[#0F766E] text-base shrink-0">
               <PieChartOutlined />
             </span>
-            <span className="font-extrabold text-[#163B40] text-sm sm:text-base">
+            <span className="font-bold text-[#163B40] text-sm sm:text-base truncate">
               Phân loại giao dịch trong kỳ
             </span>
           </div>
           {hasData && (
-            <span className="text-xs font-bold text-[#0F766E] bg-[#CCFBF1] px-2.5 py-0.5 rounded-lg border border-[#99F6E4] font-mono">
+            <span className="text-xs font-bold text-[#0F766E] bg-[#E5F5F1] px-2.5 py-0.5 rounded-lg border border-[#D6E5E2] tabular-nums whitespace-nowrap">
               {totalCount} giao dịch
             </span>
           )}
@@ -111,17 +98,17 @@ export default function TransactionStatusChart({
               return (
                 <div
                   key={item.key}
-                  className={`p-3 rounded-xl border ${getBgClass(item.key)} transition-all flex flex-col justify-between`}
+                  className={`p-3 rounded-xl border ${getBgClass()} transition-all flex flex-col justify-between`}
                 >
-                  <div className="flex items-center justify-between gap-1 mb-1.5">
+                  <div className="flex items-start justify-between gap-1.5 mb-1.5">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="text-sm shrink-0">{getIcon(item.key)}</span>
-                      <span className="text-xs font-bold text-[#163B40] truncate">
+                      <span className="text-xs font-bold text-[#163B40] leading-snug">
                         {item.label}
                       </span>
                     </div>
                     <span
-                      className="text-xs font-extrabold px-1.5 py-0.2 rounded-md font-mono"
+                      className="text-xs font-extrabold tabular-nums shrink-0 whitespace-nowrap"
                       style={{ color: item.color }}
                     >
                       {item.percent}%
@@ -129,13 +116,13 @@ export default function TransactionStatusChart({
                   </div>
 
                   <div className="flex items-baseline justify-between gap-2 mt-1">
-                    <span className="text-base font-black text-[#163B40] font-mono">
+                    <span className="text-base font-extrabold text-[#163B40] tabular-nums">
                       {item.count}{" "}
                       <span className="text-[11px] font-semibold text-[#64748B]">
                         GD
                       </span>
                     </span>
-                    <span className="text-[11px] font-bold text-[#64748B] font-mono">
+                    <span className="text-[11px] font-bold text-[#64748B] tabular-nums whitespace-nowrap">
                       {formatVND(item.amount)}
                     </span>
                   </div>

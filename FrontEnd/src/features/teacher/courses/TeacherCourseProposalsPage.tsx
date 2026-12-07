@@ -331,13 +331,16 @@ export default function TeacherCourseProposalsPage() {
         )}
 
         {!isLoading && !isError && (proposalsData?.items.length ?? 0) > 0 && (
-          <Table
-            columns={columns}
-            dataSource={proposalsData?.items || []}
-            rowKey="id"
-            pagination={{ pageSize: 10 }}
-            className="rounded-2xl"
-          />
+          <div className="w-full overflow-x-auto rounded-2xl">
+            <Table
+              columns={columns}
+              dataSource={proposalsData?.items || []}
+              rowKey="id"
+              scroll={{ x: 920 }}
+              pagination={{ pageSize: 10 }}
+              className="rounded-2xl"
+            />
+          </div>
         )}
       </div>
 

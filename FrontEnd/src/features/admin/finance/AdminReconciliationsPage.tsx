@@ -2,8 +2,6 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  Typography,
-  Card,
   Table,
   Tag,
   Button,
@@ -14,8 +12,6 @@ import {
   Timeline,
   Alert,
   Tooltip,
-  Badge,
-  Tabs,
   Collapse,
   Radio,
   message,
@@ -26,20 +22,23 @@ import {
   ReloadOutlined,
   EyeOutlined,
   UserSwitchOutlined,
-  SearchOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
   CloseCircleOutlined,
   CopyOutlined,
   ArrowRightOutlined,
   PlusOutlined,
+  ExclamationCircleOutlined,
 } from "@ant-design/icons";
 import { financeService, financeKeys } from "../../../services/finance.service";
 import type { PaymentReconciliationItem } from "../../../types/payment";
 import { formatVND } from "../../../types/payment";
 import { ROUTES } from "../../../routes/routePaths";
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import AdminKpiCard from "../../../components/admin/AdminKpiCard";
+import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 
-const { Title, Text } = Typography;
 const { TextArea } = Input;
 
 // Business explanations for reconciliation reasons
@@ -321,7 +320,7 @@ export default function AdminReconciliationsPage() {
       render: (code: number | null) => (
         <div className="flex items-center gap-1.5 whitespace-nowrap">
           <span className="font-mono font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-            {code ? `#${code}` : "N/A"}
+            {code ? `#${code}` : "—"}
           </span>
           {code && (
             <Tooltip title="Sao chép mã đơn">
@@ -361,7 +360,7 @@ export default function AdminReconciliationsPage() {
       align: "right",
       width: 150,
       render: (amount: number | string) => (
-        <span className="font-bold text-slate-800 whitespace-nowrap">{formatVND(amount)}</span>
+        <span className="font-bold text-[#163B40] tabular-nums whitespace-nowrap">{formatVND(amount)}</span>
       ),
     },
     {
@@ -372,11 +371,17 @@ export default function AdminReconciliationsPage() {
       width: 170,
       render: (st: string) => {
         const config = RECON_STATUS_CONFIG[st] || { label: st, color: "default", icon: null };
-        return (
-          <Tag color={config.color} icon={config.icon} className="font-medium whitespace-nowrap">
-            {config.label}
-          </Tag>
-        );
+        const badgeType =
+          st === "NEEDS_REVIEW"
+            ? "warning"
+            : st === "IN_REVIEW"
+            ? "info"
+            : st === "RESOLVED_APPROVED"
+            ? "success"
+            : st === "RESOLVED_REFUNDED"
+            ? "purple"
+            : "neutral";
+        return <AdminStatusBadge label={config.label} type={badgeType} />;
       },
     },
     {
@@ -386,13 +391,13 @@ export default function AdminReconciliationsPage() {
       width: 180,
       render: (admin: any) => {
         if (!admin) {
-          return <span className="text-slate-400 italic text-xs whitespace-nowrap">Chưa có người xử lý</span>;
+          return <span className="text-[#94A3B8] italic text-xs whitespace-nowrap">Chưa có người xử lý</span>;
         }
         const name = getAdminDisplayName(admin);
         const email = admin.email || "";
         return (
           <Tooltip title={email}>
-            <span className="text-xs font-semibold text-slate-700 whitespace-nowrap hover:text-teal-700">
+            <span className="text-xs font-semibold text-[#163B40] whitespace-nowrap hover:text-[#0F766E]">
               {name}
             </span>
           </Tooltip>
@@ -412,7 +417,7 @@ export default function AdminReconciliationsPage() {
         const hours = String(dateObj.getHours()).padStart(2, "0");
         const minutes = String(dateObj.getMinutes()).padStart(2, "0");
         return (
-          <span className="text-xs text-slate-500 whitespace-nowrap">
+          <span className="text-xs text-[#64748B] tabular-nums whitespace-nowrap">
             {`${day}/${month}/${year} ${hours}:${minutes}`}
           </span>
         );
@@ -422,122 +427,132 @@ export default function AdminReconciliationsPage() {
       title: "Thao tác",
       key: "actions",
       align: "center",
-      width: 100,
+      width: 110,
       render: (_, record) => (
-        <Button
-          type="text"
-          icon={<EyeOutlined />}
-          size="small"
-          className="text-teal-700 hover:text-teal-900 hover:bg-teal-50 font-medium"
+        <button
+          type="button"
           onClick={() => setSelectedRecord(record)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
         >
-          Chi tiết
-        </Button>
+          <EyeOutlined className="text-[11px]" />
+          <span>Chi tiết</span>
+        </button>
       ),
     },
   ];
 
-  const tabItems = [
-    {
-      key: "NEEDS_REVIEW",
-      label: (
-        <span className="flex items-center gap-2">
-          <span>Cần xử lý</span>
-          <Badge
-            count={tabCounts?.needsReview ?? 0}
-            style={{ backgroundColor: "#D97706" }}
-          />
-        </span>
-      ),
-    },
-    {
-      key: "IN_REVIEW",
-      label: (
-        <span className="flex items-center gap-2">
-          <span>Đang xử lý</span>
-          <Badge
-            count={tabCounts?.inReview ?? 0}
-            style={{ backgroundColor: "#2563EB" }}
-          />
-        </span>
-      ),
-    },
-    {
-      key: "RESOLVED",
-      label: (
-        <span className="flex items-center gap-2">
-          <span>Đã giải quyết</span>
-          <Badge
-            count={tabCounts?.resolved ?? 0}
-            style={{ backgroundColor: "#059669" }}
-          />
-        </span>
-      ),
-    },
-    {
-      key: "ALL",
-      label: (
-        <span className="flex items-center gap-2">
-          <span>Tất cả</span>
-          <Badge
-            count={tabCounts?.all ?? total}
-            style={{ backgroundColor: "#64748B" }}
-          />
-        </span>
-      ),
-    },
+  const statusTabs = [
+    { key: "NEEDS_REVIEW", label: "Cần xử lý", count: tabCounts?.needsReview ?? 0 },
+    { key: "IN_REVIEW", label: "Đang xử lý", count: tabCounts?.inReview ?? 0 },
+    { key: "RESOLVED", label: "Đã giải quyết", count: tabCounts?.resolved ?? 0 },
+    { key: "ALL", label: "Tất cả", count: tabCounts?.all ?? total },
   ];
 
   return (
-    <div className="space-y-6 p-6">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Title level={2} className="!mb-1 font-bold text-slate-800">
-            Hàng đợi đối soát
-          </Title>
-          <Text type="secondary" className="text-slate-500 text-sm">
-            Kiểm tra và xử lý các giao dịch thanh toán cần xác minh.
-          </Text>
-        </div>
-        <Button
-          icon={<ReloadOutlined spin={isFetching} />}
-          onClick={() => refetch()}
-          loading={isFetching}
-          className="border-slate-300 text-slate-700 hover:text-teal-700 hover:border-teal-600 rounded-lg"
-        >
-          Làm mới
-        </Button>
-      </div>
-
-      {/* Tabs */}
-      <Tabs
-        activeKey={activeTab}
-        onChange={handleTabChange}
-        items={tabItems}
-        type="card"
-        className="custom-finance-tabs font-medium"
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<AuditOutlined />}
+        title="Hàng đợi đối soát"
+        crumb="Hàng đợi đối soát"
+        description="Kiểm tra và xử lý các giao dịch thanh toán có sai lệch hoặc cần xác minh thủ công."
+        extra={
+          <Button
+            icon={<ReloadOutlined spin={isFetching} />}
+            onClick={() => refetch()}
+            loading={isFetching}
+            className="rounded-xl"
+          >
+            Làm mới
+          </Button>
+        }
       />
 
-      {/* Filter Bar */}
-      <Card bordered={false} className="shadow-sm rounded-xl border border-slate-200/80">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 items-end">
-          <div>
-            <label className="text-xs font-semibold text-slate-600 block mb-1.5">Mã đơn:</label>
-            <Input
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <AdminKpiCard
+          title="Cần xử lý"
+          value={tabCounts?.needsReview ?? 0}
+          icon={<ExclamationCircleOutlined />}
+          variant="amber"
+          onClick={() => handleTabChange("NEEDS_REVIEW")}
+        />
+        <AdminKpiCard
+          title="Đang xử lý"
+          value={tabCounts?.inReview ?? 0}
+          icon={<ClockCircleOutlined />}
+          variant="sky"
+          onClick={() => handleTabChange("IN_REVIEW")}
+        />
+        <AdminKpiCard
+          title="Đã giải quyết"
+          value={tabCounts?.resolved ?? 0}
+          icon={<CheckCircleOutlined />}
+          variant="mint"
+          onClick={() => handleTabChange("RESOLVED")}
+        />
+        <AdminKpiCard
+          title="Tổng sự vụ đối soát"
+          value={tabCounts?.all ?? total}
+          icon={<AuditOutlined />}
+          variant="teal"
+          onClick={() => handleTabChange("ALL")}
+        />
+      </div>
+
+      <AdminTableCard>
+        <div className="px-4 sm:px-5 pt-4 border-b border-[#E6F0EE] bg-white flex flex-wrap gap-2">
+          {statusTabs.map((t) => {
+            const isActive = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => handleTabChange(t.key)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-t-xl text-xs sm:text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
+                  isActive
+                    ? "border-[#0D9488] text-[#0F766E] bg-[#F5FAF9]"
+                    : "border-transparent text-[#64748B] hover:text-[#163B40]"
+                }`}
+              >
+                <span>{t.label}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                    isActive
+                      ? "bg-[#CCFBF1] text-[#0F766E]"
+                      : "bg-[#F1F5F9] text-[#64748B]"
+                  }`}
+                >
+                  {t.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <AdminFilterBar
+          title="Bộ lọc sự vụ đối soát"
+          gridClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_240px_200px_auto]"
+          hasFilter={Boolean(searchCodeInput || orderCode || reason !== "ALL" || channelKey !== "ALL")}
+          onReset={handleReset}
+          summary={
+            <>
+              Tổng số <span className="font-semibold text-[#0F766E]">{total.toLocaleString("vi-VN")}</span> sự vụ đối soát
+            </>
+          }
+        >
+          <AdminFilterField label="Mã đơn">
+            <Input.Search
               placeholder="Nhập mã đơn cần tìm..."
               value={searchCodeInput}
               onChange={(e) => setSearchCodeInput(e.target.value)}
-              onPressEnter={handleSearch}
+              onSearch={handleSearch}
               allowClear
-              className="rounded-lg"
+              className="rounded-xl"
             />
-          </div>
+          </AdminFilterField>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-600 block mb-1.5">Vấn đề phát sinh:</label>
+          <AdminFilterField label="Vấn đề phát sinh">
             <Select
-              className="w-full rounded-lg"
+              className="w-full"
               value={reason}
               onChange={(v) => {
                 setReason(v);
@@ -553,12 +568,11 @@ export default function AdminReconciliationsPage() {
                 { label: "Thành công sau khi hủy", value: "LATE_SUCCESS_AFTER_FAILED" },
               ]}
             />
-          </div>
+          </AdminFilterField>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-600 block mb-1.5">Kênh thanh toán:</label>
+          <AdminFilterField label="Kênh thanh toán">
             <Select
-              className="w-full rounded-lg"
+              className="w-full"
               value={channelKey}
               onChange={(v) => {
                 setChannelKey(v);
@@ -570,46 +584,32 @@ export default function AdminReconciliationsPage() {
                 { label: "Tài trợ", value: "DONATION" },
               ]}
             />
-          </div>
+          </AdminFilterField>
+        </AdminFilterBar>
 
-          <div className="flex gap-2">
-            <Button
-              type="primary"
-              icon={<SearchOutlined />}
-              onClick={handleSearch}
-              className="flex-1 bg-teal-600 hover:bg-teal-700 border-teal-600 rounded-lg font-medium"
-            >
-              Tìm kiếm
-            </Button>
-            <Button onClick={handleReset} className="rounded-lg">
-              Đặt lại
-            </Button>
-          </div>
+        <div className="overflow-x-auto">
+          <Table
+            rowKey="_id"
+            columns={columns}
+            dataSource={reconciliations}
+            loading={isLoading}
+            scroll={{ x: 1040 }}
+            pagination={{
+              current: page,
+              pageSize: limit,
+              total,
+              showSizeChanger: true,
+              pageSizeOptions: ["10", "15", "30", "50"],
+              onChange: (p, l) => {
+                setPage(p);
+                setLimit(l);
+              },
+              showTotal: (t) => `Tổng cộng ${t} sự vụ đối soát`,
+              className: "px-5 pb-4",
+            }}
+          />
         </div>
-      </Card>
-
-      {/* Table */}
-      <Card bordered={false} className="shadow-sm rounded-xl border border-slate-200/80 overflow-hidden">
-        <Table
-          rowKey="_id"
-          columns={columns}
-          dataSource={reconciliations}
-          loading={isLoading}
-          scroll={{ x: 1040 }}
-          pagination={{
-            current: page,
-            pageSize: limit,
-            total,
-            showSizeChanger: true,
-            pageSizeOptions: ["10", "15", "30", "50"],
-            onChange: (p, l) => {
-              setPage(p);
-              setLimit(l);
-            },
-            showTotal: (t) => `Tổng cộng ${t} sự vụ đối soát`,
-          }}
-        />
-      </Card>
+      </AdminTableCard>
 
       {/* Detail Modal */}
       <Modal
@@ -688,7 +688,7 @@ export default function AdminReconciliationsPage() {
                   Mã đơn thanh toán
                 </span>
                 <span className="text-base font-bold font-mono text-teal-700">
-                  {selectedRecord.orderCode ? `#${selectedRecord.orderCode}` : "N/A"}
+                  {selectedRecord.orderCode ? `#${selectedRecord.orderCode}` : "—"}
                 </span>
               </div>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
@@ -718,7 +718,7 @@ export default function AdminReconciliationsPage() {
                 Vấn đề phát sinh
               </div>
               <Alert
-                message={
+                title={
                   <span className="font-semibold text-slate-800">
                     {REASON_EXPLANATIONS[selectedRecord.reason]?.label || selectedRecord.reason}
                   </span>
@@ -741,7 +741,7 @@ export default function AdminReconciliationsPage() {
               <Descriptions bordered column={2} size="small">
                 <Descriptions.Item label="Mã đơn thanh toán">
                   <span className="font-mono font-bold text-teal-700">
-                    {selectedRecord.orderCode ? `#${selectedRecord.orderCode}` : "N/A"}
+                    {selectedRecord.orderCode ? `#${selectedRecord.orderCode}` : "—"}
                   </span>
                 </Descriptions.Item>
                 <Descriptions.Item label="Kênh thanh toán">
@@ -812,7 +812,7 @@ export default function AdminReconciliationsPage() {
               </div>
               {selectedRecord.status === "RESOLVED_APPROVED" && (
                 <Alert
-                  message="Giao dịch đã được xác minh hợp lệ"
+                  title="Giao dịch đã được xác minh hợp lệ"
                   description="Học viên đã được xác nhận ghi danh vào lớp học tương ứng và sự vụ đối soát đã được giải quyết dứt điểm."
                   type="success"
                   showIcon
@@ -822,7 +822,7 @@ export default function AdminReconciliationsPage() {
               {selectedRecord.status === "RESOLVED_REFUNDED" && (
                 <div className="space-y-2">
                   <Alert
-                    message="Đã xác định khoản cần hoàn"
+                    title="Đã xác định khoản cần hoàn"
                     description="Yêu cầu hoàn tiền đã được chuyển sang bộ phận hoàn tiền và kế toán. Lưu ý: Tiền chưa tự động xuất quỹ ngân hàng cho đến khi kế toán xác nhận ủy nhiệm chi thực tế."
                     type="info"
                     showIcon
@@ -851,7 +851,7 @@ export default function AdminReconciliationsPage() {
               )}
               {selectedRecord.status === "RESOLVED_IGNORED" && (
                 <Alert
-                  message="Đã đóng hồ sơ đối soát"
+                  title="Đã đóng hồ sơ đối soát"
                   description="Sự vụ đã được đánh dấu bỏ qua hoặc đóng sau khi kiểm tra không cần xử lý thêm."
                   type="info"
                   showIcon
@@ -860,7 +860,7 @@ export default function AdminReconciliationsPage() {
               {selectedRecord.status === "NEEDS_REVIEW" && (
                 <div className="space-y-2">
                   <Alert
-                    message="Chưa có kết luận"
+                    title="Chưa có kết luận"
                     description="Hồ sơ đang chờ Quản trị viên tiếp nhận và tiến hành đối soát."
                     type="warning"
                     showIcon
@@ -894,7 +894,7 @@ export default function AdminReconciliationsPage() {
               )}
               {selectedRecord.status === "IN_REVIEW" && (
                 <Alert
-                  message="Đang tiến hành đối soát"
+                  title="Đang tiến hành đối soát"
                   description="Quản trị viên đang liên hệ học viên hoặc kiểm tra dữ liệu ngân hàng để giải quyết sự vụ."
                   type="info"
                   showIcon
@@ -1001,7 +1001,7 @@ export default function AdminReconciliationsPage() {
                   className="mt-3"
                   items={selectedRecord.auditReferences.map((ref, idx) => {
                     const actionConfig = AUDIT_ACTION_MAP[ref.action || ""] || {
-                      title: ref.action || "SỰ VỤ",
+                      title: "Cập nhật hệ thống",
                       color: "blue",
                     };
                     return {
@@ -1130,7 +1130,7 @@ export default function AdminReconciliationsPage() {
               <div className="flex justify-between">
                 <span className="text-slate-500">Mã đơn thanh toán:</span>
                 <span className="font-mono font-bold text-teal-700">
-                  {selectedRecord.orderCode ? `#${selectedRecord.orderCode}` : "N/A"}
+                  {selectedRecord.orderCode ? `#${selectedRecord.orderCode}` : "—"}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -1223,7 +1223,7 @@ export default function AdminReconciliationsPage() {
                 <Alert
                   type="error"
                   showIcon
-                  message="Không thể duyệt hợp lệ cho sự vụ này"
+                  title="Không thể duyệt hợp lệ cho sự vụ này"
                   description="Giao dịch chưa xác định được đơn thanh toán hoặc tài khoản học viên (UNMATCHED). Không thể kích hoạt ghi danh khi không có đơn hàng."
                   className="text-xs"
                 />
@@ -1231,7 +1231,7 @@ export default function AdminReconciliationsPage() {
                 <Alert
                   type="error"
                   showIcon
-                  message="Không thể duyệt hợp lệ do trùng mã tham chiếu"
+                  title="Không thể duyệt hợp lệ do trùng mã tham chiếu"
                   description="Giao dịch đang có cảnh báo trùng lặp mã tham chiếu ngân hàng (REFERENCE_COLLISION). Vui lòng chọn Hoàn tiền hoặc Bỏ qua."
                   className="text-xs"
                 />
@@ -1239,7 +1239,7 @@ export default function AdminReconciliationsPage() {
                 <Alert
                   type="info"
                   showIcon
-                  message="Xác nhận ghi danh hợp lệ"
+                  title="Xác nhận ghi danh hợp lệ"
                   description="Khi xác nhận, đơn thanh toán sẽ chuyển sang COMPLETED và học viên được chính thức ghi danh vào lớp."
                   className="text-xs bg-emerald-50 border-emerald-200 text-emerald-900"
                 />
@@ -1249,7 +1249,7 @@ export default function AdminReconciliationsPage() {
               <Alert
                 type="info"
                 showIcon
-                message="Lưu ý quy trình hoàn tiền"
+                title="Lưu ý quy trình hoàn tiền"
                 description="Hệ thống sẽ tạo một Hồ sơ hoàn tiền (Refund Case) ở trạng thái Cần xem xét. Tiền trong tài khoản ngân hàng chưa bị xuất quỹ cho đến khi kế toán thực hiện ủy nhiệm chi thực tế."
                 className="text-xs bg-purple-50 border-purple-200 text-purple-900"
               />
@@ -1259,7 +1259,7 @@ export default function AdminReconciliationsPage() {
               <Alert
                 type="warning"
                 showIcon
-                message="Đóng sự vụ không xử lý tài chính"
+                title="Đóng sự vụ không xử lý tài chính"
                 description="Sự vụ sẽ được lưu trữ vào lịch sử với trạng thái Đã đóng. Không có thay đổi tài chính nào được thực hiện."
                 className="text-xs bg-amber-50 border-amber-200"
               />

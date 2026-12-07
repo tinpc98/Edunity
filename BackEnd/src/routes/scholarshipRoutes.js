@@ -2,10 +2,11 @@ const express = require("express");
 const controller = require("../controllers/scholarshipController");
 const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
+const rateLimit = require("../middlewares/rateLimit");
 
 const router = express.Router();
+const optionalAuth = authMiddleware.optionalAuth;
 const admin = [authMiddleware, requireRole("ADMIN")];
-const sponsor = [authMiddleware, requireRole("SPONSOR")];
 const student = [authMiddleware, requireRole("STUDENT")];
 const verifier = [authMiddleware, requireRole("VERIFIER", "ADMIN")];
 const studentOrAdmin = [authMiddleware, requireRole("STUDENT", "ADMIN")];
@@ -16,13 +17,23 @@ router.get("/campaigns/:id", controller.getCampaign);
 router.get("/campaigns/:id/recipients", controller.getCampaignRecipients);
 router.get("/campaigns/:id/checklist", studentOrAdmin, controller.getCampaignChecklist);
 
-// Scholarship Campaign — Admin only (BR-16). There is intentionally no POST /sponsor/campaigns.
+// Explicit Public API endpoints (/api/public/campaigns/...)
+router.get("/public/campaigns", controller.listCampaigns);
+router.get("/public/campaigns/:id", controller.getCampaign);
+router.get("/public/campaigns/:id/recipients", controller.getCampaignRecipients);
+router.post("/public/campaigns/:id/contributions", rateLimit.publicDonationCreate, optionalAuth, controller.createPublicContribution);
+router.get("/public/campaigns/:id/contributions", controller.getPublicDonationFeed);
+router.post("/public/contributions/status", rateLimit.publicContributionStatus, controller.getPublicContributionStatus);
+router.post("/public/contributions/receipt", rateLimit.publicContributionReceipt, controller.getPublicContributionReceipt);
+
+// Scholarship Campaign — Admin only (BR-16).
 router.get("/admin/campaigns", admin, controller.adminListCampaigns);
 router.post("/admin/campaigns", admin, controller.createCampaign);
 router.get("/admin/campaigns/:id", admin, controller.adminGetCampaign);
 router.patch("/admin/campaigns/:id", admin, controller.updateCampaign);
 router.delete("/admin/campaigns/:id", admin, controller.deleteCampaign);
 router.put("/admin/campaigns/:id/checklist", admin, controller.updateCampaignChecklist);
+router.patch("/admin/campaigns/:id/priority-policy", admin, controller.updateCampaignPriorityPolicy);
 router.post("/admin/campaigns/:id/publish", admin, controller.publishCampaign);
 router.post("/admin/campaigns/:id/close", admin, controller.closeCampaign);
 router.post("/admin/campaigns/:id/reopen", admin, controller.reopenCampaign);
@@ -35,11 +46,31 @@ router.post("/admin/campaigns/:id/resume-applications", admin, controller.resume
 router.post("/admin/campaigns/:id/close-applications", admin, controller.closeApplications);
 router.post("/admin/campaigns/:id/reconcile-funding", admin, controller.reconcileCampaignFunding);
 router.get("/admin/campaigns/:id/contributions", admin, controller.adminListContributions);
+router.get("/admin/contributions", admin, controller.adminListAllContributions);
+router.patch("/admin/contributions/:id/moderate", admin, controller.adminModerateContribution);
+router.post("/admin/contributions/:id/sync", admin, controller.adminSyncContribution);
 
-// Sponsor Contribution
-router.post("/campaigns/:id/contributions", sponsor, controller.createContribution);
-router.get("/sponsor/contributions", sponsor, controller.getMyContributions);
-router.get("/sponsor/campaigns/:id/impact", sponsor, controller.getCampaignImpact);
+// Public / Authenticated Contributions (no role SPONSOR required)
+router.post("/campaigns/:id/contributions", rateLimit.publicDonationCreate, optionalAuth, controller.createPublicContribution);
+router.get("/campaigns/:id/contributions", controller.getPublicDonationFeed);
+
+// Legacy sponsor endpoints (retired under Prompt 03.1 — all roles receive 403)
+router.get("/sponsor/contributions", authMiddleware, (req, res) => {
+  return res.status(403).json({
+    success: false,
+    error: "SPONSOR_PORTAL_RETIRED",
+    message: "Phân hệ Nhà tài trợ đã được tích hợp công khai. Vui lòng truy cập trang Từ thiện & Học bổng.",
+    redirectUrl: "/charity",
+  });
+});
+router.get("/sponsor/campaigns/:id/impact", authMiddleware, (req, res) => {
+  return res.status(403).json({
+    success: false,
+    error: "SPONSOR_PORTAL_RETIRED",
+    message: "Phân hệ Nhà tài trợ đã được tích hợp công khai. Vui lòng truy cập trang Từ thiện & Học bổng.",
+    redirectUrl: "/charity",
+  });
+});
 
 // Scholarship — Student
 router.post("/campaigns/:id/applications", student, controller.applyForScholarship);

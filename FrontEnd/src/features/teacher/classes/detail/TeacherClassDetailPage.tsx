@@ -437,7 +437,7 @@ export default function TeacherClassDetailPage() {
           <span className="font-semibold text-gray-800">{progressOfTeaching}%</span>
         </div>
         <Progress percent={progressOfTeaching} showInfo={false} strokeColor="#0d9488" aria-label="Tiến độ giảng dạy" />
-        <div className="grid grid-cols-3 gap-4 mt-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
           <div>
             <div className="text-sm text-gray-500">Đã hoàn thành</div>
             <div className="text-xl font-bold text-emerald-600">{completedCount}</div>
@@ -670,9 +670,9 @@ export default function TeacherClassDetailPage() {
       case "SCHOLARSHIP":
         return <Tag color="green">Học bổng</Tag>;
       case "MIXED":
-        return <Tag color="purple">Hỗn hợp</Tag>;
+        return <Tag color="cyan">Hỗn hợp</Tag>;
       default:
-        return <Tag>{source}</Tag>;
+        return <Tag>Khác</Tag>;
     }
   };
 
@@ -681,13 +681,13 @@ export default function TeacherClassDetailPage() {
       case "CONFIRMED":
         return <Tag color="success">Đã xác nhận</Tag>;
       case "COMPLETED":
-        return <Tag color="purple">Đã hoàn thành</Tag>;
+        return <Tag color="blue">Đã hoàn thành</Tag>;
       case "PENDING":
         return <Tag color="warning">Chờ xử lý</Tag>;
       case "CANCELLED":
         return <Tag color="default">Đã hủy</Tag>;
       default:
-        return <Tag>{status}</Tag>;
+        return <Tag>Khác</Tag>;
     }
   };
 

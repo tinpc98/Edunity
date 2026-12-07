@@ -49,6 +49,27 @@ import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 const { Option } = Select;
 const { TextArea } = Input;
 
+const USER_ROLE_LABELS: Record<string, string> = {
+  ADMIN: "Quản trị viên",
+  TEACHER: "Giáo viên",
+  STUDENT: "Học sinh",
+  VERIFIER: "Đối tác xác minh",
+  SPONSOR: "Nhà tài trợ",
+};
+
+const USER_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: "Đang hoạt động",
+  SUSPENDED: "Tạm ngưng",
+  BANNED: "Đã khóa",
+};
+
+const TEACHER_VERIFICATION_LABELS: Record<string, string> = {
+  VERIFIED: "Đã xác minh",
+  PENDING: "Chờ duyệt",
+  REJECTED: "Bị từ chối",
+  UNVERIFIED: "Chưa xác minh",
+};
+
 export default function AdminUsersPage() {
   const queryClient = useQueryClient();
   const { user: currentAdmin } = useAuthStore();
@@ -150,7 +171,9 @@ export default function AdminUsersPage() {
     mutationFn: ({ id, payload }: { id: string; payload: { status: SettableUserStatus; reason?: string } }) =>
       adminUserService.updateUserStatus(id, payload),
     onSuccess: (updatedUser) => {
-      message.success(`Đã cập nhật trạng thái người dùng thành ${updatedUser.status}`);
+      message.success(
+        `Đã cập nhật trạng thái người dùng thành "${USER_STATUS_LABELS[updatedUser.status] || updatedUser.status}"`
+      );
       setStatusModalUser(null);
       statusForm.resetFields();
       queryClient.invalidateQueries({ queryKey: adminUserKeys.all });
@@ -226,15 +249,19 @@ export default function AdminUsersPage() {
       key: "role",
       width: 150,
       render: (role: UserRole, record: AdminUserListItem) => {
+        const roleKey = role as string;
         let roleType: "teal" | "purple" | "warning" | "error" | "info" = "info";
         let label = "Học viên";
-        if (role === "TEACHER") {
+        if (roleKey === "TEACHER") {
           roleType = "teal";
           label = "Giáo viên";
-        } else if (role === "SPONSOR") {
+        } else if (roleKey === "VERIFIER") {
+          roleType = "teal";
+          label = "Đối tác xác minh";
+        } else if (roleKey === "SPONSOR") {
           roleType = "warning";
           label = "Nhà tài trợ";
-        } else if (role === "ADMIN") {
+        } else if (roleKey === "ADMIN") {
           roleType = "error";
           label = "Quản trị viên";
         }
@@ -449,9 +476,11 @@ export default function AdminUsersPage() {
         )}
 
         {(!isError || data) && (
+          <div className="overflow-x-auto">
           <Table
             rowKey="id"
             columns={columns}
+            scroll={{ x: 980 }}
             dataSource={data?.items || []}
             loading={isLoading}
             pagination={{
@@ -471,6 +500,7 @@ export default function AdminUsersPage() {
               ),
             }}
           />
+          </div>
         )}
       </AdminTableCard>
 
@@ -506,24 +536,24 @@ export default function AdminUsersPage() {
                 </h2>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#CCFBF1] text-[#0F766E] border border-[#99F6E4] text-[10px] font-bold tracking-wide">
                   <SafetyCertificateOutlined className="text-[11px]" />
-                  HỒ SƠ HỆ THỐNG V3
+                  HỒ SƠ THÀNH VIÊN
                 </span>
               </div>
               <p className="text-xs text-[#64748B] flex items-center gap-1.5 mt-1">
                 <span>Hồ sơ thành viên</span>
                 <span className="text-slate-300">•</span>
-                <span className="text-[#0F766E] font-semibold">Hệ thống Edunity Core V3</span>
+                <span className="text-[#0F766E] font-semibold">Hệ thống Edunity</span>
               </p>
             </div>
           </div>
 
-          {/* Close Action with Esc Indicator */}
+          {/* Close Action */}
           <button
             onClick={() => setSelectedUserId(null)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0F8F6] text-[#334155] hover:bg-[#E5F5F1] hover:text-[#0F766E] transition-all cursor-pointer border border-[#D6E5E2]"
           >
             <span className="text-[10px] font-bold tracking-wider uppercase text-[#64748B]">
-              Esc
+              Đóng
             </span>
             <CloseOutlined className="text-xs" />
           </button>
@@ -583,7 +613,7 @@ export default function AdminUsersPage() {
                           {userDetail.fullName || "Chưa cập nhật họ tên"}
                         </h3>
                         <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-white font-bold text-[10px] tracking-wide uppercase backdrop-blur-md">
-                          {userDetail.role}
+                          {USER_ROLE_LABELS[userDetail.role] || userDetail.role}
                         </span>
                       </div>
                       <p className="text-xs sm:text-sm text-teal-100 flex items-center gap-1.5 font-medium">
@@ -731,8 +761,8 @@ export default function AdminUsersPage() {
                           )}
                           <span className="font-bold text-xs uppercase tracking-wide">
                             {userDetail.status === "BANNED"
-                              ? "Tài khoản đang bị khóa (BANNED)"
-                              : "Tài khoản đang tạm ngưng (SUSPENDED)"}
+                              ? "Tài khoản đang bị khóa vĩnh viễn"
+                              : "Tài khoản đang bị tạm ngưng"}
                           </span>
                         </div>
                         {userDetail.statusChangedAt && (
@@ -774,7 +804,7 @@ export default function AdminUsersPage() {
                     <div className="flex items-center gap-2">
                       <BookOutlined className="text-[#0F766E] text-base" />
                       <h4 className="text-sm font-bold text-[#163B40]">
-                        2. Hồ sơ vai trò: {userDetail.role}
+                        2. Hồ sơ vai trò: {USER_ROLE_LABELS[userDetail.role] || userDetail.role}
                       </h4>
                     </div>
                   </div>
@@ -789,10 +819,15 @@ export default function AdminUsersPage() {
                             </span>
                             <div className="mt-1">
                               <AdminStatusBadge
-                                label={userDetail.profile.verificationStatus || "CHƯA XÁC THỰC"}
+                                label={
+                                  TEACHER_VERIFICATION_LABELS[userDetail.profile.verificationStatus || ""] ||
+                                  "Chưa xác minh"
+                                }
                                 type={
                                   userDetail.profile.verificationStatus === "VERIFIED"
                                     ? "success"
+                                    : userDetail.profile.verificationStatus === "REJECTED"
+                                    ? "error"
                                     : "warning"
                                 }
                                 pulse={userDetail.profile.verificationStatus === "VERIFIED"}
@@ -1181,7 +1216,7 @@ export default function AdminUsersPage() {
               onClick={() => setSelectedUserId(null)}
               className="px-4 py-2 rounded-xl bg-white border border-[#D6E5E2] hover:bg-[#E5F5F1] text-[#163B40] text-xs font-bold transition-colors cursor-pointer"
             >
-              Đóng (Esc)
+              Đóng cửa sổ
             </button>
           </div>
         </div>

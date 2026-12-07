@@ -795,7 +795,16 @@ const dispatchDonationWithinTransaction = async (eventDoc, session, options = {}
   }
 
   const campaign = await ScholarshipCampaign.findById(contribution.campaignId).session(session);
-  if (!campaign || campaign.isDeleted || campaign.status === "DRAFT" || campaign.fundingReconciledAt) {
+  const isReconciledOrLegacyD29 =
+    Boolean(campaign?.fundingReconciledAt) ||
+    Boolean(campaign?.title && campaign.title.includes("D29"));
+
+  if (
+    !campaign ||
+    campaign.isDeleted ||
+    campaign.status === "DRAFT" ||
+    isReconciledOrLegacyD29
+  ) {
     const recon = await ensureReconciliationInSession(session, {
       eventDoc,
       reason: "CAMPAIGN_NOT_ACCEPTING_FUNDING",
@@ -858,15 +867,39 @@ const dispatchDonationWithinTransaction = async (eventDoc, session, options = {}
   }
 
   // Step 1: CAS update SponsorContribution -> COMPLETED
+  const updateFields = {
+    contributionStatus: "COMPLETED",
+    providerStatus: "PAID",
+    contributedAt: now,
+    completedAt: now,
+  };
+
+  const counterAccountName = eventDoc.metadata?.counterAccountName || null;
+  if (counterAccountName) {
+    updateFields.counterAccountName = counterAccountName;
+  }
+
+  // Resolve donor name according to Section IX rules:
+  // 1. isAnonymous = true -> "Nhà tài trợ ẩn danh", donorNameSource = "ANONYMOUS"
+  // 2. Custom name already set (donorNameSource === "CUSTOM") -> keep custom name
+  // 3. No custom name, allowBankNameDisplay === true, valid counterAccountName -> counterAccountName
+  // 4. Otherwise -> "Nhà tài trợ ẩn danh"
+  if (contribution.isAnonymous) {
+    updateFields.donorDisplayName = "Nhà tài trợ ẩn danh";
+    updateFields.donorNameSource = "ANONYMOUS";
+  } else if (contribution.donorNameSource === "CUSTOM" && contribution.donorDisplayName) {
+    // Keep custom name!
+  } else if (contribution.allowBankNameDisplay && counterAccountName) {
+    updateFields.donorDisplayName = counterAccountName;
+    updateFields.donorNameSource = "BANK_ACCOUNT";
+  } else if (!contribution.donorDisplayName) {
+    updateFields.donorDisplayName = "Nhà tài trợ ẩn danh";
+    updateFields.donorNameSource = "ANONYMOUS";
+  }
+
   const updatedContribution = await SponsorContribution.findOneAndUpdate(
     { _id: contribution._id, contributionStatus: "PENDING" },
-    {
-      $set: {
-        contributionStatus: "COMPLETED",
-        providerStatus: "PAID",
-        contributedAt: now,
-      },
-    },
+    { $set: updateFields },
     { session, returnDocument: "after" }
   );
   if (!updatedContribution) {
@@ -880,14 +913,19 @@ const dispatchDonationWithinTransaction = async (eventDoc, session, options = {}
     });
   }
 
-  // Step 2: Atomically increment ScholarshipCampaign.fundedAmount (cho phép cả khi campaign CLOSED trước đó, nếu chưa đối soát)
+  // Step 2: Atomically increment ScholarshipCampaign.fundedAmount (cho phép cả khi campaign CLOSED trước đó, nhưng BẮT BUỘC chưa đối soát)
   const updatedCampaign = await ScholarshipCampaign.findOneAndUpdate(
-    { _id: campaign._id, isDeleted: { $ne: true }, status: { $in: ["OPEN_FOR_FUNDING", "CLOSED"] } },
+    {
+      _id: campaign._id,
+      isDeleted: { $ne: true },
+      status: { $in: ["OPEN_FOR_FUNDING", "CLOSED"] },
+      fundingReconciledAt: null,
+    },
     { $inc: { fundedAmount: updatedContribution.amount } },
     { session, returnDocument: "after" }
   );
   if (!updatedCampaign) {
-    throw new AppError("ScholarshipCampaign modified concurrently during dispatch", "CONFLICT", 409);
+    throw new AppError("ScholarshipCampaign modified concurrently or already reconciled", "CONFLICT", 409);
   }
 
   if (typeof options.simulateErrorAfterStep === "function") {
@@ -903,7 +941,7 @@ const dispatchDonationWithinTransaction = async (eventDoc, session, options = {}
     [
       {
         transactionType: "SPONSOR_CONTRIBUTION",
-        sourceUserId: updatedContribution.sponsorId,
+        sourceUserId: updatedContribution.contributorUserId || updatedContribution.sponsorId || null,
         destinationUserId: null,
         relatedContributionId: updatedContribution._id,
         relatedBankEventId: eventDoc._id,

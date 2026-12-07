@@ -11,6 +11,7 @@ router.post("/reset-password", rateLimit.resetPassword, devAuthController.resetP
 router.post("/refresh", rateLimit.refresh, devAuthController.refresh);
 router.post("/logout", devAuthController.logout);
 router.get("/me", authMiddleware, devAuthController.getMe);
+router.post("/change-password", authMiddleware, devAuthController.changePassword);
 
 // Test-suite shortcut only: "dev-<userId>" tokens are accepted nowhere else
 router.post("/dev-login", (req, res, next) => {

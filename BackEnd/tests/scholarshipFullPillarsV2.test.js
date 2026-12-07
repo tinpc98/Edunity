@@ -153,6 +153,7 @@ beforeEach(async () => {
   await createUser("teacher", "TEACHER");
 
   campaign = await ScholarshipCampaign.create({
+    verificationWorkflow: "LEGACY_DIRECT",
     createdBy: users.adminIntake._id,
     title: "Chiến dịch Học bổng Tiếp sức 2026",
     targetBudget: 10000000,
@@ -320,6 +321,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Reconciliation: pending contributions block reconciliation, auto-expires expired checkouts, metrics include unallocatedRemainder & subslotRemainder", async () => {
       // 1. Create a closed campaign with 7M donation (3 slots of 2M + 1M remainder)
       const recCampaign = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Đối Soát Chốt Suất",
         targetBudget: 10000000,
@@ -424,6 +426,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Post-reconciliation refund reduces grantable funding below official slot and rolls back approval", async () => {
       // 1. Campaign with 2M confirmed, reconciled to 1 slot
       const refundCamp = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Hoàn Tiền Sau Đối Soát",
         targetBudget: 2000000,
@@ -517,6 +520,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Two sponsors (5M + 3M), full refund 5M -> net 3M; allocate 2M (use 500k) -> remaining 1M; replay refund does not change balance", async () => {
       // 1. Setup isolated campaign
       const flowCamp = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Dòng Tiền Hai Nhà Tài Trợ",
         targetBudget: 10000000,
@@ -669,6 +673,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Target 50 slots, eligible fund 160M -> projected 80 slots; lock snapshot 80 slots; post-lock funding & refund tests", async () => {
       // 1. Campaign: target 50 slots, award 2M/slot, 160M funded
       const lockCamp = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch 50 Suất Mục Tiêu",
         targetBudget: 100000000,
@@ -790,6 +795,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
 
     test("Unverified contribution lacking orderCode & paymentReference is excluded from eligible funding and flagged in reconciliation flow", async () => {
       const snapCamp = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Có Khoản Tài Trợ Chưa Đủ Căn Cứ",
         targetBudget: 4000000,
@@ -948,6 +954,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
 
     test("Dossier checklist validation: missing mandatory checklist item blocks approval (409 DOSSIER_CHECKLIST_INCOMPLETE)", async () => {
       const campWithDocs = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Yêu cầu Giấy tờ",
         targetBudget: 10000000,
@@ -1002,6 +1009,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
 
     test("Mandatory document in PENDING blocks approveApplication (409 DOSSIER_CHECKLIST_INCOMPLETE) even if status is DOSSIER_VERIFIED; fund/slots intact; optional doc PENDING does not block and preserves PENDING status after grant", async () => {
       const campChecklist = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Kiểm tra Minh chứng & Tùy chọn",
         targetBudget: 10000000,
@@ -1123,6 +1131,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
 
     test("E2E Full Lifecycle across UI/API: Pagination search -> NEED_MORE_INFORMATION -> Resubmit -> SUBMITTED (pending review, approve blocked) -> Admin reviews doc -> DOSSIER_VERIFIED -> Admin approves -> APPROVED with matching counts", async () => {
       const campLifecycle = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Vòng đời E2E",
         targetBudget: 20000000,
@@ -1444,6 +1453,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("OFFICIAL_SLOTS_EXHAUSTED returned when official slots are exhausted even if campaign has unallocated surplus fund", async () => {
       // Campaign has 4M net fund, but officialSlotCount is locked at 1
       const slotCamp = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Hết Suất Chính Thức",
         targetBudget: 4000000,
@@ -1921,6 +1931,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Dynamic awardAmountPerStudent: grants exact dynamic award amount of campaign (1.5M vs 3M), not fixed 2M", async () => {
       // 1. Campaign A: 1.5M/slot
       const camp15M = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch 1.5M",
         targetBudget: 15000000,
@@ -1961,6 +1972,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
 
       // 2. Campaign B: 3M/slot
       const camp3M = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch 3M",
         targetBudget: 30000000,
@@ -2525,12 +2537,13 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
       expect(resReUse.paymentSource).toBe("SCHOLARSHIP");
 
       // F. Co-pay completed lifecycle:
-      // Create another 2.5M class and another scholarship with 1M
+      // Create another 2.5M class and another scholarship with 1M for student2 on same campaign
       const scholarshipCopay = await Scholarship.create({
         campaignId: campaign._id,
         applicationId: new mongoose.Types.ObjectId(),
-        studentId: users.student1._id,
+        studentId: users.student2._id,
         code: "SCH-2026-COPAY",
+        benefitScope: "ALL_COURSES",
         allocatedAmount: 1000000,
         remainingAmount: 1000000,
         validFrom: new Date(Date.now() - 86400000),
@@ -2554,7 +2567,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
       });
 
       const enrollment4 = await Enrollment.create({
-        studentId: users.student1._id,
+        studentId: users.student2._id,
         classId: class4._id,
         courseId: course._id,
         teacherId: users.teacher._id,
@@ -2565,7 +2578,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
       });
 
       await scholarshipPaymentService.payWithScholarship(
-        users.student1._id,
+        users.student2._id,
         enrollment4._id,
         scholarshipCopay._id,
       );
@@ -2599,6 +2612,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Public transparency: blocked before publication date, minor requires guardian consent, PII masked", async () => {
       // 1. Campaign with future publication date -> BLOCKED from disclosing recipients
       const futureCampaign = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Chưa Công Bố",
         targetBudget: 5000000,
@@ -2801,6 +2815,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
 
     test("Campaign default configuration: paperDeliveryGraceDays defaults to 5, priorityCriteria is empty, no arbitrary auto-defaults", async () => {
       const newCamp = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Cấu Hình Mặc Định",
         targetBudget: 2000000,
@@ -2818,6 +2833,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Public recipients gate: only granted students with active consent after publication date are public; minors require guardian consent; revoking consent removes from list but keeps scholarship intact; whitelist excludes CCCD/phone/address", async () => {
       // 1. Create campaign with publication date in the FUTURE
       const campPub = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Minh Bạch Công Khai",
         targetBudget: 10000000,
@@ -2954,6 +2970,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Atomic approve checks net funded, allocated amount, reconciled budget, and official slots simultaneously: correctly handles 5M+3M minus 5M refund, slots exhausted, fund exhausted, and concurrent last-slot contention", async () => {
       // 1. Fresh campaign: 2M per slot, targetBudget 6M, expectedSlots 3
       const campBudget = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Quỹ Đối Soát 8M Hoàn 5M",
         targetBudget: 6000000,
@@ -3006,6 +3023,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
 
       // Concurrency contention test on the last slot of a 1-slot campaign
       const campRace = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Tranh Suất Cuối Concurrency",
         targetBudget: 2000000,
@@ -3053,6 +3071,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
 
     test("Supplementary reconciliation: Admin can create a new snapshot with supersedesId linked to historical snapshot; expectedSlots is preserved; approved-pending refunds are excluded from allocatable funds", async () => {
       const campReconcile = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Chốt Bổ Sung Đợt 2",
         targetBudget: 10000000,
@@ -3148,6 +3167,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Campaign lifecycle & paper policy: closing funding does not close application portal if applicationEnd is in future; physical receipt after deadline is rejected; co-pay release never reactivates an expired scholarship", async () => {
       // 1. Closing funding does not close application portal if applicationEnd is in future
       const campLifecycle = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Hạn Hồ Sơ Sau Hạn Tài Trợ",
         targetBudget: 4000000,
@@ -3173,6 +3193,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
       // 2. Physical paper dossier arriving after applicationEnd is rejected
       const paperDossierService = require("../src/services/paperDossierService");
       const pastCamp = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Đã Hết Hạn Hồ Sơ",
         targetBudget: 2000000,
@@ -3456,6 +3477,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Refund status transition verification: 8M gross, 5M pending refund reserves allocatable to 3M, completed transfer preserves 3M, cancellation returns 8M, idempotent re-calling", async () => {
       // Create campaign with target 10M, award 2M per student
       const refCampaign = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Hoàn tiền Kiểm chứng",
         targetBudget: 10000000,
@@ -3703,6 +3725,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
       // --- THỬ HỦY YÊU CẦU HOÀN TIỀN (CANCELLATION) ---
       // Tạo một ca hoàn tiền mới 5M trên một campaign khác 8M
       const cancelCampaign = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Hủy Yêu Cầu Hoàn Tiền",
         targetBudget: 10000000,
@@ -4191,6 +4214,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Cấu hình tiêu chí ưu tiên mới, loại trừ cùng nhóm và kiểm tra xác minh minh chứng", async () => {
       // Tạo chiến dịch với bộ tiêu chí ưu tiên mới
       const campaignWithCriteria = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Ưu tiên Vùng cao 2026",
         targetBudget: 20000000,
@@ -4369,6 +4393,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("Hồ sơ điểm cao nhưng thiếu minh chứng bắt buộc vẫn bị chặn phê duyệt", async () => {
       // Chiến dịch có minh chứng bắt buộc HOC_BA
       const campWithDoc = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminIntake._id,
         title: "Chiến dịch Yêu cầu Học bạ 2026",
         targetBudget: 10000000,
@@ -4514,6 +4539,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     beforeEach(async () => {
       const now = Date.now();
       testDraftCampaign = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminApprover._id,
         title: "Chiến dịch Nháp Test Deletion",
         targetBudget: 10000000,
@@ -4523,6 +4549,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
       });
 
       testActiveCampaign = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminApprover._id,
         title: "Chiến dịch Hoạt Động Test Lifecycle",
         targetBudget: 20000000,
@@ -4847,6 +4874,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("TC-LIFE-12: deleteDraftCampaign safeguards payment intents and guardian consents", async () => {
       // Tạo draft campaign
       const draft = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminApprover._id,
         title: "Chiến dịch nháp kiểm tra bảo vệ thanh toán",
         targetBudget: 10000000,
@@ -4916,6 +4944,7 @@ describe("EDUNITY V3 — 4 Pillars Charity & Scholarship Subsystem Verification"
     test("TC-LIFE-13: PayOS webhook credits pre-existing donation even when campaign is CLOSED, and routes to reconciliation if already reconciled", async () => {
       // Tạo campaign CLOSED nhưng chưa đối soát
       const closedCampaign = await ScholarshipCampaign.create({
+        verificationWorkflow: "LEGACY_DIRECT",
         createdBy: users.adminApprover._id,
         title: "Chiến dịch đã đóng nhưng chưa đối soát",
         targetBudget: 20000000,

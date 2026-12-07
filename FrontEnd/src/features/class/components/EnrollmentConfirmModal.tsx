@@ -138,16 +138,16 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
         <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 space-y-2 text-xs">
           <div className="text-sm font-bold text-slate-900">{item.title}</div>
           <div className="text-slate-600 flex items-center gap-2">
-            <UserOutlined className="text-indigo-600" />
+            <UserOutlined className="text-[#0D9488]" />
             <span>Giáo viên: <strong>{item.teacherName}</strong></span>
           </div>
           <div className="text-slate-600 flex items-center gap-2">
-            <ClockCircleOutlined className="text-indigo-600" />
+            <ClockCircleOutlined className="text-[#0D9488]" />
             <span>Lịch học: <strong>{formatScheduleEntries(item.schedule).join(", ") || "Đang cập nhật"}</strong></span>
           </div>
           <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
             <span className="text-slate-500 font-medium">Học phí:</span>
-            <span className={`font-black text-sm ${isFree ? "text-emerald-600" : "text-indigo-600"}`}>
+            <span className={`font-black text-sm ${isFree ? "text-emerald-600" : "text-[#0F766E]"}`}>
               {item.formattedPrice}
             </span>
           </div>
@@ -170,12 +170,12 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
               <div
                 className={`p-3 rounded-xl border transition-all cursor-pointer ${
                   paymentChoice === "SCHOLARSHIP"
-                    ? "border-indigo-500 bg-indigo-50/40"
+                    ? "border-[#0D9488] bg-[#F0F8F6]"
                     : "border-slate-200 bg-white"
                 }`}
                 onClick={() => setPaymentChoice("SCHOLARSHIP")}
               >
-                <Radio value="SCHOLARSHIP" className="font-semibold text-xs text-indigo-900">
+                <Radio value="SCHOLARSHIP" className="font-semibold text-xs text-[#163B40]">
                   Sử dụng học bổng ({usableScholarships.length} học bổng khả dụng)
                 </Radio>
 
@@ -199,7 +199,7 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
                     )}
 
                     {selectedScholarship && (
-                      <div className="p-3 bg-white rounded-lg border border-indigo-100 space-y-1.5">
+                      <div className="p-3 bg-white rounded-lg border border-[#D6E5E2] space-y-1.5">
                         <div className="flex justify-between text-slate-600">
                           <span>Số dư học bổng:</span>
                           <span className="font-semibold text-slate-800">
@@ -213,7 +213,7 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
                           </span>
                         </div>
                         <div className="flex justify-between pt-1 border-t border-slate-100">
-                          <span className="font-bold text-slate-800">Cần thanh toán (Co-pay):</span>
+                          <span className="font-bold text-slate-800">Phần còn lại cần đóng:</span>
                           <span className={`font-black text-sm ${copayAmount > 0 ? "text-amber-600" : "text-emerald-600"}`}>
                             {formatVND(copayAmount)}
                           </span>
@@ -221,11 +221,11 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
                         <div className="pt-1">
                           {copayAmount === 0 ? (
                             <Tag color="success" className="font-bold border-none text-[10px]">
-                              TÀI TRỢ 100% (FULL SCHOLARSHIP) - MIỄN HỌC PHÍ
+                              TÀI TRỢ 100% - MIỄN HỌC PHÍ
                             </Tag>
                           ) : (
                             <Tag color="warning" className="font-bold border-none text-[10px]">
-                              ĐỒNG CHI TRẢ (MIXED CO-PAY) - THANH TOÁN {formatVND(copayAmount)}
+                              ĐỒNG CHI TRẢ - THANH TOÁN {formatVND(copayAmount)}
                             </Tag>
                           )}
                         </div>
@@ -238,7 +238,7 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
               <div
                 className={`p-3 rounded-xl border transition-all cursor-pointer ${
                   paymentChoice === "DIRECT"
-                    ? "border-indigo-500 bg-indigo-50/40"
+                    ? "border-[#0D9488] bg-[#F0F8F6]"
                     : "border-slate-200 bg-white"
                 }`}
                 onClick={() => setPaymentChoice("DIRECT")}
@@ -253,8 +253,8 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
           <Alert
             type="info"
             showIcon
-            message="Chính sách giữ chỗ (Seat Hold)"
-            description="Sau khi xác nhận, hệ thống sẽ tạm giữ chỗ cho bạn trong thời gian giữ chỗ để bạn tiến hành thanh toán học phí."
+            message="Chính sách giữ chỗ"
+            description="Sau khi xác nhận, hệ thống sẽ tạm giữ chỗ cho bạn trong thời gian quy định để bạn hoàn tất thanh toán học phí."
             className="text-xs rounded-xl"
           />
         )}
@@ -275,7 +275,7 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
             className={`text-xs font-semibold h-9 px-5 rounded-lg border-none ${
               isFree || (paymentChoice === "SCHOLARSHIP" && copayAmount === 0)
                 ? "bg-emerald-600 hover:bg-emerald-700"
-                : "bg-indigo-600 hover:bg-indigo-700"
+                : "bg-[#0D9488] hover:bg-[#0F766E]"
             }`}
           >
             {isFree
@@ -333,7 +333,7 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
                   : ROUTES.STUDENT.ENROLLMENTS
               );
             }}
-            className="bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold h-9 px-5 rounded-lg border-none"
+            className="bg-[#0D9488] hover:bg-[#0F766E] text-xs font-semibold h-9 px-5 rounded-lg border-none"
           >
             {successModalData?.enrollmentStatus === "CONFIRMED"
               ? "Đến Lớp học của tôi"

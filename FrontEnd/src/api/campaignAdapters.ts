@@ -47,6 +47,7 @@ export function adaptCampaign(raw: ApiScholarshipCampaign): ScholarshipCampaign 
 
   return {
     id: raw._id || (raw as any).id,
+    verificationWorkflow: raw.verificationWorkflow,
     createdBy: typeof raw.createdBy === "object" ? raw.createdBy._id || raw.createdBy.id : String(raw.createdBy || ""),
     updatedBy: raw.updatedBy ? (typeof raw.updatedBy === "object" ? raw.updatedBy._id : String(raw.updatedBy)) : null,
     title: raw.title || "",
@@ -80,6 +81,8 @@ export function adaptCampaign(raw: ApiScholarshipCampaign): ScholarshipCampaign 
     applicationStart: raw.applicationStart || null,
     applicationEnd: raw.applicationEnd || null,
     status: raw.status || "DRAFT",
+    awardStatus: raw.awardStatus || "NOT_STARTED",
+    isReportPublished: Boolean(raw.isReportPublished),
     createdAt: raw.createdAt || new Date().toISOString(),
     updatedAt: raw.updatedAt,
     availableFund,

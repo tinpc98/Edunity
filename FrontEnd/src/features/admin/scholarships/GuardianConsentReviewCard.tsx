@@ -8,6 +8,16 @@ import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
 
 const QUERY_KEY = ["admin-guardian-consents", "PENDING"];
 
+const RELATIONSHIP_LABELS: Record<string, string> = {
+  FATHER: "Cha",
+  MOTHER: "Mẹ",
+  GRANDPARENT: "Ông / Bà",
+  RELATIVE: "Người thân",
+  LEGAL_GUARDIAN: "Người giám hộ hợp pháp",
+  TEACHER: "Giáo viên chủ nhiệm",
+  OTHER: "Khác",
+};
+
 /** AID-08: consent forms signed by guardians of students under 18, awaiting Admin confirmation. */
 export default function GuardianConsentReviewCard() {
   const { message } = AntdApp.useApp();
@@ -45,7 +55,7 @@ export default function GuardianConsentReviewCard() {
 
   return (
     <Card
-      className="rounded-2xl border-slate-200"
+      className="rounded-2xl border-[#D6E5E2] shadow-sm"
       title={
         <span className="flex items-center gap-2">
           <SafetyCertificateOutlined className="text-teal-700" /> Giấy đồng thuận phụ huynh chờ xác nhận
@@ -75,7 +85,18 @@ export default function GuardianConsentReviewCard() {
                 </div>
               ),
             },
-            { title: "Phụ huynh", render: (_, c) => <div className="text-xs"><div>{c.guardian.fullName} ({c.guardian.relationship})</div><div>{c.guardian.phone}</div></div> },
+            {
+              title: "Phụ huynh",
+              render: (_, c) => (
+                <div className="text-xs">
+                  <div>
+                    {c.guardian.fullName} (
+                    {RELATIONSHIP_LABELS[c.guardian.relationship] || "Người giám hộ"})
+                  </div>
+                  <div>{c.guardian.phone}</div>
+                </div>
+              ),
+            },
             { title: "Chia sẻ câu chuyện", render: (_, c) => (c.allowPublicStory ? <Tag color="blue">Có</Tag> : <Tag>Không</Tag>) },
             { title: "Gửi lúc", render: (_, c) => dayjs(c.submittedAt).format("DD/MM/YYYY HH:mm") },
             {

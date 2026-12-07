@@ -87,7 +87,7 @@ export const CreateReviewModal: React.FC<CreateReviewModalProps> = ({
           type="primary"
           onClick={handleSubmit}
           loading={createMutation.isPending}
-          className="bg-indigo-600 hover:bg-indigo-700"
+          className="bg-[#0D9488] hover:bg-[#0F766E] border-none"
         >
           Gửi đánh giá
         </Button>,

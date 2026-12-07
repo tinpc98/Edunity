@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Typography,
-  Card,
   Table,
   Tag,
   Button,
@@ -19,10 +17,8 @@ import {
   FileTextOutlined,
   ReloadOutlined,
   EyeOutlined,
-  SearchOutlined,
   CopyOutlined,
   CheckCircleOutlined,
-  ExclamationCircleOutlined,
   ClockCircleOutlined,
 } from "@ant-design/icons";
 import { financeService, financeKeys } from "../../../services/finance.service";
@@ -32,8 +28,9 @@ import {
   TRANSACTION_TYPE_COLORS,
   formatVND,
 } from "../../../types/payment";
-
-const { Title, Text } = Typography;
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 
 const getUserDisplayName = (user: any): string => {
   if (!user) return "";
@@ -139,26 +136,16 @@ export default function AdminTransactionsPage() {
       width: 190,
       render: (_, record) => {
         const refCode = getReferenceCode(record);
-        const isOrderNumber = refCode.startsWith("#");
-        const isRefundCase = refCode.startsWith("REF-");
         return (
           <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <span
-              className={`font-mono text-xs font-bold ${
-                isRefundCase
-                  ? "text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200"
-                  : isOrderNumber
-                  ? "text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200"
-                  : "text-slate-700"
-              }`}
-            >
+            <span className="text-xs font-bold tabular-nums text-[#0F766E]">
               {refCode}
             </span>
             <Tooltip title="Sao chép mã tham chiếu">
               <Button
                 type="text"
                 size="small"
-                icon={<CopyOutlined className="text-slate-400 hover:text-teal-600 text-xs" />}
+                icon={<CopyOutlined className="text-[#64748B] hover:text-[#0F766E] text-xs" />}
                 className="!h-5 !w-5 p-0"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -174,12 +161,28 @@ export default function AdminTransactionsPage() {
       title: "Loại giao dịch",
       dataIndex: "transactionType",
       key: "transactionType",
-      width: 180,
-      render: (type: TransactionType) => (
-        <Tag color={TRANSACTION_TYPE_COLORS[type] || "blue"} className="font-semibold text-xs whitespace-nowrap">
-          {TRANSACTION_TYPE_LABELS[type] || type}
-        </Tag>
-      ),
+      width: 190,
+      render: (type: TransactionType) => {
+        const badgeType =
+          type === "ENROLLMENT_PAYMENT"
+            ? "teal"
+            : type === "SPONSOR_CONTRIBUTION"
+            ? "info"
+            : type === "SCHOLARSHIP_USAGE"
+            ? "success"
+            : type === "TEACHER_PAYOUT"
+            ? "neutral"
+            : type === "REFUND"
+            ? "purple"
+            : "warning";
+        return (
+          <AdminStatusBadge
+            label={TRANSACTION_TYPE_LABELS[type] || type}
+            type={badgeType}
+            className="whitespace-nowrap"
+          />
+        );
+      },
     },
     {
       title: "Số tiền",
@@ -229,31 +232,15 @@ export default function AdminTransactionsPage() {
       width: 150,
       render: (status: TransactionStatus, record) => {
         if (record.transactionType === "REFUND" && status === "PENDING") {
-          return (
-            <Tag color="gold" className="font-medium whitespace-nowrap" icon={<ClockCircleOutlined />}>
-              Chờ hoàn tiền
-            </Tag>
-          );
+          return <AdminStatusBadge label="Chờ hoàn tiền" type="warning" className="whitespace-nowrap" />;
         }
         if (status === "COMPLETED") {
-          return (
-            <Tag color="green" className="font-medium whitespace-nowrap" icon={<CheckCircleOutlined />}>
-              Hoàn tất
-            </Tag>
-          );
+          return <AdminStatusBadge label="Hoàn tất" type="success" className="whitespace-nowrap" />;
         }
         if (status === "PENDING") {
-          return (
-            <Tag color="gold" className="font-medium whitespace-nowrap" icon={<ClockCircleOutlined />}>
-              Đang xử lý
-            </Tag>
-          );
+          return <AdminStatusBadge label="Đang xử lý" type="warning" className="whitespace-nowrap" />;
         }
-        return (
-          <Tag color="red" className="font-medium whitespace-nowrap" icon={<ExclamationCircleOutlined />}>
-            Thất bại
-          </Tag>
-        );
+        return <AdminStatusBadge label="Thất bại" type="error" className="whitespace-nowrap" />;
       },
     },
     {
@@ -269,7 +256,7 @@ export default function AdminTransactionsPage() {
         const hours = String(d.getHours()).padStart(2, "0");
         const minutes = String(d.getMinutes()).padStart(2, "0");
         return (
-          <span className="text-xs text-slate-600 whitespace-nowrap">
+          <span className="text-xs text-[#64748B] tabular-nums whitespace-nowrap">
             {`${day}/${month}/${year} ${hours}:${minutes}`}
           </span>
         );
@@ -279,17 +266,16 @@ export default function AdminTransactionsPage() {
       title: "Thao tác",
       key: "actions",
       align: "center",
-      width: 100,
+      width: 110,
       render: (_, record) => (
-        <Button
-          type="text"
-          icon={<EyeOutlined />}
-          size="small"
-          className="text-teal-700 hover:text-teal-900 hover:bg-teal-50"
+        <button
+          type="button"
           onClick={() => setSelectedTx(record)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
         >
-          Chi tiết
-        </Button>
+          <EyeOutlined className="text-[11px]" />
+          <span>Chi tiết</span>
+        </button>
       ),
     },
   ];
@@ -329,7 +315,7 @@ export default function AdminTransactionsPage() {
         <div className="space-y-4 pt-1">
           {isPending ? (
             <Alert
-              message="Chưa thực hiện chuyển tiền hoàn"
+              title="Chưa thực hiện chuyển tiền hoàn"
               description="Khoản tiền hoàn đang trong hàng đợi xử lý của kế toán/admin, chưa phát sinh dòng tiền ra khỏi tài khoản ngân hàng."
               type="warning"
               showIcon
@@ -337,7 +323,7 @@ export default function AdminTransactionsPage() {
             />
           ) : (
             <Alert
-              message="Đã hoàn tất chuyển tiền hoàn"
+              title="Đã hoàn tất chuyển tiền hoàn"
               description="Khoản tiền đã được hoàn trả thành công tới tài khoản ngân hàng của học viên."
               type="success"
               showIcon
@@ -348,8 +334,8 @@ export default function AdminTransactionsPage() {
           <Descriptions bordered column={1} size="small">
             <Descriptions.Item label="Mã hồ sơ hoàn tiền">
               <div className="flex items-center justify-between">
-                <span className="font-mono font-bold text-purple-700">
-                  {rc?.caseNumber || "REF-PENDING"}
+                <span className="font-mono font-bold text-teal-700">
+                  {rc?.caseNumber || "Đang cấp mã"}
                 </span>
                 {rc?.caseNumber && (
                   <Button
@@ -437,7 +423,7 @@ export default function AdminTransactionsPage() {
       return (
         <div className="space-y-4 pt-1">
           <Alert
-            message="Thanh toán học phí thành công"
+            title="Thanh toán học phí thành công"
             description="Khoản thu học phí trực tuyến đã được xác nhận thành công và tự động kích hoạt quyền học tập của học viên."
             type="success"
             showIcon
@@ -518,7 +504,7 @@ export default function AdminTransactionsPage() {
       return (
         <div className="space-y-4 pt-1">
           <Alert
-            message="Khoản thu học phí tạm giữ chờ đối soát"
+            title="Khoản thu học phí tạm giữ chờ đối soát"
             description="Khoản tiền học phí đã vào tài khoản ngân hàng nhưng đến sau khi đơn hết hạn hoặc sai lệch. Tiền đang được tạm giữ an toàn, chưa tự động kích hoạt lớp học."
             type="warning"
             showIcon
@@ -574,7 +560,7 @@ export default function AdminTransactionsPage() {
       return (
         <div className="space-y-4 pt-1">
           <Alert
-            message="Đóng góp tài trợ học bổng"
+            title="Đóng góp tài trợ học bổng"
             description="Khoản tài trợ từ nhà hảo tâm/doanh nghiệp đã được ghi nhận vào quỹ học bổng EDUNITY."
             type="info"
             showIcon
@@ -702,50 +688,50 @@ export default function AdminTransactionsPage() {
   };
 
   return (
-    <div className="space-y-6 p-6">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Title level={2} className="!mb-1 font-bold text-slate-800">
-            Lịch sử giao dịch tài chính
-          </Title>
-          <Text type="secondary" className="text-slate-500 text-sm">
-            Theo dõi các khoản thu, chi, hoàn tiền và trạng thái xử lý các giao dịch trên EDUNITY.
-          </Text>
-        </div>
-        <Button
-          icon={<ReloadOutlined spin={isFetching} />}
-          onClick={() => refetch()}
-          loading={isFetching}
-          className="border-slate-300 text-slate-700 hover:text-teal-700 hover:border-teal-600"
-        >
-          Làm mới
-        </Button>
-      </div>
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<FileTextOutlined />}
+        title="Lịch sử giao dịch"
+        crumb="Lịch sử giao dịch"
+        description="Theo dõi các khoản thu, chi, hoàn tiền và trạng thái xử lý các giao dịch trên Edunity."
+        extra={
+          <Button
+            icon={<ReloadOutlined spin={isFetching} />}
+            onClick={() => refetch()}
+            loading={isFetching}
+            className="rounded-xl"
+          >
+            Làm mới
+          </Button>
+        }
+      />
 
-      {/* Filters Bar */}
-      <Card bordered={false} className="shadow-sm rounded-xl border border-slate-200/80">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 items-end">
-          <div>
-            <label className="text-xs font-semibold text-slate-600 block mb-1.5">
-              Mã tham chiếu:
-            </label>
-            <Input
+      <AdminTableCard>
+        <AdminFilterBar
+          title="Bộ lọc lịch sử giao dịch"
+          gridClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_220px_220px_auto]"
+          hasFilter={Boolean(orderCodeInput || orderCode || typeFilter !== "ALL" || statusFilter !== "ALL")}
+          onReset={handleReset}
+          summary={
+            <>
+              Tổng số <span className="font-semibold text-[#0F766E]">{total.toLocaleString("vi-VN")}</span> giao dịch
+            </>
+          }
+        >
+          <AdminFilterField label="Mã tham chiếu">
+            <Input.Search
               placeholder="Nhập mã đơn, mã hoàn tiền hoặc mã giao dịch..."
               value={orderCodeInput}
               onChange={(e) => setOrderCodeInput(e.target.value)}
-              onPressEnter={handleSearch}
+              onSearch={handleSearch}
               allowClear
-              className="rounded-lg"
+              className="rounded-xl"
             />
-          </div>
+          </AdminFilterField>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-600 block mb-1.5">
-              Loại giao dịch:
-            </label>
+          <AdminFilterField label="Loại giao dịch">
             <Select
-              className="w-full rounded-lg"
+              className="w-full"
               value={typeFilter}
               onChange={(val) => {
                 setTypeFilter(val);
@@ -761,14 +747,11 @@ export default function AdminTransactionsPage() {
                 { label: "Hoàn tiền", value: "REFUND" },
               ]}
             />
-          </div>
+          </AdminFilterField>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-600 block mb-1.5">
-              Trạng thái:
-            </label>
+          <AdminFilterField label="Trạng thái">
             <Select
-              className="w-full rounded-lg"
+              className="w-full"
               value={statusFilter}
               onChange={(val) => {
                 setStatusFilter(val);
@@ -781,52 +764,38 @@ export default function AdminTransactionsPage() {
                 { label: "Thất bại", value: "FAILED" },
               ]}
             />
-          </div>
+          </AdminFilterField>
+        </AdminFilterBar>
 
-          <div className="flex gap-2">
-            <Button
-              type="primary"
-              icon={<SearchOutlined />}
-              onClick={handleSearch}
-              className="flex-1 bg-teal-600 hover:bg-teal-700 border-teal-600 rounded-lg font-medium"
-            >
-              Tìm kiếm
-            </Button>
-            <Button onClick={handleReset} className="rounded-lg">
-              Đặt lại
-            </Button>
-          </div>
+        <div className="overflow-x-auto">
+          <Table
+            rowKey="id"
+            columns={columns}
+            dataSource={transactions}
+            loading={isLoading}
+            scroll={{ x: 940 }}
+            pagination={{
+              current: page,
+              pageSize: limit,
+              total,
+              showSizeChanger: true,
+              pageSizeOptions: ["10", "15", "30", "50"],
+              onChange: (p, l) => {
+                setPage(p);
+                setLimit(l);
+              },
+              showTotal: (t) => `Tổng cộng ${t} giao dịch`,
+              className: "px-5 pb-4",
+            }}
+          />
         </div>
-      </Card>
-
-      {/* Transactions Table */}
-      <Card bordered={false} className="shadow-sm rounded-xl border border-slate-200/80 overflow-hidden">
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={transactions}
-          loading={isLoading}
-          scroll={{ x: 910 }}
-          pagination={{
-            current: page,
-            pageSize: limit,
-            total,
-            showSizeChanger: true,
-            pageSizeOptions: ["10", "15", "30", "50"],
-            onChange: (p, l) => {
-              setPage(p);
-              setLimit(l);
-            },
-            showTotal: (t) => `Tổng cộng ${t} giao dịch`,
-          }}
-        />
-      </Card>
+      </AdminTableCard>
 
       {/* Detail Modal */}
       <Modal
         title={
-          <div className="flex items-center gap-2 text-slate-800">
-            <FileTextOutlined className="text-teal-600" />
+          <div className="flex items-center gap-2 text-[#163B40]">
+            <FileTextOutlined className="text-[#0F766E]" />
             <span className="font-bold text-base">
               Chi tiết giao dịch {selectedTx ? getReferenceCode(selectedTx) : ""}
             </span>
@@ -839,7 +808,7 @@ export default function AdminTransactionsPage() {
             key="close"
             type="primary"
             onClick={() => setSelectedTx(null)}
-            className="bg-teal-600 hover:bg-teal-700 border-teal-600 font-medium"
+            className="rounded-xl font-medium"
           >
             Đóng
           </Button>,

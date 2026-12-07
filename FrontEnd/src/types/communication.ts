@@ -26,6 +26,8 @@ export interface ApiNotification {
   isRead: boolean;
   readAt?: string | null;
   sessionId?: string | null;
+  message?: string;
+  data?: Record<string, any> | null;
   createdAt: string;
   updatedAt?: string;
 }
@@ -39,6 +41,7 @@ export interface NotificationItem {
   isRead: boolean;
   readAt: string | null;
   sessionId: string | null;
+  data?: Record<string, any> | null;
   createdAt: string;
 }
 

@@ -65,10 +65,10 @@ export default function Header() {
       active: location.pathname.startsWith("/classes"),
     },
     {
-      label: "Học bổng",
+      label: "Từ thiện & Học bổng",
       href: ROUTES.CAMPAIGNS,
       isRoute: true,
-      active: location.pathname.startsWith("/campaigns"),
+      active: location.pathname.startsWith("/campaigns") || location.pathname.startsWith("/charity"),
     },
     {
       label: "Hỗ trợ",
@@ -301,7 +301,7 @@ export default function Header() {
         placement="right"
         onClose={() => setMobileMenuOpen(false)}
         open={mobileMenuOpen}
-        width={300}
+        size={300}
         closeIcon={<CloseOutlined className="text-[#163B40]" />}
       >
         <div className="flex flex-col gap-4">

@@ -76,12 +76,28 @@ const authMiddleware = async (req, res, next) => {
 };
 
 const optionalAuth = async (req, res, next) => {
-  const hasAuthHeader = Boolean(req.headers["authorization"]);
-  const hasTestHeader = process.env.NODE_ENV === "test" && Boolean(req.headers["x-user-id"] || req.headers["x-user-role"]);
-  if (!hasAuthHeader && !hasTestHeader) {
+  try {
+    const isTest = process.env.NODE_ENV === "test";
+    const bearer = (req.headers["authorization"] || "").match(/^Bearer (.+)$/);
+    if (bearer && !(isTest && bearer[1].startsWith("dev-"))) {
+      const { payload, error } = verifyAccessToken(bearer[1]);
+      if (!error && payload && mongoose.isValidObjectId(payload.sub)) {
+        const user = await User.findById(payload.sub).lean();
+        if (user && !user.isDeleted && user.status === "ACTIVE" && (payload.tv || 0) === (user.tokenVersion || 0)) {
+          req.user = { id: user._id.toString(), role: user.role };
+        }
+      }
+      return next();
+    }
+    if (isTest && (req.headers["x-user-id"] || req.headers["x-user-role"] || (bearer && bearer[1].startsWith("dev-")))) {
+      return await authenticateForTests(req, res, next);
+    }
+    req.user = null;
+    return next();
+  } catch (e) {
+    req.user = null;
     return next();
   }
-  return authMiddleware(req, res, next);
 };
 
 authMiddleware.optionalAuth = optionalAuth;

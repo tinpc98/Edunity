@@ -101,7 +101,7 @@ export default function ContractVerificationPage() {
                 </span>
                 {statusMeta && (
                   <Tag color={statusMeta.color} className="font-bold !m-0">
-                    {statusMeta.label} ({data.lifecycleStatus})
+                    {statusMeta.label}
                   </Tag>
                 )}
               </div>
@@ -115,7 +115,7 @@ export default function ContractVerificationPage() {
                 <span className="font-mono font-semibold text-teal-700">{data.verificationCode}</span>
               </Descriptions.Item>
               <Descriptions.Item label="Loại hợp đồng" span={2}>
-                {data.contractTitle} ({data.contractType})
+                {data.contractTitle}
               </Descriptions.Item>
               <Descriptions.Item label="Bên A (Đơn vị phát hành)">
                 {data.companyName}

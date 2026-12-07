@@ -35,9 +35,28 @@ body,
 body {
   min-width: 320px;
 
-  font-family: "Plus Jakarta Sans", sans-serif;
-  background: #faf8ff;
-  color: #0f172a;
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  background: #F5FAF9;
+  color: #163B40;
+}
+
+/* Global responsive safety for Ant Design Modals, Tables, and Tabs across 390px -> 1920px */
+.ant-modal {
+  max-width: calc(100vw - 24px) !important;
+}
+
+.ant-modal .ant-modal-body {
+  max-height: calc(100vh - 200px);
+  overflow-y: auto;
+}
+
+.ant-tabs {
+  min-width: 0;
+}
+
+.ant-table-wrapper {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 a {

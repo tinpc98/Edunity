@@ -53,17 +53,17 @@ export default function AdminWelcomeHero({
             <span className="w-2 h-2 rounded-full bg-[#0D9488] animate-pulse" />
             <span>Hệ thống vận hành ổn định 99.98%</span>
             <span className="text-teal-400">•</span>
-            <span className="text-[#0F766E]">Edunity V3 Core</span>
+            <span className="text-[#0F766E]">Nền tảng Edunity</span>
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#163B40] tracking-tight">
-            Xin chào, Admin 👋
+            Xin chào, Quản trị viên 👋
           </h1>
 
           <p className="text-sm text-[#334155] leading-relaxed">
             {totalTasks > 0 ? (
               <>
-                Chào mừng trở lại với <span className="font-bold text-[#0F766E]">Trung tâm Điều hành Edunity V3</span>. Hiện có{" "}
+                Chào mừng trở lại với <span className="font-bold text-[#0F766E]">Trung tâm Điều hành Edunity</span>. Hiện có{" "}
                 <span className="font-extrabold text-[#0D9488] underline decoration-teal-400 decoration-2 underline-offset-4">
                   {totalTasks} tác vụ cần xử lý
                 </span>{" "}
@@ -71,7 +71,7 @@ export default function AdminWelcomeHero({
               </>
             ) : (
               <>
-                Chào mừng trở lại với <span className="font-bold text-[#0F766E]">Trung tâm Điều hành Edunity V3</span>. Hệ thống đang vận hành hoàn toàn ổn định, không có tác vụ tồn đọng.
+                Chào mừng trở lại với <span className="font-bold text-[#0F766E]">Trung tâm Điều hành Edunity</span>. Hệ thống đang vận hành hoàn toàn ổn định, không có tác vụ tồn đọng.
               </>
             )}
           </p>
@@ -91,9 +91,9 @@ export default function AdminWelcomeHero({
             {pending && pending.scholarshipApplications > 0 && (
               <button
                 onClick={() => navigate("/admin/scholarship-applications")}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#EEF2FF] hover:bg-indigo-100 text-[#4338CA] border border-[#C7D2FE] text-xs font-bold transition-all shadow-2xs"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#E0F2FE] hover:bg-sky-100 text-[#0284C7] border border-[#BAE6FD] text-xs font-bold transition-all shadow-2xs"
               >
-                <SafetyCertificateOutlined className="text-[#6366F1]" />
+                <SafetyCertificateOutlined className="text-[#0284C7]" />
                 <span>{pending.scholarshipApplications} hồ sơ học bổng chờ duyệt</span>
               </button>
             )}
@@ -111,9 +111,9 @@ export default function AdminWelcomeHero({
             {pending && pending.courseProposals > 0 && (
               <button
                 onClick={() => navigate("/admin/course-proposals")}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#F3E8FF] hover:bg-purple-100 text-[#7E22CE] border border-[#E9D5FF] text-xs font-bold transition-all shadow-2xs"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#CCFBF1] hover:bg-teal-100 text-[#0F766E] border border-[#99F6E4] text-xs font-bold transition-all shadow-2xs"
               >
-                <FileDoneOutlined className="text-[#9333EA]" />
+                <FileDoneOutlined className="text-[#0D9488]" />
                 <span>{pending.courseProposals} đề xuất khóa học</span>
               </button>
             )}

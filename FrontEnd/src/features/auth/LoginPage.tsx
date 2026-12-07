@@ -149,13 +149,11 @@ export default function LoginPage() {
                 Bạn là giáo viên? <Link to={ROUTES.AUTH.TEACHER_REGISTER} className="font-semibold text-[#0D9488] hover:text-[#0F766E]">Đăng ký trở thành giáo viên</Link>
               </p>
               <p className="mt-2 text-xs text-slate-400">
-                Bạn muốn ủng hộ học bổng?{" "}
-                <Link
-                  to={redirectUrl ? `${ROUTES.AUTH.SPONSOR_REGISTER}?redirect=${encodeURIComponent(redirectUrl)}` : ROUTES.AUTH.SPONSOR_REGISTER}
-                  className="font-semibold text-[#0D9488] hover:text-[#0F766E]"
-                >
-                  Đăng ký nhà tài trợ
-                </Link>
+                Bạn muốn chung tay vì học sinh khó khăn?{" "}
+                <Link to={ROUTES.CAMPAIGNS} className="font-semibold text-[#0D9488] hover:text-[#0F766E]">
+                  Ủng hộ quỹ học bổng trực tiếp
+                </Link>{" "}
+                mà không cần tài khoản.
               </p>
             </div>
           </section>

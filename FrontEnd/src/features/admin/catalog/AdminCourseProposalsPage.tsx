@@ -304,9 +304,11 @@ export default function AdminCourseProposalsPage() {
             />
           </div>
         ) : (
+        <div className="overflow-x-auto">
         <Table
           dataSource={proposalsData?.items || []}
           rowKey="id"
+          scroll={{ x: 960 }}
           loading={isLoading}
           pagination={{
             current: page,
@@ -430,6 +432,7 @@ export default function AdminCourseProposalsPage() {
             },
           ]}
         />
+        </div>
         )}
       </AdminTableCard>
 
@@ -439,7 +442,7 @@ export default function AdminCourseProposalsPage() {
       <Modal
         title={
           <div className="flex items-center gap-2">
-            <FileTextOutlined className="text-brand-600" />
+            <FileTextOutlined className="text-[#0D9488]" />
             <span>Chi tiết đề xuất: {activeProposal?.title || ""}</span>
           </div>
         }
@@ -569,7 +572,7 @@ export default function AdminCourseProposalsPage() {
                 </Descriptions.Item>
               )}
               {activeProposal.status === "APPROVED" && activeProposal.approvedCourseId && (
-                <Descriptions.Item label="Mã khóa học đã tạo (Course ID)" span={2}>
+                <Descriptions.Item label="Mã khóa học đã tạo" span={2}>
                   <span className="font-mono text-xs text-emerald-700">
                     {activeProposal.approvedCourseId}
                   </span>
@@ -632,7 +635,19 @@ export default function AdminCourseProposalsPage() {
                         className="rounded-lg border border-gray-100 bg-gray-50 p-3 text-xs text-gray-600"
                       >
                         <div className="font-medium">
-                          Lần {revision.revisionNumber} · {revision.action} · {revision.actorRole}
+                          Lần {revision.revisionNumber} ·{" "}
+                          {revision.action === "SUBMITTED"
+                            ? "Gửi đề xuất"
+                            : revision.action === "RESUBMITTED"
+                            ? "Gửi lại đề xuất"
+                            : revision.action === "APPROVED"
+                            ? "Phê duyệt"
+                            : revision.action === "NEED_CHANGES"
+                            ? "Yêu cầu chỉnh sửa"
+                            : revision.action === "REJECTED"
+                            ? "Từ chối"
+                            : revision.action}{" "}
+                          · {revision.actorRole === "ADMIN" ? "Quản trị viên" : "Giáo viên"}
                         </div>
                         <div>{dayjs(revision.at).format("DD/MM/YYYY HH:mm")}</div>
                         {revision.note && <div className="mt-1 whitespace-pre-wrap">{revision.note}</div>}
@@ -673,7 +688,7 @@ export default function AdminCourseProposalsPage() {
               <Alert
                 type="error"
                 message="Lưu ý khi từ chối"
-                description="Đề xuất sẽ chuyển sang trạng thái REJECTED và không thể chỉnh sửa lại."
+                description="Đề xuất sẽ chuyển sang trạng thái Đã từ chối và không thể chỉnh sửa lại."
                 showIcon
                 className="mb-4"
               />

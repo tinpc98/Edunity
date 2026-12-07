@@ -196,7 +196,7 @@ export default function CoursesPage() {
           {/* Active filter tags */}
           <div className="flex flex-wrap items-center gap-2 mb-4 min-h-[28px]">
             {search && <Tag closable onClose={() => { setLocalSearch(""); updateParams({ search: "", page: "1" }); }} color="blue">Tìm: {search}</Tag>}
-            {categoryId && <Tag closable onClose={() => handleCategoryChange("")} color="purple">{categories.find(c => c.id === categoryId)?.name}</Tag>}
+            {categoryId && <Tag closable onClose={() => handleCategoryChange("")} color="teal">{categories.find(c => c.id === categoryId)?.name}</Tag>}
             {subjectId && <Tag closable onClose={() => updateParams({ subjectId: "", page: "1" })} color="cyan">{subjects.find(s => s.id === subjectId)?.name}</Tag>}
             {level && <Tag closable onClose={() => updateParams({ level: "", page: "1" })} color="green">{COURSE_LEVEL_LABELS[level as CourseLevel]}</Tag>}
             {gradeLevel && <Tag closable onClose={() => updateParams({ gradeLevel: "", page: "1" })} color="orange">{GRADE_LEVEL_LABELS[gradeLevel as GradeLevel]}</Tag>}

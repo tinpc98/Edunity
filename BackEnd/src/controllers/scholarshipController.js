@@ -20,6 +20,7 @@ exports.updateCampaign = handle((req) => campaigns.updateCampaign(req.user.id, r
 exports.deleteCampaign = handle((req) => campaigns.deleteDraftCampaign(req.user.id, req.params.id));
 exports.getCampaignChecklist = handle((req) => campaigns.getCampaignChecklist(req.params.id, req.user?.role));
 exports.updateCampaignChecklist = handle((req) => campaigns.updateCampaignChecklist(req.user.id, req.params.id, body(req)));
+exports.updateCampaignPriorityPolicy = handle((req) => campaigns.updateCampaignPriorityPolicy(req.user.id, req.params.id, body(req)));
 exports.publishCampaign = handle((req) => campaigns.publishCampaign(req.user.id, req.params.id));
 exports.closeCampaign = handle((req) => campaigns.closeCampaign(req.user.id, req.params.id, body(req).note));
 exports.pauseFunding = handle((req) => campaigns.pauseFunding(req.user.id, req.params.id, body(req).note));
@@ -34,9 +35,34 @@ exports.reconcileCampaignFunding = handle((req) => campaigns.reconcileCampaignFu
 exports.adminListContributions = handle((req) =>
   contributions.adminListContributions(req.params.id, req.query, parsePaging(req.query))
 );
+exports.adminListAllContributions = handle((req) =>
+  contributions.adminListAllContributions(req.query, parsePaging(req.query))
+);
+exports.adminModerateContribution = handle((req) =>
+  contributions.adminModerateContribution(req.user.id, req.params.id, body(req))
+);
+exports.adminSyncContribution = handle((req) =>
+  contributions.adminSyncContribution(req.user.id, req.params.id)
+);
 
-// Sponsor
-exports.createContribution = handle((req) => contributions.createContribution(req.user.id, req.params.id, body(req)), 201);
+// Public Contributions & Donation Feed
+exports.createPublicContribution = handle((req) =>
+  contributions.createPublicContribution(req.params.id, body(req), req.user), 201
+);
+exports.getPublicDonationFeed = handle((req) =>
+  contributions.getPublicDonationFeed(req.params.id, req.query, parsePaging(req.query))
+);
+exports.getPublicContributionStatus = handle((req) =>
+  contributions.getPublicContributionStatus(body(req))
+);
+exports.getPublicContributionReceipt = handle((req) =>
+  contributions.getPublicContributionReceipt(body(req))
+);
+
+// Backward-compatible Sponsor donation (now public, no role SPONSOR required)
+exports.createContribution = handle((req) =>
+  contributions.createPublicContribution(req.params.id, body(req), req.user), 201
+);
 exports.getMyContributions = handle((req) => contributions.getMyContributions(req.user.id, req.query, parsePaging(req.query)));
 exports.getCampaignImpact = handle((req) => contributions.getCampaignImpact(req.user.id, req.params.id));
 

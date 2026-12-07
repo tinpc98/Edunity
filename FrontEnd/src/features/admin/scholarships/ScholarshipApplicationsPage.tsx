@@ -1,16 +1,17 @@
 import { useState, type FormEvent } from 'react';
-import { Input, InputNumber, Button, Table, Tag, Avatar, Modal, Form, Select, message, Pagination } from 'antd';
+import { Input, InputNumber, Button, Table, Tag, Avatar, Select, message, Pagination } from 'antd';
 import { 
   SearchOutlined, 
   ClockCircleOutlined,
-  ExclamationCircleOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
-  InboxOutlined,
   FileDoneOutlined,
   SyncOutlined,
   BookOutlined,
   TeamOutlined,
+  SendOutlined,
+  BankOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -21,13 +22,11 @@ import {
 } from '../../../services/scholarshipApplication.service';
 import { campaignService, campaignKeys } from '../../../services/campaign.service';
 import type { ScholarshipApplication } from '../../../types/scholarship';
-import {
-  SCHOLARSHIP_APP_STATUS_LABELS,
-  SCHOLARSHIP_APP_STATUS_COLORS,
-} from '../../../types/scholarship';
 import { formatVND } from '../../../types/payment';
 import { AdminPageHero, AdminFilterBar, AdminFilterField, AdminTableCard } from '../../../components/admin';
 import AdminKpiCard from '../../../components/admin/AdminKpiCard';
+import { BulkAssignmentModal } from '../campaigns/components/BulkAssignmentModal';
+import { resolveAdminApplicationStatusDisplay } from './scholarshipStatusDisplay';
 
 export default function ScholarshipApplicationsPage() {
   const navigate = useNavigate();
@@ -42,13 +41,18 @@ export default function ScholarshipApplicationsPage() {
   const [gradeFilter, setGradeFilter] = useState('ALL');
   const [povertyFilter, setPovertyFilter] = useState('ALL');
   const [hardshipFilter, setHardshipFilter] = useState('ALL');
-  const [paperFilter, setPaperFilter] = useState('ALL');
   const [minPriorityScore, setMinPriorityScore] = useState<number | null>(null);
   const [maxPriorityScore, setMaxPriorityScore] = useState<number | null>(null);
   const [sortByPriority, setSortByPriority] = useState(false);
-  const [isPaperIntakeModalOpen, setIsPaperIntakeModalOpen] = useState(false);
-  const [intakeLoading, setIntakeLoading] = useState(false);
-  const [intakeForm] = Form.useForm();
+  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
+  const [assignModalState, setAssignModalState] = useState<{
+    open: boolean;
+    campaignId: string;
+    applicationIds: string[];
+    provinceCode?: string;
+    wardCode?: string;
+    locationContextText?: string;
+  }>({ open: false, campaignId: '', applicationIds: [] });
 
   // Load danh sách chiến dịch để đưa vào dropdown lọc
   const { data: campaignsData } = useQuery({
@@ -63,33 +67,6 @@ export default function ScholarshipApplicationsPage() {
     })),
   ];
 
-  const handleIntakeSubmit = async () => {
-    try {
-      const values = await intakeForm.validateFields();
-      setIntakeLoading(true);
-      await scholarshipApplicationService.adminIntakePaperDossier({
-        postalInfo: {
-          deliveryMethod: values.deliveryMethod || "POSTAL_MAIL",
-          carrierName: values.carrierName,
-          trackingNumber: values.trackingNumber,
-          senderName: values.senderName,
-          senderPhone: values.senderPhone,
-          senderAddress: values.senderAddress,
-          packageCondition: values.packageCondition || "INTACT",
-        },
-        applicationCode: values.applicationCode ? values.applicationCode.trim().toUpperCase() : undefined,
-        intakeNote: values.intakeNote,
-      });
-      message.success("Đã tiếp nhận hồ sơ giấy thành công! Biên nhận đã được tạo.");
-      setIsPaperIntakeModalOpen(false);
-      intakeForm.resetFields();
-    } catch (err: any) {
-      message.error(err?.message || "Tiếp nhận hồ sơ giấy thất bại.");
-    } finally {
-      setIntakeLoading(false);
-    }
-  };
-
   // Fetch applications & counts trực tiếp từ backend phân trang trên database
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: scholarshipApplicationKeys.adminList({
@@ -102,7 +79,6 @@ export default function ScholarshipApplicationsPage() {
       gradeLevel: gradeFilter,
       hasPovertyCertificate: povertyFilter,
       hardshipCategory: hardshipFilter,
-      paperStatus: paperFilter,
       minPriorityScore,
       maxPriorityScore,
       sortByPriority,
@@ -120,7 +96,6 @@ export default function ScholarshipApplicationsPage() {
         gradeLevel: gradeFilter === 'ALL' ? undefined : gradeFilter,
         hasPovertyCertificate: povertyFilter === 'ALL' ? undefined : povertyFilter,
         hardshipCategory: hardshipFilter === 'ALL' ? undefined : hardshipFilter,
-        paperStatus: paperFilter === 'ALL' ? undefined : paperFilter,
         minPriorityScore: minPriorityScore ?? undefined,
         maxPriorityScore: maxPriorityScore ?? undefined,
         sortByPriority,
@@ -132,24 +107,12 @@ export default function ScholarshipApplicationsPage() {
   const counts = data?.counts || {
     all: data?.total ?? 0,
     submitted: 0,
+    pendingAdminReview: 0,
     needMoreInfo: 0,
     dossierVerified: 0,
     approved: 0,
     rejected: 0,
     withdrawn: 0,
-  };
-
-  const getStatusTag = (status: string) => {
-    const label = SCHOLARSHIP_APP_STATUS_LABELS[status as keyof typeof SCHOLARSHIP_APP_STATUS_LABELS] || status;
-    const color = SCHOLARSHIP_APP_STATUS_COLORS[status as keyof typeof SCHOLARSHIP_APP_STATUS_COLORS] || 'default';
-    switch (status) {
-      case 'APPROVED': return <Tag color={color} icon={<CheckCircleOutlined />}>{label}</Tag>;
-      case 'DOSSIER_VERIFIED': return <Tag color="cyan" icon={<FileDoneOutlined />}>Đủ hồ sơ – Chờ duyệt</Tag>;
-      case 'SUBMITTED': return <Tag color={color} icon={<ClockCircleOutlined />}>{label}</Tag>;
-      case 'NEED_MORE_INFORMATION': return <Tag color={color} icon={<ExclamationCircleOutlined />}>{label}</Tag>;
-      case 'REJECTED': return <Tag color={color} icon={<CloseCircleOutlined />}>{label}</Tag>;
-      default: return <Tag color={color}>{label}</Tag>;
-    }
   };
 
   const items = data?.items || [];
@@ -218,6 +181,35 @@ export default function ScholarshipApplicationsPage() {
       key: 'priorityScore',
       width: 120,
       render: (_: any, record: ScholarshipApplication) => {
+        const isOrgBased = record.verificationWorkflow !== 'LEGACY_DIRECT';
+        if (isOrgBased) {
+          const rep = record.verificationReport;
+          const verifiedScore =
+            rep?.adminAcceptedPriorityScore ??
+            rep?.approvedPriorityScore ??
+            null;
+          const badge =
+            rep?.adminAcceptedPriorityScore != null
+              ? { label: 'Đã duyệt', color: 'success' }
+              : rep?.approvedPriorityScore != null
+                ? { label: 'Chờ duyệt', color: 'cyan' }
+                : { label: 'Chưa chấm', color: 'default' };
+          return (
+            <div className="flex flex-col gap-1 items-start">
+              {verifiedScore !== null ? (
+                <Tag color="blue" className="font-semibold !m-0">
+                  {verifiedScore} điểm
+                </Tag>
+              ) : (
+                <span className="text-gray-400 text-xs">Chưa chấm</span>
+              )}
+              <Tag color={badge.color} className="text-[10px] uppercase font-bold !m-0">
+                {badge.label}
+              </Tag>
+            </div>
+          );
+        }
+
         const score = record.screeningResult?.layer2Score;
         const statusKey =
           record.screeningResult?.scoreStatus ||
@@ -253,28 +245,30 @@ export default function ScholarshipApplicationsPage() {
       },
     },
     {
-      title: 'Tình trạng & Mục thiếu',
+      title: 'Tình trạng & Đơn vị xác minh',
       key: 'statusInfo',
       render: (_: any, record: ScholarshipApplication) => {
-        const summary = record.checklistSummary as any;
-        const missing = summary?.missingItemTitles || [];
-        const pending = summary?.pendingItemTitles || [];
+        const assign = record.currentAssignment;
+        const statusDisplay = resolveAdminApplicationStatusDisplay(record);
+
         return (
           <div className="flex flex-col gap-1 items-start">
-            {getStatusTag(record.status)}
-            {pending.length > 0 && record.status === 'SUBMITTED' && (
-              <span className="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                Chờ kiểm tra: {pending.join(', ')}
+            <Tag color={statusDisplay.color} className="m-0 font-semibold">
+              {statusDisplay.label}
+            </Tag>
+            {assign?.organizationName ? (
+              <span className="text-[11px] text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200 flex items-center gap-1">
+                <BankOutlined /> {assign.organizationName}
+                {assign.staffName ? ` · ${assign.staffName}` : ''}
               </span>
-            )}
-            {missing.length > 0 && (
-              <span className="text-[11px] text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-                Cần bổ sung: {missing.join(', ')}
-              </span>
-            )}
-            {summary?.isComplete && record.status === 'SUBMITTED' && (
-              <span className="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                Đã đủ giấy tờ bắt buộc
+            ) : (
+              <span className="text-[11px] text-slate-500">
+                {[
+                  record.applicantInfo?.residenceWardName,
+                  record.applicantInfo?.residenceProvinceName,
+                ]
+                  .filter(Boolean)
+                  .join(', ') || 'Chưa phân công đơn vị'}
               </span>
             )}
           </div>
@@ -284,16 +278,51 @@ export default function ScholarshipApplicationsPage() {
     {
       title: 'Hành động',
       key: 'action',
-      render: (_: any, record: ScholarshipApplication) => (
-        <Button 
-          type="primary" 
-          ghost 
-          className="rounded-lg font-medium text-xs"
-          onClick={() => navigate(ROUTES.ADMIN.SCHOLARSHIP_APPLICATION_REVIEW.replace(':applicationId', record.id))}
-        >
-          Xem hồ sơ
-        </Button>
-      ),
+      render: (_: any, record: ScholarshipApplication) => {
+        const canAssign =
+          record.verificationWorkflow !== 'LEGACY_DIRECT' &&
+          record.status === 'SUBMITTED' &&
+          !record.currentAssignment;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canAssign && (
+              <Button
+                type="primary"
+                size="small"
+                icon={<SendOutlined />}
+                className="rounded-lg font-medium text-xs bg-teal-600 hover:bg-teal-700"
+                onClick={() =>
+                  setAssignModalState({
+                    open: true,
+                    campaignId: record.campaignId,
+                    applicationIds: [record.id],
+                    provinceCode: record.applicantInfo?.residenceProvinceCode || undefined,
+                    wardCode: record.applicantInfo?.residenceWardCode || undefined,
+                    locationContextText: [
+                      record.applicantInfo?.residenceWardName,
+                      record.applicantInfo?.residenceProvinceName,
+                      record.schoolInfo?.schoolName,
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                  })
+                }
+              >
+                Phân công
+              </Button>
+            )}
+            <Button 
+              type="primary" 
+              ghost 
+              size="small"
+              className="rounded-lg font-medium text-xs"
+              onClick={() => navigate(ROUTES.ADMIN.SCHOLARSHIP_APPLICATION_REVIEW.replace(':applicationId', record.id))}
+            >
+              Xem hồ sơ
+            </Button>
+          </div>
+        );
+      },
     },
   ];
 
@@ -310,7 +339,6 @@ export default function ScholarshipApplicationsPage() {
     setGradeFilter('ALL');
     setPovertyFilter('ALL');
     setHardshipFilter('ALL');
-    setPaperFilter('ALL');
     setMinPriorityScore(null);
     setMaxPriorityScore(null);
     setSortByPriority(false);
@@ -324,7 +352,7 @@ export default function ScholarshipApplicationsPage() {
         icon={<BookOutlined />}
         title="Quản lý hồ sơ học bổng"
         crumb="Hồ sơ học bổng"
-        description="Quản lý, tiếp nhận và xét duyệt hồ sơ ứng tuyển của học sinh."
+        description="Phân công đơn vị xác minh, duyệt kết quả và theo dõi tiến độ hồ sơ."
         extra={
           <div className="flex items-center gap-2">
             <Button
@@ -335,20 +363,12 @@ export default function ScholarshipApplicationsPage() {
             >
               Làm mới
             </Button>
-            <Button
-              type="primary"
-              icon={<InboxOutlined />}
-              onClick={() => setIsPaperIntakeModalOpen(true)}
-              className="bg-[#0D9488] hover:bg-[#0B746C] rounded-xl font-bold shadow-xs"
-            >
-              Tiếp nhận hồ sơ giấy
-            </Button>
           </div>
         }
       />
 
       {/* 6 Summary Stat Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
         <AdminKpiCard
           title="Tất cả hồ sơ"
           value={counts.all.toLocaleString("vi-VN")}
@@ -357,35 +377,35 @@ export default function ScholarshipApplicationsPage() {
           onClick={() => { setActiveFilter('ALL'); setPage(1); }}
         />
         <AdminKpiCard
-          title="Chờ xét duyệt"
-          value={counts.submitted.toLocaleString("vi-VN")}
-          icon={<ClockCircleOutlined />}
+          title="Chờ Admin duyệt"
+          value={(counts.pendingAdminReview ?? 0).toLocaleString("vi-VN")}
+          icon={<SafetyCertificateOutlined />}
           variant="sky"
-          onClick={() => { setActiveFilter('SUBMITTED'); setPage(1); }}
+          onClick={() => { setActiveFilter('PENDING_ADMIN_REVIEW'); setPage(1); }}
         />
         <AdminKpiCard
-          title="Cần bổ sung"
-          value={counts.needMoreInfo.toLocaleString("vi-VN")}
-          icon={<ExclamationCircleOutlined />}
-          variant="amber"
-          onClick={() => { setActiveFilter('NEED_MORE_INFORMATION'); setPage(1); }}
-        />
-        <AdminKpiCard
-          title="Đủ hồ sơ – Chờ duyệt"
+          title="Đủ ĐK xét chọn"
           value={counts.dossierVerified.toLocaleString("vi-VN")}
           icon={<FileDoneOutlined />}
           variant="mint"
           onClick={() => { setActiveFilter('DOSSIER_VERIFIED'); setPage(1); }}
         />
         <AdminKpiCard
-          title="Đã duyệt"
+          title="Đã cấp học bổng"
           value={counts.approved.toLocaleString("vi-VN")}
           icon={<CheckCircleOutlined />}
           variant="teal"
           onClick={() => { setActiveFilter('APPROVED'); setPage(1); }}
         />
         <AdminKpiCard
-          title="Từ chối"
+          title="Đang xác minh"
+          value={counts.submitted.toLocaleString("vi-VN")}
+          icon={<ClockCircleOutlined />}
+          variant="amber"
+          onClick={() => { setActiveFilter('SUBMITTED'); setPage(1); }}
+        />
+        <AdminKpiCard
+          title="Không đạt"
           value={counts.rejected.toLocaleString("vi-VN")}
           icon={<CloseCircleOutlined />}
           variant="rose"
@@ -408,7 +428,7 @@ export default function ScholarshipApplicationsPage() {
               gradeFilter !== 'ALL' ||
               povertyFilter !== 'ALL' ||
               hardshipFilter !== 'ALL' ||
-              paperFilter !== 'ALL' ||
+              activeFilter !== 'ALL' ||
               minPriorityScore !== null ||
               maxPriorityScore !== null ||
               sortByPriority
@@ -500,21 +520,6 @@ export default function ScholarshipApplicationsPage() {
               />
             </AdminFilterField>
 
-            <AdminFilterField label="Hồ sơ giấy">
-              <Select
-                value={paperFilter}
-                onChange={(val) => { setPaperFilter(val); setPage(1); }}
-                options={[
-                  { value: 'ALL', label: 'Hồ sơ giấy: tất cả' },
-                  { value: 'NOT_DECLARED', label: 'Chưa khai báo gửi' },
-                  { value: 'DECLARED', label: 'Đã khai báo gửi' },
-                  { value: 'RECEIVED', label: 'Đã nhận' },
-                  { value: 'RECONCILED', label: 'Đã đối chiếu' },
-                ]}
-                className="w-full rounded-xl"
-              />
-            </AdminFilterField>
-
             <AdminFilterField label="Khoảng điểm ưu tiên">
               <div className="flex items-center gap-1.5">
                 <InputNumber
@@ -522,7 +527,7 @@ export default function ScholarshipApplicationsPage() {
                   placeholder="Từ"
                   value={minPriorityScore}
                   onChange={(val) => setMinPriorityScore(val)}
-                  className="w-full rounded-xl"
+                  className="w-full rounded-xl !h-[38px] [&_.ant-input-number-input]:!h-[36px]"
                 />
                 <span className="text-slate-400">-</span>
                 <InputNumber
@@ -530,7 +535,7 @@ export default function ScholarshipApplicationsPage() {
                   placeholder="Đến"
                   value={maxPriorityScore}
                   onChange={(val) => setMaxPriorityScore(val)}
-                  className="w-full rounded-xl"
+                  className="w-full rounded-xl !h-[38px] [&_.ant-input-number-input]:!h-[36px]"
                 />
               </div>
             </AdminFilterField>
@@ -557,13 +562,67 @@ export default function ScholarshipApplicationsPage() {
           </AdminFilterBar>
         </form>
 
+        {selectedRowKeys.length > 0 && (
+          <div className="mx-4 mb-3 px-4 py-2.5 rounded-xl bg-teal-50 border border-teal-200 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-teal-900">
+              Đã chọn <strong>{selectedRowKeys.length}</strong> hồ sơ chưa phân công
+            </span>
+            <div className="flex items-center gap-2">
+              <Button size="small" onClick={() => setSelectedRowKeys([])}>
+                Bỏ chọn
+              </Button>
+              <Button
+                type="primary"
+                size="small"
+                icon={<SendOutlined />}
+                className="bg-teal-600 hover:bg-teal-700 font-semibold"
+                onClick={() => {
+                  const selectedApps = items.filter((item) =>
+                    selectedRowKeys.includes(item.id),
+                  );
+                  const campaignIds = Array.from(
+                    new Set(selectedApps.map((a) => a.campaignId).filter(Boolean)),
+                  );
+                  if (campaignIds.length !== 1) {
+                    message.warning(
+                      'Vui lòng chọn các hồ sơ thuộc cùng một chiến dịch để phân công hàng loạt.',
+                    );
+                    return;
+                  }
+                  const first = selectedApps[0];
+                  setAssignModalState({
+                    open: true,
+                    campaignId: campaignIds[0],
+                    applicationIds: selectedApps.map((a) => a.id),
+                    provinceCode: first?.applicantInfo?.residenceProvinceCode || undefined,
+                    wardCode: first?.applicantInfo?.residenceWardCode || undefined,
+                  });
+                }}
+              >
+                Phân công hàng loạt ({selectedRowKeys.length})
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <Table
             columns={columns}
             dataSource={items}
             rowKey="id"
+            scroll={{ x: 1080 }}
             loading={isLoading}
             pagination={false}
+            rowSelection={{
+              selectedRowKeys,
+              onChange: (keys) => setSelectedRowKeys(keys.map(String)),
+              getCheckboxProps: (record: ScholarshipApplication) => ({
+                disabled:
+                  record.verificationWorkflow === 'LEGACY_DIRECT' ||
+                  record.status !== 'SUBMITTED' ||
+                  Boolean(record.currentAssignment),
+              }),
+            }}
             className="border-t border-slate-100"
           />
         </div>
@@ -585,75 +644,21 @@ export default function ScholarshipApplicationsPage() {
         )}
       </AdminTableCard>
 
-      {/* MODAL TIẾP NHẬN HỒ SƠ GIẤY ĐẾN TRƯỚC */}
-      <Modal
-        title="Tiếp nhận hồ sơ giấy gửi đến trước"
-        open={isPaperIntakeModalOpen}
-        onCancel={() => setIsPaperIntakeModalOpen(false)}
-        footer={null}
-        destroyOnClose
-        width={600}
-      >
-        <Form
-          form={intakeForm}
-          layout="vertical"
-          initialValues={{
-            deliveryMethod: "POSTAL_MAIL",
-            carrierName: "VNPost",
-            packageCondition: "INTACT",
-          }}
-          onFinish={handleIntakeSubmit}
-          className="pt-2"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
-            <Form.Item name="deliveryMethod" label="Phương thức nhận" rules={[{ required: true }]}>
-              <Select
-                options={[
-                  { value: "POSTAL_MAIL", label: "Bưu chính / Thư bảo đảm" },
-                  { value: "COURIER", label: "Chuyển phát nhanh (GHTK/ViettelPost)" },
-                  { value: "IN_PERSON_DROP_OFF", label: "Nộp trực tiếp tại văn phòng" },
-                ]}
-              />
-            </Form.Item>
-            <Form.Item name="carrierName" label="Đơn vị vận chuyển" rules={[{ required: true, message: "Nhập đơn vị vận chuyển" }]}>
-              <Input placeholder="VNPost / ViettelPost / Trực tiếp..." />
-            </Form.Item>
-            <Form.Item name="trackingNumber" label="Mã vận đơn / Bưu gửi">
-              <Input placeholder="VD: VN123456789" />
-            </Form.Item>
-            <Form.Item name="packageCondition" label="Tình trạng bưu kiện" rules={[{ required: true }]}>
-              <Select
-                options={[
-                  { value: "INTACT", label: "Nguyên vẹn (INTACT)" },
-                  { value: "DAMAGED", label: "Hư hỏng (DAMAGED)" },
-                  { value: "TORN", label: "Bị rách (TORN)" },
-                  { value: "WET", label: "Bị ướt (WET)" },
-                  { value: "PARTIAL", label: "Thiếu phần (PARTIAL)" },
-                ]}
-              />
-            </Form.Item>
-            <Form.Item name="senderName" label="Người gửi / Học sinh" rules={[{ required: true, message: "Nhập tên người gửi" }]}>
-              <Input placeholder="Họ và tên..." />
-            </Form.Item>
-            <Form.Item name="senderPhone" label="Số điện thoại người gửi">
-              <Input placeholder="Số điện thoại liên hệ..." />
-            </Form.Item>
-            <Form.Item name="applicationCode" label="Mã hồ sơ liên kết (nếu có)" className="md:col-span-2">
-              <Input placeholder="APP-YYYYMMDD-XXXX (để trống nếu chưa liên kết)" />
-            </Form.Item>
-            <Form.Item name="intakeNote" label="Ghi chú tiếp nhận" className="md:col-span-2">
-              <Input.TextArea rows={2} placeholder="Chi tiết giấy tờ bên trong bưu phẩm..." />
-            </Form.Item>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
-            <Button onClick={() => setIsPaperIntakeModalOpen(false)}>Hủy</Button>
-            <Button type="primary" htmlType="submit" loading={intakeLoading} className="bg-teal-600 hover:bg-teal-700 font-semibold">
-              Xác nhận tiếp nhận
-            </Button>
-          </div>
-        </Form>
-      </Modal>
+      <BulkAssignmentModal
+        open={assignModalState.open}
+        onClose={() =>
+          setAssignModalState({ open: false, campaignId: '', applicationIds: [] })
+        }
+        campaignId={assignModalState.campaignId}
+        selectedApplicationIds={assignModalState.applicationIds}
+        initialProvinceCode={assignModalState.provinceCode}
+        initialWardCode={assignModalState.wardCode}
+        locationContextText={assignModalState.locationContextText}
+        onSuccess={() => {
+          setSelectedRowKeys([]);
+          void refetch();
+        }}
+      />
     </div>
   );
 }

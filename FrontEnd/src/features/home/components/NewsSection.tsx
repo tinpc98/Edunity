@@ -12,7 +12,7 @@ export default function NewsSection() {
         viewAllText="Xem tất cả bài viết"
       />
 
-      <div className="grid grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {NEWS_LIST.map((item:any) => (
           <div
             key={item.id}
@@ -40,8 +40,8 @@ export default function NewsSection() {
             </div>
 
             <div className="px-5 pb-5 pt-0">
-              <a href="#" className="text-sm font-bold text-[#0D9488] hover:text-[#0F766E] flex items-center gap-1 group/link">
-                Đọc bài viết <RightOutlined className="text-[12px] group-hover/link:translate-x-0.5 transition-transform" />
+              <a href="/courses" className="text-sm font-bold text-[#0D9488] hover:text-[#0F766E] flex items-center gap-1 group/link">
+                Khám phá lộ trình <RightOutlined className="text-[12px] group-hover/link:translate-x-0.5 transition-transform" />
               </a>
             </div>
           </div>

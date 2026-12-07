@@ -20,6 +20,13 @@ const scholarshipSchema = new Schema(
 );
 
 scholarshipSchema.index({ studentId: 1, status: 1 });
-scholarshipSchema.index({ code: 1 }, { unique: true, sparse: true });
+scholarshipSchema.index({ campaignId: 1, studentId: 1 }, { unique: true });
+scholarshipSchema.index(
+  { code: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { code: { $type: "string" } },
+  }
+);
 
 module.exports = mongoose.model("Scholarship", scholarshipSchema);

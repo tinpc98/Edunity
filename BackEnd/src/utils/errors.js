@@ -26,6 +26,7 @@ const errors = {
     new AppError(msg, "ENROLLMENT_NOT_CANCELLABLE", 409),
   ENROLLMENT_EXPIRED: (msg = "Enrollment has expired") => new AppError(msg, "ENROLLMENT_EXPIRED", 409),
   PAYMENT_NOT_FOUND: (msg = "Payment not found") => new AppError(msg, "PAYMENT_NOT_FOUND", 404),
+  NOT_FOUND: (msg = "Resource not found") => new AppError(msg, "NOT_FOUND", 404),
 };
 
 module.exports = {

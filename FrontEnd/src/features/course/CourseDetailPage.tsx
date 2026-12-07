@@ -211,18 +211,18 @@ export default function CourseDetailPage() {
         <div className="max-w-4xl mx-auto px-4 pb-8">
           <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
             <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
-              <TeamOutlined className="text-indigo-600" /> Các lớp học đang tuyển sinh ({courseClasses.items.length})
+              <TeamOutlined className="text-[#0D9488]" /> Các lớp học đang tuyển sinh ({courseClasses.items.length})
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {courseClasses.items.map((cls) => (
                 <div 
                   key={cls.id}
-                  className="p-4 rounded-xl border border-gray-200 hover:border-indigo-300 transition-all bg-slate-50/50 flex flex-col justify-between"
+                  className="p-4 rounded-xl border border-[#D6E5E2] hover:border-[#0D9488] transition-all bg-slate-50/50 flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex justify-between items-start gap-2 mb-1">
                       <span className="font-bold text-gray-900 text-sm">{cls.className}</span>
-                      <Tag color={cls.classType === 'FREE' ? 'green' : 'indigo'} className="!m-0 text-xs">
+                      <Tag color={cls.classType === 'FREE' ? 'green' : 'cyan'} className="!m-0 text-xs">
                         {cls.formattedPrice}
                       </Tag>
                     </div>
@@ -247,7 +247,7 @@ export default function CourseDetailPage() {
                     <Button 
                       type="link" 
                       size="small" 
-                      className="p-0 font-semibold text-indigo-600"
+                      className="p-0 font-semibold text-[#0F766E]"
                       onClick={() => navigate(`/classes/${cls.id}`)}
                     >
                       Xem lớp →

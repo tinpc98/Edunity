@@ -76,8 +76,8 @@ export default function StudentPaymentsPage() {
       dataIndex: "gateway",
       key: "gateway",
       render: (gateway: string) => (
-        <Tag color="blue" className="text-xs font-semibold uppercase">
-          {gateway || "SANDBOX"}
+        <Tag color="cyan" className="text-xs font-semibold">
+          {gateway === "PAYOS" ? "PayOS" : gateway === "SANDBOX" ? "Cổng thử nghiệm" : gateway || "Thử nghiệm"}
         </Tag>
       ),
     },
@@ -153,7 +153,7 @@ export default function StudentPaymentsPage() {
   ];
 
   return (
-    <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -202,6 +202,7 @@ export default function StudentPaymentsPage() {
             columns={columns}
             dataSource={payments}
             rowKey="id"
+            scroll={{ x: 780 }}
             pagination={{
               pageSize: 10,
               showTotal: (total) => `Tổng cộng ${total} giao dịch`,
@@ -248,8 +249,12 @@ export default function StudentPaymentsPage() {
                 </span>
               </Descriptions.Item>
               <Descriptions.Item label="Cổng thanh toán">
-                <Tag color="blue" className="uppercase font-semibold">
-                  {selectedPayment.gateway}
+                <Tag color="cyan" className="font-semibold">
+                  {selectedPayment.gateway === "PAYOS"
+                    ? "PayOS"
+                    : selectedPayment.gateway === "SANDBOX"
+                      ? "Cổng thử nghiệm"
+                      : selectedPayment.gateway || "Thử nghiệm"}
                 </Tag>
               </Descriptions.Item>
               <Descriptions.Item label="Số tiền">

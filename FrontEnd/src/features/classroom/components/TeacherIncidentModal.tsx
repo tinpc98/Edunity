@@ -140,8 +140,8 @@ export default function TeacherIncidentModal({
         <Alert
           type="info"
           showIcon
-          message="Quy định báo cáo sự cố (TIN-05E)"
-          description="Giảng viên có thể gửi báo cáo sự cố trước, trong buổi học hoặc tối đa 24 giờ sau khi buổi học kết thúc kèm minh chứng bảo mật (ảnh chụp, giấy xác nhận y tế, PDF). Mọi cảnh báo vi phạm sẽ tạm hoãn chờ Admin xét duyệt."
+          message="Quy định báo cáo sự cố"
+          description="Giảng viên có thể gửi báo cáo sự cố trước, trong buổi học hoặc tối đa 24 giờ sau khi buổi học kết thúc kèm minh chứng bảo mật (ảnh chụp, giấy xác nhận y tế, PDF). Mọi cảnh báo vi phạm sẽ tạm hoãn chờ Ban quản trị xét duyệt."
           className="rounded-xl"
         />
 

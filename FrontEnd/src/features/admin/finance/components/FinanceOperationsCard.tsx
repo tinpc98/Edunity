@@ -10,6 +10,7 @@ import { Link } from "react-router-dom";
 import type { FinanceOperationsSummary } from "../../../../types/payment";
 import { formatVND } from "../../../../types/payment";
 import { ROUTES } from "../../../../routes/routePaths";
+import AdminStatusBadge from "../../../../components/admin/AdminStatusBadge";
 
 interface FinanceOperationsCardProps {
   operations?: FinanceOperationsSummary;
@@ -26,40 +27,31 @@ export default function FinanceOperationsCard({
 }: FinanceOperationsCardProps) {
   const syncStatus = operations?.syncStatus || "Đang hoạt động";
   const syncStatusType = operations?.syncStatusType || "success";
+  const badgeType =
+    syncStatusType === "success"
+      ? "success"
+      : syncStatusType === "error"
+      ? "error"
+      : "neutral";
 
   return (
-    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-5 shadow-2xs flex flex-col justify-between h-full">
+    <div className="bg-white rounded-2xl border border-[#D6E5E2] p-5 shadow-sm flex flex-col justify-between h-full">
       {/* Header */}
       <div>
-        <div className="flex items-center justify-between mb-1">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-xl bg-[#CCFBF1] flex items-center justify-center text-[#0D9488] text-base">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-[#E5F5F1] flex items-center justify-center text-[#0F766E] text-base shrink-0">
               <SyncOutlined spin={operations?.isRunning} />
             </span>
-            <span className="font-extrabold text-[#163B40] text-sm sm:text-base">
+            <span className="font-bold text-[#163B40] text-sm sm:text-base truncate">
               Vận hành & Thù lao giáo viên
             </span>
           </div>
-          <span
-            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-              syncStatusType === "success"
-                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                : syncStatusType === "error"
-                ? "bg-rose-50 text-rose-700 border-rose-200"
-                : "bg-slate-100 text-slate-700 border-slate-200"
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                syncStatusType === "success"
-                  ? "bg-[#15803D] animate-pulse"
-                  : syncStatusType === "error"
-                  ? "bg-[#DC2626] animate-pulse"
-                  : "bg-slate-400"
-              }`}
-            />
-            <span>{syncStatus}</span>
-          </span>
+          <AdminStatusBadge
+            label={syncStatus}
+            type={badgeType}
+            pulse={syncStatusType !== "neutral"}
+          />
         </div>
         <span className="text-xs text-[#64748B] block mt-0.5">
           Tiến trình hạch toán tự động và nghĩa vụ thù lao giảng viên
@@ -67,10 +59,10 @@ export default function FinanceOperationsCard({
       </div>
 
       {/* Sổ cái thù lao giáo viên — Khối phụ tinh gọn */}
-      <div className="p-3.5 rounded-xl bg-[#F0F8F6] border border-[#D6E5E2] space-y-2.5 my-3">
+      <div className="p-3.5 rounded-xl bg-[#F5FAF9] border border-[#D6E5E2] space-y-2.5 my-3">
         <div className="flex items-center justify-between text-xs font-bold text-[#163B40]">
           <span className="flex items-center gap-1.5">
-            <WalletOutlined className="text-[#0D9488]" />
+            <WalletOutlined className="text-[#0F766E]" />
             <span>Sổ cái thù lao giáo viên</span>
           </span>
           <Link
@@ -81,22 +73,22 @@ export default function FinanceOperationsCard({
             <ArrowRightOutlined className="text-[9px]" />
           </Link>
         </div>
-        <div className="grid grid-cols-3 gap-2 text-center pt-1 border-t border-[#D6E5E2]/70">
-          <div className="p-2 bg-white rounded-lg border border-[#E2E8F0]">
-            <span className="text-[10px] font-medium text-[#64748B] block">Tạm giữ</span>
-            <span className="text-xs font-black text-[#D97706] font-mono truncate block mt-0.5">
+        <div className="grid grid-cols-3 gap-2 text-center pt-1.5 border-t border-[#D6E5E2]/70">
+          <div className="p-2 bg-white rounded-xl border border-[#D6E5E2]">
+            <span className="text-[11px] font-medium text-[#64748B] block">Tạm giữ</span>
+            <span className="text-xs font-bold text-[#B45309] tabular-nums truncate block mt-0.5">
               {formatVND(teacherEarnings?.pending || "0")}
             </span>
           </div>
-          <div className="p-2 bg-white rounded-lg border border-[#E2E8F0]">
-            <span className="text-[10px] font-medium text-[#64748B] block">Khả dụng</span>
-            <span className="text-xs font-black text-[#15803D] font-mono truncate block mt-0.5">
+          <div className="p-2 bg-white rounded-xl border border-[#D6E5E2]">
+            <span className="text-[11px] font-medium text-[#64748B] block">Khả dụng</span>
+            <span className="text-xs font-bold text-[#0F766E] tabular-nums truncate block mt-0.5">
               {formatVND(teacherEarnings?.available || "0")}
             </span>
           </div>
-          <div className="p-2 bg-white rounded-lg border border-[#E2E8F0]">
-            <span className="text-[10px] font-medium text-[#64748B] block">Đã chi</span>
-            <span className="text-xs font-black text-[#163B40] font-mono truncate block mt-0.5">
+          <div className="p-2 bg-white rounded-xl border border-[#D6E5E2]">
+            <span className="text-[11px] font-medium text-[#64748B] block">Đã chi</span>
+            <span className="text-xs font-bold text-[#163B40] tabular-nums truncate block mt-0.5">
               {formatVND(teacherEarnings?.paidOut || "0")}
             </span>
           </div>
@@ -105,43 +97,43 @@ export default function FinanceOperationsCard({
 
       {/* Operational Metrics List */}
       <div className="space-y-2 mb-3 text-xs">
-        <div className="flex items-center justify-between p-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+        <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F5FAF9] border border-[#E6F0EE]">
           <span className="flex items-center gap-1.5 text-[#163B40] font-medium">
-            <CheckCircleOutlined className="text-[#0D9488]" />
+            <CheckCircleOutlined className="text-[#0F766E]" />
             <span>Giao dịch ngân hàng đã xử lý:</span>
           </span>
-          <span className="font-bold font-mono text-[#0F766E]">
+          <span className="font-bold tabular-nums text-[#0F766E]">
             {operations?.processedCount || 0}
           </span>
         </div>
 
-        <div className="flex items-center justify-between p-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+        <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F5FAF9] border border-[#E6F0EE]">
           <span className="flex items-center gap-1.5 text-[#64748B] font-medium">
             <SyncOutlined className="text-[#64748B]" />
             <span>Hàng đợi chờ hạch toán:</span>
           </span>
-          <span className="font-bold font-mono text-[#163B40]">
+          <span className="font-bold tabular-nums text-[#163B40]">
             {operations?.pendingCount || 0} sự kiện
           </span>
         </div>
 
         {operations && operations.attentionCount > 0 ? (
-          <div className="flex items-center justify-between p-2 rounded-lg bg-[#FEF2F2] border border-[#FECACA]">
-            <span className="flex items-center gap-1.5 text-[#DC2626] font-medium">
-              <ExclamationCircleOutlined className="text-[#DC2626]" />
+          <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#FFF1F2] border border-[#FECDD3]">
+            <span className="flex items-center gap-1.5 text-[#BE123C] font-medium">
+              <ExclamationCircleOutlined className="text-[#BE123C]" />
               <span>Sự kiện lỗi cần kiểm tra:</span>
             </span>
-            <span className="font-extrabold font-mono text-[#DC2626]">
+            <span className="font-bold tabular-nums text-[#BE123C]">
               {operations.attentionCount} sự kiện
             </span>
           </div>
         ) : (
-          <div className="flex items-center justify-between p-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+          <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F5FAF9] border border-[#E6F0EE]">
             <span className="flex items-center gap-1.5 text-[#64748B] font-medium">
-              <CheckCircleOutlined className="text-[#15803D]" />
+              <CheckCircleOutlined className="text-[#0F766E]" />
               <span>Sự kiện lỗi cần kiểm tra:</span>
             </span>
-            <span className="font-bold text-[#15803D]">0 sự kiện</span>
+            <span className="font-bold text-[#0F766E] tabular-nums">0 sự kiện</span>
           </div>
         )}
       </div>

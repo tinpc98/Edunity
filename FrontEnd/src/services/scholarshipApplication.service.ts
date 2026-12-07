@@ -151,6 +151,7 @@ export const scholarshipApplicationService = {
     counts?: {
       all: number;
       submitted: number;
+      pendingAdminReview?: number;
       needMoreInfo: number;
       dossierVerified: number;
       approved: number;
@@ -187,6 +188,7 @@ export const scholarshipApplicationService = {
       counts?: {
         all: number;
         submitted: number;
+        pendingAdminReview?: number;
         needMoreInfo: number;
         dossierVerified: number;
         approved: number;

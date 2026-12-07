@@ -69,11 +69,11 @@ export default function FinanceTimeFilterBar({
 
   return (
     <>
-      <div className="w-full bg-white rounded-2xl border border-[#D6E5E2] p-3.5 sm:p-4 shadow-2xs flex flex-col md:flex-row items-start md:items-center justify-between gap-3 transition-all">
+      <div className="w-full bg-white rounded-2xl border border-[#D6E5E2] p-3.5 sm:p-4 shadow-sm flex flex-col xl:flex-row items-start xl:items-center justify-between gap-3 transition-all">
         {/* Left: Quick Filter Pills */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-[#64748B] flex items-center gap-1.5 mr-1">
-            <FilterOutlined className="text-[#0D9488]" />
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <span className="text-xs font-bold text-[#64748B] flex items-center gap-1.5 mr-1 whitespace-nowrap">
+            <FilterOutlined className="text-[#0F766E]" />
             <span>Kỳ báo cáo:</span>
           </span>
           {PERIOD_OPTIONS.map((opt) => {
@@ -83,10 +83,10 @@ export default function FinanceTimeFilterBar({
                 key={opt.key}
                 type="button"
                 onClick={() => handlePeriodClick(opt.key)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? "bg-[#0D9488] text-white shadow-2xs border border-[#0D9488]"
-                    : "bg-[#F0F8F6] text-[#163B40] border border-[#D6E5E2] hover:bg-[#E5F5F1] hover:border-[#99F6E4]"
+                    ? "bg-[#0D9488] text-white border border-[#0D9488] shadow-xs"
+                    : "bg-[#F5FAF9] text-[#163B40] border border-[#D6E5E2] hover:bg-[#E5F5F1]"
                 }`}
               >
                 {opt.label}
@@ -96,10 +96,10 @@ export default function FinanceTimeFilterBar({
         </div>
 
         {/* Right: Active Period Badge & Refresh Button */}
-        <div className="flex items-center justify-between w-full md:w-auto gap-3 pt-2 md:pt-0 border-t md:border-t-0 border-[#F0F8F6]">
+        <div className="flex flex-wrap items-center justify-between w-full xl:w-auto gap-2 pt-2 xl:pt-0 border-t xl:border-t-0 border-[#E6F0EE] shrink-0">
           {periodLabel && (
-            <span className="text-xs font-bold text-[#0F766E] bg-[#CCFBF1] px-3 py-1 rounded-xl border border-[#99F6E4] flex items-center gap-1.5 shadow-2xs">
-              <CalendarOutlined className="text-[#0D9488]" />
+            <span className="text-xs font-bold text-[#0F766E] bg-[#E5F5F1] px-3 py-1 rounded-xl border border-[#D6E5E2] flex items-center gap-1.5 whitespace-nowrap">
+              <CalendarOutlined className="text-[#0F766E]" />
               <span>{periodLabel}</span>
             </span>
           )}
@@ -108,14 +108,14 @@ export default function FinanceTimeFilterBar({
             type="button"
             onClick={onRefresh}
             disabled={isFetching}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#D6E5E2] text-[#163B40] hover:text-[#0F766E] hover:bg-[#E5F5F1] text-xs font-bold shadow-2xs transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#D6E5E2] text-[#163B40] hover:text-[#0F766E] hover:bg-[#F5FAF9] text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
             title="Làm mới dữ liệu"
           >
-            <ReloadOutlined className={isFetching ? "animate-spin text-[#0D9488]" : "text-[#0D9488]"} />
+            <ReloadOutlined className={isFetching ? "animate-spin text-[#0D9488]" : "text-[#0F766E]"} />
             <span className="hidden sm:inline">Làm mới</span>
           </button>
 
-          <span className="text-[11px] text-[#64748B] hidden lg:inline-flex items-center gap-1 font-medium">
+          <span className="text-[11px] text-[#64748B] hidden 2xl:inline-flex items-center gap-1 font-medium whitespace-nowrap">
             <ClockCircleOutlined className="text-[10px]" />
             <span>Giờ VN (UTC+7)</span>
           </span>

@@ -42,9 +42,9 @@ export default function PendingTasks({ pending }: PendingTasksProps) {
       case "scholarship":
         return {
           icon: ReadOutlined,
-          bg: "bg-indigo-50",
-          text: "text-indigo-700",
-          badgeBg: "bg-indigo-100 text-indigo-800",
+          bg: "bg-sky-50",
+          text: "text-sky-700",
+          badgeBg: "bg-sky-100 text-sky-800",
         };
       case "transaction":
         return {
@@ -70,9 +70,9 @@ export default function PendingTasks({ pending }: PendingTasksProps) {
       case "course":
         return {
           icon: BookOutlined,
-          bg: "bg-purple-50",
-          text: "text-purple-700",
-          badgeBg: "bg-purple-100 text-purple-800",
+          bg: "bg-teal-50",
+          text: "text-teal-700",
+          badgeBg: "bg-teal-100 text-teal-800",
         };
       default:
         return {

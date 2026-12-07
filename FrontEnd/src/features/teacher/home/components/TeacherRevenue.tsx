@@ -57,19 +57,19 @@ export default function TeacherRevenue({
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 py-3 my-2 rounded-xl bg-gray-50 px-4">
         <div className="flex flex-col">
-          <Text type="secondary" className="text-[12px]">Doanh thu lớp học (Gross)</Text>
+          <Text type="secondary" className="text-[12px]">Tổng doanh thu lớp học</Text>
           <div className="mt-0.5 whitespace-nowrap">
             <Text strong className="text-lg">{formatVND(gross)}</Text>
           </div>
         </div>
         <div className="flex flex-col">
-          <Text type="secondary" className="text-[12px]">Phí nền tảng (Commission)</Text>
+          <Text type="secondary" className="text-[12px]">Phí vận hành nền tảng</Text>
           <div className="mt-0.5 whitespace-nowrap">
             <Text strong className="text-lg text-rose-600">{formatVND(commission ? -commission : 0)}</Text>
           </div>
         </div>
         <div className="flex flex-col">
-          <Text strong className="text-teal-700 text-[12px]">Thu nhập thực nhận (Net payout)</Text>
+          <Text strong className="text-teal-700 text-[12px]">Thu nhập thực nhận</Text>
           <div className="flex items-baseline gap-2 mt-0.5 whitespace-nowrap">
             <div className="text-teal-600 font-extrabold text-xl tracking-tight leading-none">
               {formatVND(net)}

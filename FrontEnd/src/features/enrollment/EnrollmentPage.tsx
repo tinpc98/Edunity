@@ -51,7 +51,7 @@ export default function EnrollmentPage() {
           items={[
             {
               title: (
-                <Link to="/" className="text-slate-500 hover:text-indigo-600 flex items-center gap-1 text-xs">
+                <Link to="/" className="text-slate-500 hover:text-[#0D9488] flex items-center gap-1 text-xs">
                   <HomeOutlined />
                   <span>Trang chủ</span>
                 </Link>
@@ -59,14 +59,14 @@ export default function EnrollmentPage() {
             },
             {
               title: (
-                <Link to="/classes" className="text-slate-500 hover:text-indigo-600 text-xs">
+                <Link to="/classes" className="text-slate-500 hover:text-[#0D9488] text-xs">
                   Khám phá lớp học
                 </Link>
               ),
             },
             {
               title: (
-                <Link to={`/classes/${item.id}`} className="text-slate-500 hover:text-indigo-600 text-xs truncate max-w-xs">
+                <Link to={`/classes/${item.id}`} className="text-slate-500 hover:text-[#0D9488] text-xs truncate max-w-xs">
                   {item.title}
                 </Link>
               ),
@@ -78,9 +78,9 @@ export default function EnrollmentPage() {
         />
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-8 shadow-sm">
+      <div className="bg-white rounded-2xl border border-[#D6E5E2] p-6 sm:p-8 shadow-sm">
         <div className="flex items-center gap-2 mb-2">
-          <Tag color="indigo" className="font-semibold text-xs">
+          <Tag color="cyan" className="font-semibold text-xs">
             {item.gradeLabel}
           </Tag>
           {isFree ? (
@@ -105,20 +105,20 @@ export default function EnrollmentPage() {
         <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 mb-6 space-y-3">
           <div className="text-base font-bold text-slate-900">{item.title}</div>
           <div className="text-xs text-slate-600 flex items-center gap-2">
-            <UserOutlined className="text-indigo-600" />
+            <UserOutlined className="text-[#0D9488]" />
             <span>Giáo viên phụ trách: <strong>{item.teacherName}</strong></span>
           </div>
           <div className="text-xs text-slate-600 flex items-center gap-2">
-            <ClockCircleOutlined className="text-indigo-600" />
+            <ClockCircleOutlined className="text-[#0D9488]" />
             <span>Lịch học: <strong>{item.scheduleText}</strong></span>
           </div>
           <div className="text-xs text-slate-600 flex items-center gap-2">
-            <CalendarOutlined className="text-indigo-600" />
+            <CalendarOutlined className="text-[#0D9488]" />
             <span>Ngày khai giảng: <strong>{item.startDate}</strong></span>
           </div>
           <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm">
             <span className="text-slate-500 font-medium">Học phí:</span>
-            <span className={`font-black text-lg ${isFree ? "text-emerald-600" : "text-indigo-700"}`}>
+            <span className={`font-black text-lg ${isFree ? "text-emerald-600" : "text-[#0F766E]"}`}>
               {item.formattedPrice}
             </span>
           </div>
@@ -128,13 +128,13 @@ export default function EnrollmentPage() {
         <Alert
           type="info"
           showIcon
-          icon={<InfoCircleOutlined className="text-indigo-600" />}
+          icon={<InfoCircleOutlined className="text-[#0D9488]" />}
           message="Hoàn tất đăng ký tại trang lớp học"
           description="Nhấn Xem lại thông tin lớp để đăng ký: lớp miễn phí được ghi danh ngay, lớp có phí được giữ chỗ trong thời gian thanh toán (thanh toán trực tiếp hoặc bằng học bổng)."
           className="mb-6 rounded-xl"
         />
 
-        <div className="flex items-center justify-between gap-4 pt-4 border-t border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-100">
           <Link to={`/classes/${item.id}`}>
             <Button className="rounded-lg text-xs font-semibold">
               ← Xem lại thông tin lớp
@@ -144,7 +144,7 @@ export default function EnrollmentPage() {
           <Link to="/classes">
             <Button
               type="primary"
-              className="bg-indigo-600 hover:bg-indigo-700 rounded-lg text-xs font-semibold px-6 h-9"
+              className="bg-[#0D9488] hover:bg-[#0F766E] rounded-lg text-xs font-semibold px-6 h-9 border-none"
               icon={<CheckCircleOutlined />}
             >
               Tiếp tục khám phá các lớp khác

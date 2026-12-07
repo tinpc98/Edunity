@@ -29,8 +29,14 @@ export default function RecentStudents({ classes = [], total = 0 }: RecentStuden
         return <Tag color="gold" className="rounded-md border-0 font-bold m-0 text-[10px]">Chờ duyệt</Tag>;
       case "COMPLETED":
         return <Tag color="default" className="rounded-md border-0 font-bold m-0 text-[10px]">Kết thúc</Tag>;
+      case "DRAFT":
+        return <Tag color="default" className="rounded-md border-0 font-bold m-0 text-[10px]">Bản nháp</Tag>;
+      case "REJECTED":
+        return <Tag color="error" className="rounded-md border-0 font-bold m-0 text-[10px]">Từ chối</Tag>;
+      case "CANCELLED":
+        return <Tag color="default" className="rounded-md border-0 font-bold m-0 text-[10px]">Đã hủy</Tag>;
       default:
-        return <Tag className="rounded-md border-0 font-bold m-0 text-[10px]">{status}</Tag>;
+        return <Tag className="rounded-md border-0 font-bold m-0 text-[10px]">Chưa rõ</Tag>;
     }
   };
 

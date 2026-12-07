@@ -67,7 +67,7 @@ export default function StudentScholarshipsPage() {
         <Alert
           type="error"
           showIcon
-          message="Lỗi tải dữ liệu học bổng"
+          title="Lỗi tải dữ liệu học bổng"
           description="Không thể tải danh sách học bổng. Vui lòng thử lại."
           action={
             <Button size="small" type="primary" onClick={() => refetch()}>
@@ -169,7 +169,7 @@ export default function StudentScholarshipsPage() {
                         showInfo={false}
                         size={["100%", 6]}
                         strokeColor="#0D9488"
-                        trailColor="#e2e8f0"
+                        railColor="#e2e8f0"
                         className="!m-0"
                       />
                     </div>

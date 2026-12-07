@@ -681,11 +681,11 @@ describe("TIN-FIN-PR3: Atomic Financial Dispatch (TUITION & DONATION), Late Paym
       ),
     ).toBe(5000000);
 
-    // 23: Donation webhook arrives after ScholarshipCampaign was CLOSED
+    // 23: Donation webhook arrives after ScholarshipCampaign was CLOSED and funding was reconciled
     const { intent: i23 } = await createDonationIntent(800000);
     await ScholarshipCampaign.updateOne(
       { _id: openCampaign._id },
-      { $set: { status: "CLOSED" } },
+      { $set: { status: "CLOSED", fundingReconciledAt: new Date() } },
     );
     const p23 = await buildSignedWebhookPayload("DONATION", {
       orderCode: i23.orderCode,

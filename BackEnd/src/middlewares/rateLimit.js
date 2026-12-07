@@ -46,6 +46,22 @@ const uploads = byUser(60, 60 * MINUTE);
 const messages = byUser(60, MINUTE);
 const reports = byUser(20, 60 * MINUTE);
 
+// Public donations rate limits: prevent rapid automated intent creation or receipt token brute-forcing
+const publicDonationCreate = limiter({ windowMs: 15 * MINUTE, max: 30 });
+const publicContributionStatus = limiter({ windowMs: MINUTE, max: 120 });
+const publicContributionReceipt = limiter({ windowMs: 15 * MINUTE, max: 30 });
+
 module.exports = {
-  login: [loginByIp, loginByAccount], register, refresh, forgotPassword, resetPassword, changePassword, uploads, messages, reports,
+  login: [loginByIp, loginByAccount],
+  register,
+  refresh,
+  forgotPassword,
+  resetPassword,
+  changePassword,
+  uploads,
+  messages,
+  reports,
+  publicDonationCreate,
+  publicContributionStatus,
+  publicContributionReceipt,
 };

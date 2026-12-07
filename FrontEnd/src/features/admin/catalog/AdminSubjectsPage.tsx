@@ -35,7 +35,7 @@ import type {
   CreateSubjectPayload,
   UpdateSubjectPayload,
 } from "../../../types/catalog";
-import { GRADE_LEVEL_LABELS } from "../../../types/catalog";
+import { GRADE_LEVEL_LABELS, COURSE_LEVEL_LABELS } from "../../../types/catalog";
 
 const { TextArea } = Input;
 
@@ -393,10 +393,12 @@ export default function AdminSubjectsPage() {
             </Empty>
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <Table<Subject>
             columns={columns}
             dataSource={filteredSubjects}
             rowKey="id"
+            scroll={{ x: 860 }}
             tableLayout="fixed"
             pagination={{
               pageSize: 10,
@@ -405,6 +407,7 @@ export default function AdminSubjectsPage() {
               pageSizeOptions: ["10", "20", "50"],
             }}
           />
+          </div>
         )}
       </AdminTableCard>
 
@@ -458,8 +461,8 @@ export default function AdminSubjectsPage() {
           <Form.Item name="status" label="Trạng thái" initialValue="ACTIVE">
             <Select
               options={[
-                { value: "ACTIVE", label: "Hoạt động (ACTIVE)" },
-                { value: "INACTIVE", label: "Tạm ngưng (INACTIVE)" },
+                { value: "ACTIVE", label: "Đang hoạt động" },
+                { value: "INACTIVE", label: "Tạm ngưng" },
               ]}
             />
           </Form.Item>
@@ -547,7 +550,7 @@ export default function AdminSubjectsPage() {
                         <span className="font-mono text-[11px] text-slate-400 ml-2">({c.slug})</span>
                       </div>
                       <div className="flex items-center gap-1">
-                        {c.level && <Tag color="purple" className="text-[10px]">{c.level}</Tag>}
+                        {c.level && <Tag color="teal" className="text-[10px]">{COURSE_LEVEL_LABELS[c.level] || c.level}</Tag>}
                         {c.gradeLevel && <Tag color="blue" className="text-[10px]">{GRADE_LEVEL_LABELS[c.gradeLevel]}</Tag>}
                       </div>
                     </div>

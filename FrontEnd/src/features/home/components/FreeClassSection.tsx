@@ -17,7 +17,7 @@ export default function FreeClassSection() {
       />
 
       {isLoading ? (
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 4 }, (_, i) => (
             <div key={i} className="bg-white rounded-xl border border-slate-100 p-3">
               <Skeleton active paragraph={{ rows: 3 }} />
@@ -32,7 +32,7 @@ export default function FreeClassSection() {
           </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {classes.map((item) => (
             <ClassCard key={item.id} classItem={toHomeClassItem(item)} compact />
           ))}

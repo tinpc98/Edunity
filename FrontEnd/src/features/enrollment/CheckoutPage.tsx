@@ -584,7 +584,7 @@ export default function CheckoutPage() {
                 title={`Thanh toán học phí: ${classTitle}`}
                 subtitle={
                   scholarshipDeduction > 0
-                    ? "Đơn đồng chi trả (MIXED) — Học bổng đã được tạm giữ cho chỗ ngồi của bạn"
+                    ? "Đơn đồng chi trả — Học bổng đã được tạm giữ cho chỗ ngồi của bạn"
                     : `Chỗ ngồi của bạn đang được giữ tạm thời trong ${holdDurationText(enrollment)}; mã QR hết hiệu lực cùng lúc`
                 }
                 isPolling={isPolling}

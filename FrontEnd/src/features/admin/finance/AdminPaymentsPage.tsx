@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Typography,
-  Card,
   Table,
   Tag,
   Button,
@@ -24,23 +22,21 @@ import {
   SearchOutlined,
   CopyOutlined,
   CheckCircleOutlined,
-  CloseCircleOutlined,
   UserOutlined,
   BookOutlined,
   CreditCardOutlined,
   InfoCircleOutlined,
-  RollbackOutlined,
 } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { financeService, financeKeys } from "../../../services/finance.service";
 import type { Payment, PaymentStatus } from "../../../types/payment";
 import {
   PAYMENT_STATUS_LABELS,
-  PAYMENT_STATUS_COLORS,
   formatVND,
 } from "../../../types/payment";
-
-const { Title, Text } = Typography;
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import { AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 
 function formatDateTimeVN(dateStr?: string | null): string {
   if (!dateStr) return "---";
@@ -146,7 +142,7 @@ export default function AdminPaymentsPage() {
         return (
           <div className="space-y-0.5">
             <div className="flex items-center gap-1.5">
-              <span className="font-mono text-sm font-bold text-slate-800 tracking-tight">
+              <span className="text-sm font-bold text-[#163B40] tabular-nums whitespace-nowrap">
                 {displayCode}
               </span>
               {code && (
@@ -154,7 +150,7 @@ export default function AdminPaymentsPage() {
                   <Button
                     type="text"
                     size="small"
-                    className="!p-0.5 !h-5 !w-5 text-slate-400 hover:text-teal-700"
+                    className="!p-0.5 !h-5 !w-5 text-[#64748B] hover:text-[#0F766E]"
                     icon={<CopyOutlined className="text-xs" />}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -164,8 +160,8 @@ export default function AdminPaymentsPage() {
                 </Tooltip>
               )}
             </div>
-            <div className="text-[11px] font-mono text-slate-400 truncate max-w-[150px]">
-              {record.gatewayReference || `ID: ${record.id.slice(-6)}`}
+            <div className="text-[11px] text-[#64748B] tabular-nums truncate max-w-[150px]">
+              {record.gatewayReference || `Mã: ${record.id.slice(-6).toUpperCase()}`}
             </div>
           </div>
         );
@@ -241,49 +237,30 @@ export default function AdminPaymentsPage() {
       dataIndex: "paymentStatus",
       key: "paymentStatus",
       align: "center",
-      width: 160,
+      width: 175,
       render: (status: PaymentStatus, record) => {
-        const isCompleted = status === "COMPLETED";
-        const isFailed = status === "FAILED";
-        const isRefunded = status === "REFUNDED";
+        const badgeType =
+          status === "COMPLETED"
+            ? "success"
+            : status === "FAILED"
+            ? "error"
+            : status === "REFUNDED"
+            ? "purple"
+            : "neutral";
+        const label =
+          status === "COMPLETED"
+            ? "Thành công"
+            : status === "FAILED"
+            ? "Thất bại"
+            : status === "REFUNDED"
+            ? "Đã hoàn tiền"
+            : PAYMENT_STATUS_LABELS[status] || status;
 
         return (
-          <div className="flex flex-col items-center gap-1">
-            {isCompleted && (
-              <Tag
-                icon={<CheckCircleOutlined />}
-                className="!m-0 !px-2.5 !py-0.5 !border-0 !rounded-full !bg-emerald-100 !text-emerald-800 font-semibold text-xs"
-              >
-                Thành công
-              </Tag>
-            )}
-            {isFailed && (
-              <Tag
-                icon={<CloseCircleOutlined />}
-                className="!m-0 !px-2.5 !py-0.5 !border-0 !rounded-full !bg-rose-100 !text-rose-800 font-semibold text-xs"
-              >
-                Thất bại
-              </Tag>
-            )}
-            {isRefunded && (
-              <Tag
-                icon={<RollbackOutlined />}
-                className="!m-0 !px-2.5 !py-0.5 !border-0 !rounded-full !bg-purple-100 !text-purple-800 font-semibold text-xs"
-              >
-                Đã hoàn tiền
-              </Tag>
-            )}
-            {!isCompleted && !isFailed && !isRefunded && (
-              <Tag color={PAYMENT_STATUS_COLORS[status]} className="!m-0 font-medium text-xs">
-                {PAYMENT_STATUS_LABELS[status] || status}
-              </Tag>
-            )}
-
-            {/* Subline notification for refund liability */}
+          <div className="flex flex-col items-center gap-1 whitespace-nowrap">
+            <AdminStatusBadge label={label} type={badgeType} className="whitespace-nowrap" />
             {record.isRefundPending && (
-              <Tag className="!m-0 !mt-0.5 !px-2 !py-0 !border-0 !rounded-full !bg-amber-100 !text-amber-800 text-[10px] font-medium">
-                Đang chờ hoàn tiền
-              </Tag>
+              <AdminStatusBadge label="Chờ hoàn tiền" type="warning" className="whitespace-nowrap" />
             )}
           </div>
         );
@@ -312,139 +289,122 @@ export default function AdminPaymentsPage() {
       },
     },
     {
-      title: "Chi tiết",
+      title: "Thao tác",
       key: "actions",
       align: "center",
       width: 110,
       render: (_, record) => (
-        <Button
-          type="primary"
-          ghost
-          size="small"
-          icon={<EyeOutlined />}
-          className="!border-teal-600 !text-teal-700 hover:!bg-teal-50 !font-medium"
+        <button
+          type="button"
           onClick={() => setSelectedPayment(record)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
         >
-          Xem chi tiết
-        </Button>
+          <EyeOutlined className="text-[11px]" />
+          <span>Chi tiết</span>
+        </button>
       ),
     },
   ];
 
   return (
-    <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200/80">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center">
-              <WalletOutlined className="text-teal-700 text-lg" />
-            </div>
-            <div>
-              <Title level={3} className="!mb-0 !text-slate-900 font-bold">
-                Thanh toán học phí
-              </Title>
-              <Text type="secondary" className="text-xs">
-                Giám sát & Quản lý toàn bộ giao dịch thanh toán học phí trên toàn hệ thống Edunity
-              </Text>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<WalletOutlined />}
+        title="Thanh toán học phí"
+        crumb="Thanh toán học phí"
+        description="Giám sát và quản lý toàn bộ giao dịch thanh toán học phí trên hệ thống Edunity."
+        extra={
           <Button
             icon={<ReloadOutlined spin={isFetching} />}
             onClick={() => refetch()}
             disabled={isLoading}
-            className="border-slate-200 hover:!border-teal-600 hover:!text-teal-700"
+            className="rounded-xl"
           >
             Làm mới
           </Button>
-        </div>
-      </div>
+        }
+      />
 
-      {/* Filter and Search Bar */}
-      <Card className="rounded-xl border-slate-200/80 shadow-2xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          {/* Result Tabs (Strictly COMPLETED & FAILED, NO PENDING) */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Kết quả:
-            </span>
-            <Radio.Group
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              buttonStyle="solid"
-              className="payment-result-tabs"
-            >
-              <Radio.Button value="ALL">Tất cả kết quả</Radio.Button>
-              <Radio.Button value="COMPLETED">Thành công</Radio.Button>
-              <Radio.Button value="FAILED">Thất bại</Radio.Button>
-            </Radio.Group>
-          </div>
+      <AdminTableCard>
+        <div className="p-4 sm:p-5 border-b border-[#E6F0EE] bg-white">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-xs font-semibold text-[#64748B]">Kết quả:</span>
+              <Radio.Group
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
+                buttonStyle="solid"
+                className="payment-result-tabs"
+              >
+                <Radio.Button value="ALL">Tất cả kết quả</Radio.Button>
+                <Radio.Button value="COMPLETED">Thành công</Radio.Button>
+                <Radio.Button value="FAILED">Thất bại</Radio.Button>
+              </Radio.Group>
+            </div>
 
-          {/* Search box */}
-          <div className="flex items-center gap-2 max-w-md w-full">
-            <Input
-              placeholder="Tìm theo mã đơn (#100000009), học viên, email..."
-              prefix={<SearchOutlined className="text-slate-400" />}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onPressEnter={handleSearch}
-              allowClear
-              className="w-full rounded-lg"
-            />
-            <Button
-              type="primary"
-              onClick={handleSearch}
-              className="!bg-teal-700 hover:!bg-teal-800"
-            >
-              Tìm
-            </Button>
-            {activeSearch && (
-              <Button onClick={handleResetSearch} size="middle">
-                Xóa lọc
+            <div className="flex items-center gap-2 max-w-md w-full">
+              <Input
+                placeholder="Tìm theo mã đơn (#100000009), học viên, email..."
+                prefix={<SearchOutlined className="text-[#64748B]" />}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onPressEnter={handleSearch}
+                allowClear
+                className="w-full rounded-xl"
+              />
+              <Button type="primary" onClick={handleSearch} className="rounded-xl shrink-0">
+                Tìm kiếm
               </Button>
-            )}
+              {activeSearch && (
+                <Button onClick={handleResetSearch} className="rounded-xl shrink-0">
+                  Đặt lại
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 text-xs text-[#64748B]">
+            Tổng số <span className="font-semibold text-[#0F766E]">{total.toLocaleString("vi-VN")}</span> giao dịch
           </div>
         </div>
-      </Card>
 
-      {/* Table Card */}
-      <Card className="rounded-2xl border-slate-200/80 shadow-xs overflow-hidden">
-        {isLoading ? (
-          <div className="p-6 space-y-4">
-            <Skeleton active paragraph={{ rows: 6 }} />
-          </div>
-        ) : payments.length === 0 ? (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="Không tìm thấy bản ghi thanh toán nào phù hợp."
-            className="py-12"
-          />
-        ) : (
-          <Table<Payment>
-            columns={columns}
-            dataSource={payments}
-            rowKey="id"
-            pagination={{
-              current: page,
-              pageSize: limit,
-              total: total,
-              showSizeChanger: true,
-              pageSizeOptions: ["10", "20", "50"],
-              onChange: (p, ps) => {
-                setPage(p);
-                setLimit(ps);
-              },
-              showTotal: (t) => `Tổng cộng ${t} giao dịch đã có kết quả`,
-            }}
-          />
-        )}
-      </Card>
+        <div className="overflow-x-auto">
+          {isLoading ? (
+            <div className="p-6 space-y-4">
+              <Skeleton active paragraph={{ rows: 6 }} />
+            </div>
+          ) : payments.length === 0 ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="Không tìm thấy bản ghi thanh toán nào phù hợp."
+              className="py-12"
+            />
+          ) : (
+            <Table<Payment>
+              columns={columns}
+              dataSource={payments}
+              rowKey="id"
+              scroll={{ x: 960 }}
+              pagination={{
+                current: page,
+                pageSize: limit,
+                total: total,
+                showSizeChanger: true,
+                pageSizeOptions: ["10", "20", "50"],
+                onChange: (p, ps) => {
+                  setPage(p);
+                  setLimit(ps);
+                },
+                showTotal: (t) => `Tổng cộng ${t} giao dịch đã có kết quả`,
+                className: "px-5 pb-4",
+              }}
+            />
+          )}
+        </div>
+      </AdminTableCard>
 
       {/* Redesigned Payment Detail Modal with 7 Sections */}
       <Modal
@@ -481,23 +441,31 @@ export default function AdminPaymentsPage() {
 
                 <div className="flex flex-col sm:items-end gap-1">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-500 font-medium">Kết quả:</span>
-                    {selectedPayment.paymentStatus === "COMPLETED" ? (
-                      <Tag className="!m-0 !px-3 !py-0.5 !border-0 !rounded-full !bg-emerald-100 !text-emerald-800 font-bold text-xs">
-                        Thành công
-                      </Tag>
-                    ) : selectedPayment.paymentStatus === "FAILED" ? (
-                      <Tag className="!m-0 !px-3 !py-0.5 !border-0 !rounded-full !bg-rose-100 !text-rose-800 font-bold text-xs">
-                        Thất bại
-                      </Tag>
-                    ) : (
-                      <Tag color={PAYMENT_STATUS_COLORS[selectedPayment.paymentStatus]} className="!m-0 font-medium">
-                        {PAYMENT_STATUS_LABELS[selectedPayment.paymentStatus] || selectedPayment.paymentStatus}
-                      </Tag>
-                    )}
+                    <span className="text-xs text-[#64748B] font-medium">Kết quả:</span>
+                    <AdminStatusBadge
+                      label={
+                        selectedPayment.paymentStatus === "COMPLETED"
+                          ? "Thành công"
+                          : selectedPayment.paymentStatus === "FAILED"
+                          ? "Thất bại"
+                          : selectedPayment.paymentStatus === "REFUNDED"
+                          ? "Đã hoàn tiền"
+                          : PAYMENT_STATUS_LABELS[selectedPayment.paymentStatus] ||
+                            selectedPayment.paymentStatus
+                      }
+                      type={
+                        selectedPayment.paymentStatus === "COMPLETED"
+                          ? "success"
+                          : selectedPayment.paymentStatus === "FAILED"
+                          ? "error"
+                          : selectedPayment.paymentStatus === "REFUNDED"
+                          ? "purple"
+                          : "neutral"
+                      }
+                    />
                   </div>
-                  <div className="text-xs font-mono text-slate-600">
-                    Mã đơn: <span className="font-bold text-slate-800">#{selectedPayment.orderCode || "N/A"}</span>
+                  <div className="text-xs text-[#64748B] tabular-nums">
+                    Mã đơn: <span className="font-bold text-[#163B40]">#{selectedPayment.orderCode || "—"}</span>
                   </div>
                 </div>
               </div>
@@ -507,7 +475,7 @@ export default function AdminPaymentsPage() {
                   <Alert
                     type="warning"
                     showIcon
-                    message="Giao dịch đang có nghĩa vụ hoàn tiền chờ xử lý"
+                    title="Giao dịch đang có nghĩa vụ hoàn tiền chờ xử lý"
                     description="Thanh toán này đã được ghi nhận nhưng học sinh chưa hoàn tất ghi danh vào lớp (hoặc bị trùng/quá hạn). Hồ sơ hoàn tiền đang được theo dõi."
                     className="!py-2 !px-3 !text-xs rounded-lg"
                   />
@@ -521,7 +489,7 @@ export default function AdminPaymentsPage() {
                 <UserOutlined className="text-teal-700" />
                 Thông tin học viên & Người thanh toán
               </div>
-              <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }}>
+              <Descriptions bordered size="small" column={2}>
                 <Descriptions.Item label="Họ và tên học viên">
                   <span className="font-semibold text-slate-800">
                     {selectedPayment.studentName || "Không tìm thấy thông tin học viên"}
@@ -551,7 +519,7 @@ export default function AdminPaymentsPage() {
                 <BookOutlined className="text-teal-700" />
                 Thông tin lớp học & Ghi danh
               </div>
-              <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }}>
+              <Descriptions bordered size="small" column={2}>
                 <Descriptions.Item label="Tên lớp học" span={2}>
                   <span className="font-semibold text-slate-800">
                     {selectedPayment.className || "Thông tin lớp học không khả dụng"}
@@ -582,10 +550,10 @@ export default function AdminPaymentsPage() {
                 <CreditCardOutlined className="text-teal-700" />
                 Thông tin kỹ thuật & Cổng thanh toán
               </div>
-              <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }}>
+              <Descriptions bordered size="small" column={2}>
                 <Descriptions.Item label="Mã đơn hàng">
                   <span className="font-mono font-bold text-slate-800">
-                    #{selectedPayment.orderCode || "N/A"}
+                    #{selectedPayment.orderCode || "—"}
                   </span>
                 </Descriptions.Item>
                 <Descriptions.Item label="Cổng thanh toán">
@@ -595,7 +563,7 @@ export default function AdminPaymentsPage() {
                 </Descriptions.Item>
                 <Descriptions.Item label="Mã tham chiếu cổng" span={2}>
                   <span className="font-mono text-xs text-slate-700">
-                    {selectedPayment.gatewayReference || "N/A"}
+                    {selectedPayment.gatewayReference || "—"}
                   </span>
                 </Descriptions.Item>
                 <Descriptions.Item label="Thời gian tạo">
@@ -626,7 +594,7 @@ export default function AdminPaymentsPage() {
                 <Alert
                   type="error"
                   showIcon
-                  message="Giao dịch thanh toán không thành công"
+                  title="Giao dịch thanh toán không thành công"
                   description={
                     <div className="space-y-1 text-xs">
                       <div>
@@ -693,7 +661,14 @@ export default function AdminPaymentsPage() {
 
                   {selectedPayment.reconciliation && !selectedPayment.refundCase && (
                     <div className="text-xs text-slate-700">
-                      Giao dịch có ghi nhận đối soát nội bộ: <strong>{selectedPayment.reconciliation.status}</strong>
+                      Giao dịch có ghi nhận đối soát nội bộ:{" "}
+                      <strong>
+                        {selectedPayment.reconciliation.status === "RESOLVED"
+                          ? "Đã xử lý"
+                          : selectedPayment.reconciliation.status === "OPEN" || selectedPayment.reconciliation.status === "PENDING_REVIEW"
+                          ? "Đang đối soát"
+                          : "Đã ghi nhận"}
+                      </strong>
                     </div>
                   )}
                 </div>
@@ -710,7 +685,7 @@ export default function AdminPaymentsPage() {
                 <Alert
                   type="success"
                   showIcon
-                  message="Ghi danh thành công"
+                  title="Ghi danh thành công"
                   description="Học viên đã được ghi danh thành công vào lớp học. Quyền lợi học tập và truy cập khóa học đã được kích hoạt trên hệ thống."
                   className="rounded-xl !text-xs"
                 />
@@ -718,7 +693,7 @@ export default function AdminPaymentsPage() {
                 <Alert
                   type="warning"
                   showIcon
-                  message="Thanh toán đã nhận nhưng ghi danh chưa hoàn tất"
+                  title="Thanh toán đã nhận nhưng ghi danh chưa hoàn tất"
                   description="Thanh toán học phí đã được ghi nhận vào hệ thống nhưng thời gian giữ chỗ của đơn đăng ký đã hết hạn (hoặc đơn thanh toán bị trùng). Để đảm bảo sĩ số lớp học, hệ thống KHÔNG kích hoạt ghi danh tự động cho đơn này và đã tạo hồ sơ hoàn trả học phí cho học viên."
                   className="rounded-xl !text-xs"
                 />
@@ -726,7 +701,7 @@ export default function AdminPaymentsPage() {
                 <Alert
                   type="info"
                   showIcon
-                  message="Chưa ghi danh học viên"
+                  title="Chưa ghi danh học viên"
                   description="Giao dịch thanh toán chưa thành công hoặc đã bị hủy. Học viên chưa được ghi danh vào lớp học."
                   className="rounded-xl !text-xs"
                 />

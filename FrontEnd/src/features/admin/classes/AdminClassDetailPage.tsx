@@ -1,15 +1,18 @@
 import { formatSubjectLabel } from "../../../utils/subjectLabel";
 import { useState } from 'react';
 import { 
-  Typography, Breadcrumb, Tag, Button, Row, Col, Card, 
+  Typography, Tag, Button, Row, Col, Card, 
   Modal, Input, Skeleton, Alert, message, Collapse, Tooltip
 } from 'antd';
 import { 
   CheckCircleOutlined, 
   CloseCircleOutlined,
-  EditOutlined
+  EditOutlined,
+  BookOutlined,
+  ArrowLeftOutlined,
 } from '@ant-design/icons';
 import { useParams, Link } from 'react-router-dom';
+import { AdminPageHero } from '../../../components/admin';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ROUTES } from '../../../routes/routePaths';
 import { classService, classKeys } from '../../../services/class.service';
@@ -22,7 +25,21 @@ import { getFriendlyErrorMessage } from '../../../utils/apiErrorMap';
 import ClassReadinessCard from '../../../components/common/ClassReadinessCard';
 import SessionMaterials from '../../../components/common/SessionMaterials';
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
+
+const SESSION_STATUS_LABELS: Record<string, string> = {
+  SCHEDULED: 'Đã lên lịch',
+  LIVE: 'Đang diễn ra',
+  COMPLETED: 'Đã hoàn thành',
+  CANCELLED: 'Đã hủy',
+};
+
+const TEACHER_VERIFICATION_LABELS: Record<string, string> = {
+  VERIFIED: 'Đã xác minh',
+  PENDING: 'Chờ duyệt',
+  REJECTED: 'Từ chối',
+  UNVERIFIED: 'Chưa xác minh',
+};
 
 export default function AdminClassDetailPage() {
   const { classId } = useParams<{ classId: string }>();
@@ -61,7 +78,7 @@ export default function AdminClassDetailPage() {
     mutationFn: (note?: string) => 
       classService.approveClass(classId!, { reviewNote: note || undefined }),
     onSuccess: () => {
-      message.success("Phê duyệt lớp học thành công! Lớp đã chuyển sang trạng thái OPEN.");
+      message.success("Phê duyệt lớp học thành công! Lớp học đã sẵn sàng tuyển sinh.");
       setIsApproveModalOpen(false);
       queryClient.invalidateQueries({ queryKey: classKeys.adminDetail(classId!) });
       queryClient.invalidateQueries({ queryKey: classKeys.adminPending() });
@@ -161,77 +178,69 @@ export default function AdminClassDetailPage() {
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full pb-10 max-w-[1200px] mx-auto">
-      {/* Breadcrumb */}
-      <Breadcrumb
-        className="text-sm font-medium"
-        items={[
-          { title: <Link to={ROUTES.ADMIN.HOME}>Tổng quan</Link> },
-          { title: <Link to={ROUTES.ADMIN.CLASSES}>Quản lý Lớp học</Link> },
-          { title: cls.className },
-        ]}
-      />
-
-      {/* Header and Action Bar */}
-      <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-        <div>
-          <div className="flex items-center gap-3 mb-2 flex-wrap">
-            <Tag color={CLASS_STATUS_COLORS[cls.status]} className="font-bold text-sm px-3 py-0.5 rounded">
-              {CLASS_STATUS_LABELS[cls.status] || cls.status}
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<BookOutlined />}
+        title={cls.className}
+        crumb={cls.className}
+        parents={[{ label: 'Quản lý lớp học', to: ROUTES.ADMIN.CLASSES }]}
+        description={
+          <div className="flex flex-wrap items-center gap-2 mt-1">
+            <Tag color={CLASS_STATUS_COLORS[cls.status]} className="font-bold text-xs px-2.5 py-0.5 rounded-full m-0">
+              {CLASS_STATUS_LABELS[cls.status] || 'Đang xử lý'}
             </Tag>
-            <Tag color={cls.classType === 'PAID' ? 'cyan' : 'green'} className="font-bold text-sm px-3 py-0.5 rounded">
-              {cls.classType}
+            <Tag color={cls.classType === 'PAID' ? 'cyan' : 'green'} className="font-bold text-xs px-2.5 py-0.5 rounded-full m-0">
+              {cls.classType === 'PAID' ? 'Có phí' : 'Miễn phí'}
             </Tag>
+            <span className="font-mono text-xs text-slate-500">ID: {cls.id}</span>
           </div>
-          <Title level={2} className="!m-0 text-gray-900">{cls.className}</Title>
-          <Text className="text-gray-500 text-sm mt-1 block">
-            ID: <span className="font-mono text-gray-700">{cls.id}</span>
-          </Text>
-        </div>
-
-        {/* Review Actions: Từ chối lớp | Yêu cầu chỉnh sửa | Phê duyệt mở lớp */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          {isPending ? (
-            <>
-              <Button 
-                danger 
-                size="large"
-                icon={<CloseCircleOutlined />}
-                className="rounded-xl font-semibold"
-                disabled={isAnySubmitting}
-                onClick={() => setIsRejectModalOpen(true)}
-              >
-                Từ chối lớp
+        }
+        extra={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to={ROUTES.ADMIN.CLASSES}>
+              <Button icon={<ArrowLeftOutlined />} className="rounded-xl">
+                Quay lại
               </Button>
-              <Button 
-                size="large"
-                icon={<EditOutlined />}
-                className="rounded-xl font-semibold border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100 hover:text-amber-800 hover:border-amber-400"
-                disabled={isAnySubmitting}
-                onClick={() => setIsRequestChangesModalOpen(true)}
-              >
-                Yêu cầu chỉnh sửa
-              </Button>
-              <Tooltip title={canApprove ? undefined : 'Cần đạt đủ các điều kiện phê duyệt bên dưới.'}>
-                <Button
-                  type="primary"
-                  size="large"
-                  icon={<CheckCircleOutlined />}
-                  className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-200 disabled:text-gray-500 rounded-xl font-semibold border-none text-white"
-                  disabled={isAnySubmitting || !canApprove}
-                  onClick={() => setIsApproveModalOpen(true)}
+            </Link>
+            {isPending ? (
+              <>
+                <Button 
+                  danger 
+                  icon={<CloseCircleOutlined />}
+                  className="rounded-xl font-semibold"
+                  disabled={isAnySubmitting}
+                  onClick={() => setIsRejectModalOpen(true)}
                 >
-                  Phê duyệt mở lớp
+                  Từ chối lớp
                 </Button>
-              </Tooltip>
-            </>
-          ) : (
-            <Tag className="py-1 px-3 text-sm font-medium">
-              Lớp đã được xử lý ({CLASS_STATUS_LABELS[cls.status]})
-            </Tag>
-          )}
-        </div>
-      </div>
+                <Button 
+                  icon={<EditOutlined />}
+                  className="rounded-xl font-semibold border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100 hover:text-amber-800 hover:border-amber-400"
+                  disabled={isAnySubmitting}
+                  onClick={() => setIsRequestChangesModalOpen(true)}
+                >
+                  Yêu cầu chỉnh sửa
+                </Button>
+                <Tooltip title={canApprove ? undefined : 'Cần đạt đủ các điều kiện phê duyệt bên dưới.'}>
+                  <Button
+                    type="primary"
+                    icon={<CheckCircleOutlined />}
+                    className="bg-[#0D9488] hover:bg-[#0B746C] disabled:bg-gray-200 disabled:text-gray-500 rounded-xl font-semibold border-none text-white"
+                    disabled={isAnySubmitting || !canApprove}
+                    onClick={() => setIsApproveModalOpen(true)}
+                  >
+                    Phê duyệt mở lớp
+                  </Button>
+                </Tooltip>
+              </>
+            ) : (
+              <Tag className="py-1 px-3 text-xs font-medium m-0">
+                Lớp đã được xử lý ({CLASS_STATUS_LABELS[cls.status] || 'Hoàn tất'})
+              </Tag>
+            )}
+          </div>
+        }
+      />
 
       {/* Rejection / Approval History Alert if available */}
       {cls.reviewNote && (
@@ -331,7 +340,7 @@ export default function AdminClassDetailPage() {
                             {session.startDatetime ? new Date(session.startDatetime).toLocaleString('vi-VN') : '-'}
                           </div>
                         </div>
-                        <Tag color="blue">{session.status || 'SCHEDULED'}</Tag>
+                        <Tag color="blue">{SESSION_STATUS_LABELS[session.status || 'SCHEDULED'] || 'Đã lên lịch'}</Tag>
                       </div>
                     ),
                     children: <SessionMaterials sessionId={session.id} />,
@@ -346,7 +355,7 @@ export default function AdminClassDetailPage() {
         <Col xs={24} lg={9}>
           <div className="flex flex-col gap-6">
             {/* Course Relation Card */}
-            <Card className="rounded-2xl shadow-sm border-gray-100 p-2" title="Khóa học liên kết (Course)">
+            <Card className="rounded-2xl shadow-sm border-[#D6E5E2] p-2" title="Khóa học liên kết">
               <div className="flex flex-col gap-2.5 text-sm">
                 <div>
                   <Text className="text-gray-400 block mb-0.5">Tiêu đề khóa học:</Text>
@@ -376,7 +385,7 @@ export default function AdminClassDetailPage() {
             </Card>
 
             {/* Teacher Relation Card */}
-            <Card className="rounded-2xl shadow-sm border-gray-100 p-2" title="Thông tin Giảng viên (Teacher)">
+            <Card className="rounded-2xl shadow-sm border-[#D6E5E2] p-2" title="Thông tin giảng viên">
               <div className="flex flex-col gap-3 text-sm">
                 <div>
                   <Text className="text-gray-400 block mb-0.5">Họ và tên:</Text>
@@ -393,7 +402,7 @@ export default function AdminClassDetailPage() {
                 <div>
                   <Text className="text-gray-400 block mb-0.5">Xác minh giáo viên:</Text>
                   <Tag color={cls.teacher?.verificationStatus === 'VERIFIED' ? 'success' : 'error'} className="font-bold">
-                    {cls.teacher?.verificationStatus || 'Không xác định'}
+                    {TEACHER_VERIFICATION_LABELS[cls.teacher?.verificationStatus || ''] || 'Không xác định'}
                   </Tag>
                 </div>
                 {cls.teacher?.qualificationSummary && (
@@ -420,7 +429,7 @@ export default function AdminClassDetailPage() {
         okButtonProps={{ className: 'bg-emerald-600 hover:bg-emerald-700' }}
       >
         <p className="text-sm text-gray-600 mt-2">
-          Lớp học sẽ chuyển sang trạng thái <strong>OPEN</strong> và được hiển thị công khai trên cổng tuyển sinh cho học viên.
+          Lớp học sẽ chuyển sang trạng thái <strong>Đang mở tuyển sinh</strong> và được hiển thị công khai trên cổng tuyển sinh cho học viên.
         </p>
         <div className="mt-4">
           <label className="text-xs text-gray-500 font-medium block mb-1">Ghi chú xét duyệt (tùy chọn):</label>
@@ -461,10 +470,10 @@ export default function AdminClassDetailPage() {
       {/* Modal: Yêu cầu chỉnh sửa */}
       <Modal
         title={
-          <div className="flex items-center gap-2 text-amber-600 font-bold">
-            <EditOutlined />
-            <span>Yêu cầu Giáo viên Chỉnh sửa Lớp học (NEED_CHANGES)</span>
-          </div>
+            <div className="flex items-center gap-2 text-amber-600 font-bold">
+              <EditOutlined />
+              <span>Yêu cầu giáo viên chỉnh sửa lớp học</span>
+            </div>
         }
         open={isRequestChangesModalOpen}
         onCancel={() => !requestChangesMutation.isPending && setIsRequestChangesModalOpen(false)}
@@ -476,7 +485,7 @@ export default function AdminClassDetailPage() {
       >
         <div className="py-3 space-y-3">
           <p className="text-sm text-gray-600">
-            Trạng thái lớp sẽ chuyển thành <strong className="text-amber-600">NEED_CHANGES</strong>. Giáo viên sẽ nhận được thông báo phản hồi kèm nội dung hướng dẫn bên dưới để hoàn thiện và gửi duyệt lại.
+            Trạng thái lớp sẽ chuyển thành <strong className="text-amber-600">Cần chỉnh sửa</strong>. Giáo viên sẽ nhận được thông báo phản hồi kèm nội dung hướng dẫn bên dưới để hoàn thiện và gửi duyệt lại.
           </p>
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1.5">

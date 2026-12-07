@@ -107,11 +107,11 @@ const getChannelConfig = (channelKey = CHANNEL_KEYS.TUITION) => {
 
   const defaultReturnUrl =
     normalizedChannel === CHANNEL_KEYS.DONATION
-      ? "http://localhost:5173/sponsor/contributions/return"
+      ? "http://localhost:5173/charity"
       : "http://localhost:5173/payment/return";
   const defaultCancelUrl =
     normalizedChannel === CHANNEL_KEYS.DONATION
-      ? "http://localhost:5173/sponsor/contributions/cancel"
+      ? "http://localhost:5173/charity"
       : "http://localhost:5173/payment/cancel";
 
   const returnUrl = (

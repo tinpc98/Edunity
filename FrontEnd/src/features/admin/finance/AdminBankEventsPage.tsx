@@ -2,8 +2,6 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Typography,
-  Card,
   Table,
   Tag,
   Button,
@@ -19,7 +17,6 @@ import type { ColumnsType } from "antd/es/table";
 import {
   ReloadOutlined,
   EyeOutlined,
-  SearchOutlined,
   CloudSyncOutlined,
   CopyOutlined,
   ArrowRightOutlined,
@@ -31,8 +28,9 @@ import { financeService, financeKeys } from "../../../services/finance.service";
 import type { BankTransferEventItem } from "../../../types/payment";
 import { formatVND } from "../../../types/payment";
 import { ROUTES } from "../../../routes/routePaths";
-
-const { Title, Text } = Typography;
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 
 // Business explanations for issues detected in bank events
 const EVENT_ISSUE_EXPLANATIONS: Record<string, { title: string; desc: string }> = {
@@ -216,18 +214,18 @@ export default function AdminBankEventsPage() {
       render: (code: number) => (
         <div className="flex items-center gap-1.5 whitespace-nowrap">
           {code ? (
-            <span className="font-mono font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
+            <span className="text-xs font-bold tabular-nums text-[#0F766E]">
               #{code}
             </span>
           ) : (
-            <span className="text-slate-400 italic text-xs">Chưa xác định</span>
+            <span className="text-[#94A3B8] italic text-xs">Chưa xác định</span>
           )}
           {code && (
             <Tooltip title="Sao chép mã đơn">
               <Button
                 type="text"
                 size="small"
-                icon={<CopyOutlined className="text-slate-400 hover:text-teal-600 text-xs" />}
+                icon={<CopyOutlined className="text-[#64748B] hover:text-[#0F766E] text-xs" />}
                 className="!h-5 !w-5 p-0"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -243,11 +241,13 @@ export default function AdminBankEventsPage() {
       title: "Loại thanh toán",
       dataIndex: "channelKey",
       key: "channelKey",
-      width: 160,
+      width: 170,
       render: (channel: string) => (
-        <Tag color={channel === "TUITION" ? "blue" : "green"} className="font-semibold whitespace-nowrap">
-          {channel === "TUITION" ? "Học phí" : "Tài trợ học bổng"}
-        </Tag>
+        <AdminStatusBadge
+          label={channel === "TUITION" ? "Học phí" : "Tài trợ học bổng"}
+          type={channel === "TUITION" ? "info" : "teal"}
+          className="whitespace-nowrap"
+        />
       ),
     },
     {
@@ -257,21 +257,25 @@ export default function AdminBankEventsPage() {
       align: "right",
       width: 160,
       render: (amount: number | string) => (
-        <span className="font-bold text-slate-800 whitespace-nowrap">{formatVND(amount)}</span>
+        <span className="font-bold text-[#163B40] tabular-nums whitespace-nowrap">{formatVND(amount)}</span>
       ),
     },
     {
       title: "Tình trạng",
       key: "status",
       align: "center",
-      width: 180,
+      width: 185,
       render: (_, record) => {
         const config = getBankEventBusinessStatus(record.eventStatus, record.dispatchStatus);
-        return (
-          <Tag color={config.color} icon={config.icon} className="font-medium whitespace-nowrap text-xs">
-            {config.label}
-          </Tag>
-        );
+        const badgeType =
+          config.color === "green" || config.color === "success"
+            ? "success"
+            : config.color === "red" || config.color === "error"
+            ? "error"
+            : config.color === "gold" || config.color === "warning"
+            ? "warning"
+            : "info";
+        return <AdminStatusBadge label={config.label} type={badgeType} className="whitespace-nowrap" />;
       },
     },
     {
@@ -287,27 +291,26 @@ export default function AdminBankEventsPage() {
         const hours = String(dateObj.getHours()).padStart(2, "0");
         const minutes = String(dateObj.getMinutes()).padStart(2, "0");
         return (
-          <span className="text-xs text-slate-500 whitespace-nowrap">
-            {`${day}/${month}/${year}, ${hours}:${minutes}`}
+          <span className="text-xs text-[#64748B] tabular-nums whitespace-nowrap">
+            {`${day}/${month}/${year} ${hours}:${minutes}`}
           </span>
         );
       },
     },
     {
-      title: "Chi tiết",
+      title: "Thao tác",
       key: "actions",
       align: "center",
       width: 110,
       render: (_, record) => (
-        <Button
-          type="text"
-          size="small"
-          icon={<EyeOutlined />}
-          className="text-teal-700 hover:text-teal-900 hover:bg-teal-50 font-medium"
+        <button
+          type="button"
           onClick={() => setSelectedEvent(record)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
         >
-          Chi tiết
-        </Button>
+          <EyeOutlined className="text-[11px]" />
+          <span>Chi tiết</span>
+        </button>
       ),
     },
   ];
@@ -338,46 +341,50 @@ export default function AdminBankEventsPage() {
     : null;
 
   return (
-    <div className="space-y-6 p-6">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Title level={2} className="!mb-1 font-bold text-slate-800">
-            Theo dõi xử lý thanh toán
-          </Title>
-          <Text type="secondary" className="text-slate-500 text-sm">
-            Theo dõi các giao dịch được hệ thống tiếp nhận, xử lý thành công hoặc cần kiểm tra.
-          </Text>
-        </div>
-        <Button
-          icon={<ReloadOutlined spin={isFetching} />}
-          onClick={() => refetch()}
-          loading={isFetching}
-          className="border-slate-300 text-slate-700 hover:text-teal-700 hover:border-teal-600 rounded-lg"
-        >
-          Làm mới
-        </Button>
-      </div>
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<CloudSyncOutlined />}
+        title="Giám sát giao dịch"
+        crumb="Giám sát giao dịch"
+        description="Theo dõi các giao dịch được hệ thống tiếp nhận, xử lý thành công hoặc cần kiểm tra."
+        extra={
+          <Button
+            icon={<ReloadOutlined spin={isFetching} />}
+            onClick={() => refetch()}
+            loading={isFetching}
+            className="rounded-xl"
+          >
+            Làm mới
+          </Button>
+        }
+      />
 
-      {/* Streamlined Filter Bar */}
-      <Card bordered={false} className="shadow-sm rounded-xl border border-slate-200/80">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 items-end">
-          <div>
-            <label className="text-xs font-semibold text-slate-600 block mb-1.5">Mã đơn:</label>
-            <Input
+      <AdminTableCard>
+        <AdminFilterBar
+          title="Bộ lọc giám sát giao dịch"
+          gridClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_220px_220px_auto]"
+          hasFilter={Boolean(searchCodeInput || orderCode || channelKey !== "ALL" || businessStatus !== "ALL")}
+          onReset={handleReset}
+          summary={
+            <>
+              Tổng số <span className="font-semibold text-[#0F766E]">{total.toLocaleString("vi-VN")}</span> giao dịch
+            </>
+          }
+        >
+          <AdminFilterField label="Mã đơn">
+            <Input.Search
               placeholder="Nhập mã đơn cần tìm..."
               value={searchCodeInput}
               onChange={(e) => setSearchCodeInput(e.target.value)}
-              onPressEnter={handleSearch}
+              onSearch={handleSearch}
               allowClear
-              className="rounded-lg text-sm"
+              className="rounded-xl"
             />
-          </div>
+          </AdminFilterField>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-600 block mb-1.5">Loại thanh toán:</label>
+          <AdminFilterField label="Loại thanh toán">
             <Select
-              className="w-full text-sm"
+              className="w-full"
               value={channelKey}
               onChange={(v) => {
                 setChannelKey(v);
@@ -389,12 +396,11 @@ export default function AdminBankEventsPage() {
                 { label: "Tài trợ học bổng", value: "DONATION" },
               ]}
             />
-          </div>
+          </AdminFilterField>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-600 block mb-1.5">Tình trạng xử lý:</label>
+          <AdminFilterField label="Tình trạng xử lý">
             <Select
-              className="w-full text-sm"
+              className="w-full"
               value={businessStatus}
               onChange={(v) => {
                 setBusinessStatus(v);
@@ -408,46 +414,32 @@ export default function AdminBankEventsPage() {
                 { label: "Xử lý chưa thành công", value: "FAILED" },
               ]}
             />
-          </div>
+          </AdminFilterField>
+        </AdminFilterBar>
 
-          <div className="flex gap-2">
-            <Button
-              type="primary"
-              icon={<SearchOutlined />}
-              onClick={handleSearch}
-              className="flex-1 bg-teal-600 hover:bg-teal-700 border-teal-600 rounded-lg font-medium"
-            >
-              Lọc
-            </Button>
-            <Button onClick={handleReset} className="rounded-lg text-slate-600 border-slate-300 hover:text-teal-700">
-              Đặt lại
-            </Button>
-          </div>
+        <div className="overflow-x-auto">
+          <Table
+            rowKey="_id"
+            columns={columns}
+            dataSource={events}
+            loading={isLoading}
+            scroll={{ x: 930 }}
+            pagination={{
+              current: page,
+              pageSize: limit,
+              total,
+              showSizeChanger: true,
+              pageSizeOptions: ["10", "15", "30", "50"],
+              onChange: (p, l) => {
+                setPage(p);
+                setLimit(l);
+              },
+              showTotal: (t) => `Tổng cộng ${t} giao dịch`,
+              className: "px-5 pb-4",
+            }}
+          />
         </div>
-      </Card>
-
-      {/* Events Table (6 columns) */}
-      <Card bordered={false} className="shadow-sm rounded-xl border border-slate-200/80 overflow-hidden">
-        <Table
-          rowKey="_id"
-          columns={columns}
-          dataSource={events}
-          loading={isLoading}
-          scroll={{ x: 930 }}
-          pagination={{
-            current: page,
-            pageSize: limit,
-            total,
-            showSizeChanger: true,
-            pageSizeOptions: ["10", "15", "30", "50"],
-            onChange: (p, l) => {
-              setPage(p);
-              setLimit(l);
-            },
-            showTotal: (t) => `Tổng cộng ${t} giao dịch`,
-          }}
-        />
-      </Card>
+      </AdminTableCard>
 
       {/* Detail Modal */}
       <Modal
@@ -517,7 +509,7 @@ export default function AdminBankEventsPage() {
               </div>
               {issueConfig ? (
                 <Alert
-                  message={<span className="font-semibold text-slate-800">{issueConfig.title}</span>}
+                  title={<span className="font-semibold text-[#163B40]">{issueConfig.title}</span>}
                   description={
                     <div className="space-y-1">
                       <div>{issueConfig.desc}</div>
@@ -534,7 +526,7 @@ export default function AdminBankEventsPage() {
                 />
               ) : selectedEvent.dispatchStatus === "DISPATCHED" ? (
                 <Alert
-                  message={<span className="font-semibold text-emerald-900">Giao dịch hợp lệ</span>}
+                  title={<span className="font-semibold text-emerald-900">Giao dịch hợp lệ</span>}
                   description="Hệ thống đã tiếp nhận và chuyển tiếp xử lý ghi nhận doanh thu / cập nhật đơn hàng thành công."
                   type="success"
                   showIcon
@@ -542,7 +534,7 @@ export default function AdminBankEventsPage() {
                 />
               ) : (
                 <Alert
-                  message={<span className="font-semibold text-slate-800">Đang theo dõi xử lý</span>}
+                  title={<span className="font-semibold text-[#163B40]">Đang theo dõi xử lý</span>}
                   description="Giao dịch đang được hệ thống xử lý tuần tự theo quy trình kiểm tra."
                   type="info"
                   showIcon

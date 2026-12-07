@@ -384,11 +384,13 @@ export default function TeacherVerificationPage() {
             options={STATUS_FILTERS.map((f) => ({ value: f.value, label: f.label }))}
           />
         </AdminFilterBar>
+        <div className="overflow-x-auto">
         <Table<AdminTeacherVerificationListItem>
           rowKey="teacherId"
           columns={columns}
           dataSource={pagedVerifications?.items || []}
           loading={isLoading}
+          scroll={{ x: 960 }}
           pagination={{
             current: currentPage,
             pageSize: currentPageSize,
@@ -406,6 +408,7 @@ export default function TeacherVerificationPage() {
             ),
           }}
         />
+        </div>
         </AdminTableCard>
       )}
     </div>

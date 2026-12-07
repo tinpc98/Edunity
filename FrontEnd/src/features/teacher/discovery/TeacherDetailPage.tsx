@@ -209,7 +209,7 @@ export default function TeacherDetailPage() {
                             <h4 className="text-base font-bold text-slate-900 mb-1 line-clamp-2">
                               {cls.className}
                             </h4>
-                            <p className="text-xs text-indigo-600 font-medium mb-3">
+                            <p className="text-xs text-[#0F766E] font-medium mb-3">
                               Khóa: {cls.courseTitle}
                             </p>
 
@@ -247,7 +247,7 @@ export default function TeacherDetailPage() {
                               <Button
                                 type="primary"
                                 size="small"
-                                className="rounded-lg bg-indigo-600 text-xs px-3"
+                                className="rounded-lg bg-[#0D9488] hover:bg-[#0F766E] text-xs px-3 border-none"
                               >
                                 Xem lớp
                               </Button>
@@ -332,7 +332,7 @@ export default function TeacherDetailPage() {
                             />
                           </div>
                           {rev.className && (
-                            <div className="text-[11px] text-indigo-600 font-medium mb-1.5">
+                            <div className="text-[11px] text-[#0F766E] font-medium mb-1.5">
                               Lớp: {rev.className}
                             </div>
                           )}

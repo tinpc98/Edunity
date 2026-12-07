@@ -4,7 +4,7 @@ import { StarFilled } from "@ant-design/icons";
 export default function TestimonialSection() {
   return (
     <section className="home-section">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
             <span className="w-1.5 h-4 bg-[#0D9488] rounded-full"></span>
@@ -27,7 +27,7 @@ export default function TestimonialSection() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {TESTIMONIALS.map((item:any) => (
           <div key={item.id} className="bg-white rounded-2xl border border-[#D6E5E2] hover:border-[#0D9488] p-6 flex flex-col justify-between shadow-xs transition-all">
             <div>

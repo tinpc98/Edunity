@@ -1,5 +1,11 @@
 const storage = require("../services/storageService");
-const { User, ScholarshipApplication } = require("../models");
+const {
+  User,
+  ScholarshipApplication,
+  VerificationOrganization,
+  VerificationOrganizationMember,
+  VerificationAssignment,
+} = require("../models");
 const { getVerifiedTeacher } = require("../services/teacherClassService");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { handle, validationError } = require("../utils/http");
@@ -47,6 +53,12 @@ exports.uploadPrivate = handle(async (req) => {
   if (purpose === "SESSION_MATERIAL" && req.user.role !== "TEACHER") {
     throw FORBIDDEN("Only TEACHER can upload session materials");
   }
+
+  if (purpose === "VERIFICATION_DOCUMENT") {
+    if (req.user.role !== "ADMIN" && req.user.role !== "VERIFIER") {
+      throw FORBIDDEN("Only ADMIN or VERIFIER can upload verification documents");
+    }
+  }
   return storage.savePrivateFile(req.user.id, purpose, req.file);
 }, 201);
 
@@ -55,6 +67,9 @@ exports.uploadPrivate = handle(async (req) => {
 const COVER_IMAGE_ROLES = ["TEACHER", "ADMIN"];
 exports.uploadPublic = handle(async (req) => {
   const { purpose } = req.body || {};
+  if (purpose === "CAMPAIGN_ACTIVITY" && req.user.role !== "ADMIN") {
+    throw FORBIDDEN("Chỉ Quản trị viên mới được phép tải lên ảnh hoạt động chiến dịch");
+  }
   if (purpose === "COVER_IMAGE") {
     if (!COVER_IMAGE_ROLES.includes(req.user.role)) {
       throw FORBIDDEN("Only TEACHER/ADMIN can upload a cover image");
@@ -78,12 +93,65 @@ exports.createSignedUrl = handle(async (req) => {
   if (req.user.role === "ADMIN" || parsed.ownerId === req.user.id.toString()) {
     isAllowed = true;
   } else if (req.user.role === "VERIFIER" && parsed.purpose === "SCHOLARSHIP_PROOF") {
-    const isAssigned = await ScholarshipApplication.exists({
+    // If verifier belongs to an organization, check that membership and organization are ACTIVE
+    const member = await VerificationOrganizationMember.findOne({
+      userId: req.user.id,
+      isDeleted: { $ne: true },
+    });
+    if (member) {
+      if (member.status !== "ACTIVE") {
+        throw new AppError("Tài khoản xác minh không hoạt động", "MEMBER_NOT_ACTIVE", 403);
+      }
+      const org = await VerificationOrganization.findById(member.organizationId);
+      if (!org || org.status !== "ACTIVE" || org.isDeleted) {
+        throw new AppError("Tổ chức xác minh không hoạt động", "ORGANIZATION_NOT_ACTIVE", 403);
+      }
+    }
+    // Check legacy direct assignment (only for legacy workflow)
+    const isLegacyAssigned = await ScholarshipApplication.exists({
       assignedVerifierId: req.user.id,
       studentId: parsed.ownerId,
+      verificationWorkflow: { $ne: "ORGANIZATION_BASED" },
     });
-    if (isAssigned) {
+    if (isLegacyAssigned) {
       isAllowed = true;
+    } else if (member) {
+      // Check current active VerificationAssignment for ORGANIZATION_BASED
+      const studentApps = await ScholarshipApplication.find({
+        studentId: parsed.ownerId,
+      }).select("_id").lean();
+      const appIds = studentApps.map((a) => a._id);
+
+      const assignmentFilter = {
+        applicationId: { $in: appIds },
+        organizationId: member.organizationId,
+        isCurrent: true,
+        isDeleted: false,
+      };
+      if (member.memberRole === "STAFF") {
+        assignmentFilter.assignedMembershipId = member._id;
+      }
+      const hasActiveAssignment = await VerificationAssignment.exists(assignmentFilter);
+      if (hasActiveAssignment) {
+        isAllowed = true;
+      }
+    }
+  } else if (req.user.role === "VERIFIER" && parsed.purpose === "VERIFICATION_DOCUMENT") {
+    const member = await VerificationOrganizationMember.findOne({
+      userId: req.user.id,
+      status: "ACTIVE",
+      isDeleted: { $ne: true },
+    });
+    if (member) {
+      const org = await VerificationOrganization.findOne({
+        _id: member.organizationId,
+        status: "ACTIVE",
+        isDeleted: { $ne: true },
+        "documents.storageKey": storageKey,
+      });
+      if (org) {
+        isAllowed = true;
+      }
     }
   }
 

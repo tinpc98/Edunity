@@ -26,8 +26,8 @@ interface DashboardShellProps {
 }
 
 export default function DashboardShell({ children, menuItems, role, userName, userRole }: DashboardShellProps) {
-  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
-  const [collapsed, setCollapsed] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 1024 : false);
+  const [collapsed, setCollapsed] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 1024 : false);
   const location = useLocation();
   const navigate = useNavigate();
   const { notification } = AntdApp.useApp();
@@ -35,7 +35,7 @@ export default function DashboardShell({ children, menuItems, role, userName, us
 
   useEffect(() => {
     const handleResize = () => {
-      const mobile = window.innerWidth < 768;
+      const mobile = window.innerWidth < 1024;
       setIsMobile(mobile);
       if (mobile) {
         setCollapsed(true);
@@ -101,7 +101,7 @@ export default function DashboardShell({ children, menuItems, role, userName, us
   ];
 
   // Same sidebar width as the Student layout (w-64 = 256px)
-  const currentMarginLeft = isMobile ? (collapsed ? 0 : 256) : (collapsed ? 80 : 256);
+  const currentMarginLeft = isMobile ? 0 : (collapsed ? 80 : 256);
 
   return (
     <Layout style={{ minHeight: "100vh", background: "#F5FAF9", overflowX: "hidden" }}>
@@ -110,6 +110,7 @@ export default function DashboardShell({ children, menuItems, role, userName, us
         collapsedWidth={isMobile ? 0 : 80}
         theme="light" 
         collapsible 
+        trigger={isMobile ? null : undefined}
         collapsed={collapsed} 
         onCollapse={(value) => setCollapsed(value)}
         className="shadow-[0_1px_12px_rgba(15,23,42,0.04)] z-50 fixed h-screen left-0 top-0 overflow-y-auto overflow-x-hidden"
@@ -135,17 +136,27 @@ export default function DashboardShell({ children, menuItems, role, userName, us
             theme="light" 
             mode="inline" 
             selectedKeys={[location.pathname]} 
+            onClick={() => {
+              if (isMobile) setCollapsed(true);
+            }}
             items={menuItems} 
             className="border-none px-2 font-medium text-[13px] [&_.ant-menu-item-group-title]:!text-[11px] [&_.ant-menu-item-group-title]:!font-bold [&_.ant-menu-item-group-title]:!uppercase [&_.ant-menu-item-group-title]:!tracking-wider [&_.ant-menu-item-group-title]:!text-[#0F766E]"
           />
           
         </div>
       </Sider>
+
+      {isMobile && !collapsed && (
+        <div
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-40 transition-opacity"
+          onClick={() => setCollapsed(true)}
+        />
+      )}
       
       <Layout style={{ marginLeft: currentMarginLeft, transition: 'all 0.2s', background: 'transparent', maxWidth: '100%', overflowX: 'hidden' }}>
         <Header 
           style={{ 
-            padding: isMobile ? '0 24px' : '0 32px', 
+            padding: isMobile ? '0 16px' : '0 32px', 
             background: 'rgba(255, 255, 255, 0.85)', 
             backdropFilter: 'blur(12px)',
             display: 'flex', 
@@ -167,16 +178,22 @@ export default function DashboardShell({ children, menuItems, role, userName, us
               className="flex items-center justify-center text-[16px] h-8 w-8"
               title="Đóng / mở thanh điều hướng"
             />
-            <span className="text-sm font-bold text-[#163B40] leading-none">
+            <span className="text-sm font-bold text-[#163B40] leading-none whitespace-nowrap">
               {role === "TEACHER" ? "Không gian giảng dạy" : role === "SPONSOR" ? "Không gian tài trợ" : "Không gian học tập"}
             </span>
           </div>
           
-          <div className="flex items-center gap-2 sm:gap-6">
+          <div className="flex items-center gap-2 sm:gap-5">
             <Input 
               placeholder="Tìm kiếm..." 
               prefix={<SearchOutlined className="text-gray-400" />} 
-              className="hidden md:flex w-56 lg:w-72 rounded-xl bg-gray-50 border-transparent hover:border-teal-300 focus:border-teal-400"
+              onPressEnter={(e) => {
+                const q = e.currentTarget.value.trim();
+                if (role === "TEACHER") {
+                  navigate(q ? `${ROUTES.TEACHER.CLASSES}?search=${encodeURIComponent(q)}` : ROUTES.TEACHER.CLASSES);
+                }
+              }}
+              className="hidden lg:flex w-52 xl:w-64 rounded-xl bg-gray-50 border-transparent hover:border-teal-300 focus:border-teal-400"
               size="middle"
             />
             
@@ -201,9 +218,17 @@ export default function DashboardShell({ children, menuItems, role, userName, us
                 ) : (
                   <Avatar size="default" icon={<UserOutlined />} className="bg-teal-600" />
                 )}
-                <div className="hidden sm:flex flex-col leading-tight justify-center h-full">
-                  <Text strong className="text-[13px] leading-tight">{user.fullName || userName}</Text>
-                  <Text type="secondary" className="text-[11px] leading-tight">{userRole || role}</Text>
+                <div className="hidden sm:flex flex-col leading-tight justify-center h-full max-w-[140px]">
+                  <Text strong className="text-[13px] leading-tight truncate">{user.fullName || userName}</Text>
+                  <Text type="secondary" className="text-[11px] leading-tight">
+                {(userRole || role) === "TEACHER"
+                  ? "Giáo viên"
+                  : (userRole || role) === "SPONSOR"
+                    ? "Nhà tài trợ"
+                    : (userRole || role) === "ADMIN"
+                      ? "Quản trị viên"
+                      : userRole || role}
+              </Text>
                 </div>
               </Flex>
             </Dropdown>

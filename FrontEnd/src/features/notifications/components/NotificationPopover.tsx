@@ -63,13 +63,23 @@ export const NotificationPopover: React.FC = () => {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user } = useAuthStore();
+  const { user, isAuthenticated, accessToken } = useAuthStore();
+  const canFetchNotifications = Boolean(isAuthenticated && accessToken && user);
 
-  // Fetch recent notifications with polling (every 15 seconds)
+  // Fetch recent notifications with polling (every 15 seconds) only when authenticated with a token
   const { data, isLoading } = useQuery({
     queryKey: notificationKeys.list({ page: 1, pageSize: 8 }),
     queryFn: () => notificationService.getMyNotifications({ page: 1, pageSize: 8 }),
-    refetchInterval: 15000,
+    enabled: canFetchNotifications,
+    retry: (failureCount, error) => {
+      if ((error as { status?: number } | null)?.status === 401) return false;
+      return failureCount < 2;
+    },
+    refetchInterval: (query) => {
+      if (!canFetchNotifications) return false;
+      if ((query.state.error as { status?: number } | null)?.status === 401) return false;
+      return 15000;
+    },
     // No polling while the tab is hidden; react-query refetches on focus
     refetchIntervalInBackground: false,
   });
@@ -126,7 +136,7 @@ export const NotificationPopover: React.FC = () => {
       }
     }
 
-    navigate(getNotificationRoute(item.type, user?.role));
+    navigate(getNotificationRoute(item.type, user?.role, item.data));
   };
 
   const content = (

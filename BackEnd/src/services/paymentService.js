@@ -377,11 +377,16 @@ const createSandboxPayment = createTuitionPaymentIntent;
  * - Never increments campaign.fundedAmount on QR creation.
  */
 const createDonationPaymentIntent = async ({
-  sponsorId,
+  sponsorId = null,
+  contributorUserId = null,
+  contributionSource = "PUBLIC_GUEST",
   campaign,
   amountInput,
   isAnonymous = false,
   donorDisplayName = null,
+  donorMessage = null,
+  allowBankNameDisplay = false,
+  idempotencyKey = null,
 }) => {
   const purpose = payosService.PAYMENT_PURPOSES.DONATION;
   const channelKey = payosService.resolveChannelForPurpose(purpose);
@@ -394,34 +399,81 @@ const createDonationPaymentIntent = async ({
   const normalizedAnonymous = Boolean(isAnonymous);
   const sanitizedDisplayName =
     typeof donorDisplayName === "string" && donorDisplayName.trim()
-      ? donorDisplayName.trim().slice(0, 100)
+      ? donorDisplayName.trim().slice(0, 80)
+      : null;
+  const sanitizedMessage =
+    typeof donorMessage === "string" && donorMessage.trim()
+      ? donorMessage.trim().slice(0, 300)
       : null;
 
-  const lockKey = `DONATION:${String(sponsorId)}:${String(campaign._id)}:${amountNum}:${normalizedAnonymous}`;
+  const trimmedIdempotencyKey =
+    typeof idempotencyKey === "string" && idempotencyKey.trim() ? idempotencyKey.trim() : null;
+
+  const userIdentifier =
+    trimmedIdempotencyKey
+      ? `IDEMPOTENCY:${trimmedIdempotencyKey}`
+      : contributorUserId || sponsorId || crypto.randomUUID();
+  const lockKey = trimmedIdempotencyKey
+    ? `DONATION:${userIdentifier}`
+    : `DONATION:${String(userIdentifier)}:${String(campaign._id)}:${amountNum}:${normalizedAnonymous}:${sanitizedDisplayName || ""}`;
 
   return withInflightCoalescing(lockKey, async () => {
     const now = new Date();
     const amountDec = toDec(amountNum);
 
-    // Check for an existing active, non-expired PENDING donation intent for the same sponsor + campaign + amount + anonymity
-    const existingContribution = await SponsorContribution.findOne({
-      campaignId: campaign._id,
-      sponsorId,
-      contributionStatus: "PENDING",
-      isAnonymous: normalizedAnonymous,
-      expiredAt: { $gt: now },
-    }).sort({ createdAt: -1 });
+    // 1. Check by explicit idempotencyKey first (chống tạo nhiều payment link & bảo vệ receipt token)
+    if (trimmedIdempotencyKey) {
+      const existingByKey = await SponsorContribution.findOne({ idempotencyKey: trimmedIdempotencyKey });
+      if (existingByKey) {
+        const isSameCampaign = String(existingByKey.campaignId) === String(campaign._id);
+        const isSameAmount = toNum(existingByKey.amount) === amountNum;
+        const isSameAnonymous = Boolean(existingByKey.isAnonymous) === normalizedAnonymous;
 
-    if (
-      existingContribution &&
-      toNum(existingContribution.amount) === amountNum &&
-      existingContribution.qrCode
-    ) {
-      return {
-        payment: existingContribution,
-        contribution: existingContribution,
-        reused: true,
+        if (!isSameCampaign || !isSameAmount || !isSameAnonymous) {
+          throw new AppError(
+            "Idempotency key was already used for a donation request with different parameters",
+            "IDEMPOTENCY_PAYLOAD_MISMATCH",
+            409
+          );
+        }
+
+        return {
+          payment: existingByKey,
+          contribution: existingByKey,
+          receiptToken: null, // Never expose receipt token on idempotent replay
+          reused: true,
+        };
+      }
+    }
+
+    // 2. Check for an existing active, non-expired PENDING donation intent if authenticated
+    if (contributorUserId || sponsorId) {
+      const existingQuery = {
+        campaignId: campaign._id,
+        contributionStatus: "PENDING",
+        isAnonymous: normalizedAnonymous,
+        expiredAt: { $gt: now },
       };
+      if (contributorUserId) {
+        existingQuery.contributorUserId = contributorUserId;
+      } else if (sponsorId) {
+        existingQuery.sponsorId = sponsorId;
+      }
+
+      const existingContribution = await SponsorContribution.findOne(existingQuery).sort({ createdAt: -1 });
+
+      if (
+        existingContribution &&
+        toNum(existingContribution.amount) === amountNum &&
+        existingContribution.qrCode
+      ) {
+        return {
+          payment: existingContribution,
+          contribution: existingContribution,
+          receiptToken: null,
+          reused: true,
+        };
+      }
     }
 
     const holdMinutes = parseInt(process.env.SEAT_HOLD_MINUTES, 10) || 15;
@@ -444,32 +496,85 @@ const createDonationPaymentIntent = async ({
         ? `CONTRIB-${orderCode}`
         : `SBX-C-${orderCode}-${crypto.randomUUID()}`;
 
-    const contribution = await SponsorContribution.create({
-      campaignId: campaign._id,
-      sponsorId,
-      amount: amountDec,
-      contributionStatus: "PENDING",
-      paymentReference,
-      purpose,
-      channelKey,
-      provider: providerResult.provider,
-      gateway: providerResult.gateway,
-      orderCode: providerResult.orderCode,
-      paymentLinkId: providerResult.paymentLinkId,
-      qrCode: providerResult.qrCode,
-      checkoutUrl: providerResult.checkoutUrl,
-      expiredAt: providerResult.expiredAt || expiredAt,
-      providerStatus: providerResult.providerStatus || "PENDING",
-      providerCreatedAt: providerResult.providerCreatedAt || now,
-      providerMetadata: providerResult.providerMetadata || null,
-      currency: providerResult.currency || "VND",
-      isAnonymous: normalizedAnonymous,
-      donorDisplayName: normalizedAnonymous ? "Nhà tài trợ ẩn danh" : sanitizedDisplayName,
-    });
+    // Generate secure receipt credentials
+    const publicReceiptId = `REC-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const receiptToken = crypto.randomBytes(32).toString("hex");
+    const receiptTokenHash = crypto.createHash("sha256").update(receiptToken).digest("hex");
+    const receiptTokenCreatedAt = now;
+    const receiptTokenExpiresAt = new Date(now.getTime() + 365 * 24 * 3600 * 1000); // 1 year
+
+    // Resolve initial display name & name source
+    let resolvedDisplayName = null;
+    let resolvedNameSource = "ANONYMOUS";
+    if (normalizedAnonymous) {
+      resolvedDisplayName = "Nhà tài trợ ẩn danh";
+      resolvedNameSource = "ANONYMOUS";
+    } else if (sanitizedDisplayName) {
+      resolvedDisplayName = sanitizedDisplayName;
+      resolvedNameSource = "CUSTOM";
+    } else if (allowBankNameDisplay) {
+      resolvedDisplayName = "Tên tài khoản chuyển tiền (khi nhận được)";
+      resolvedNameSource = "BANK_ACCOUNT";
+    } else {
+      resolvedDisplayName = "Nhà tài trợ ẩn danh";
+      resolvedNameSource = "ANONYMOUS";
+    }
+
+    const source = contributionSource || (sponsorId ? "LEGACY_SPONSOR" : contributorUserId ? "PUBLIC_AUTHENTICATED" : "PUBLIC_GUEST");
+
+    let contribution;
+    try {
+      contribution = await SponsorContribution.create({
+        campaignId: campaign._id,
+        sponsorId: sponsorId || null,
+        contributorUserId: contributorUserId || null,
+        contributionSource: source,
+        amount: amountDec,
+        contributionStatus: "PENDING",
+        paymentReference,
+        purpose,
+        channelKey,
+        provider: providerResult.provider,
+        gateway: providerResult.gateway,
+        orderCode: providerResult.orderCode,
+        paymentLinkId: providerResult.paymentLinkId,
+        qrCode: providerResult.qrCode,
+        checkoutUrl: providerResult.checkoutUrl,
+        expiredAt: providerResult.expiredAt || expiredAt,
+        providerStatus: providerResult.providerStatus || "PENDING",
+        providerCreatedAt: providerResult.providerCreatedAt || now,
+        providerMetadata: providerResult.providerMetadata || null,
+        currency: providerResult.currency || "VND",
+        isAnonymous: normalizedAnonymous,
+        donorDisplayName: resolvedDisplayName,
+        donorMessage: sanitizedMessage,
+        donorNameSource: resolvedNameSource,
+        allowBankNameDisplay: Boolean(allowBankNameDisplay),
+        idempotencyKey: trimmedIdempotencyKey || null,
+        publicReceiptId,
+        receiptTokenHash,
+        receiptTokenCreatedAt,
+        receiptTokenExpiresAt,
+      });
+    } catch (createErr) {
+      if (createErr && createErr.code === 11000 && trimmedIdempotencyKey) {
+        const winner = await SponsorContribution.findOne({ idempotencyKey: trimmedIdempotencyKey });
+        if (winner) {
+          return {
+            payment: winner,
+            contribution: winner,
+            receiptToken: null,
+            reused: true,
+          };
+        }
+      }
+      throw createErr;
+    }
 
     return {
       payment: contribution,
       contribution,
+      receiptToken,
       reused: false,
     };
   });
@@ -854,7 +959,9 @@ const getPaymentById = async (user, paymentId) => {
     let contribution = await SponsorContribution.findById(paymentId).lean();
     if (
       contribution &&
-      (user.role === "ADMIN" || contribution.sponsorId.toString() === user.id.toString())
+      (user.role === "ADMIN" ||
+        (contribution.sponsorId && contribution.sponsorId.toString() === user.id.toString()) ||
+        (contribution.contributorUserId && contribution.contributorUserId.toString() === user.id.toString()))
     ) {
       // Active polling sync with payOS when contribution is PENDING
       if (

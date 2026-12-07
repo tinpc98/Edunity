@@ -38,7 +38,7 @@ export default function AdminHeader({
             {user?.email || "admin@edunity.edu.vn"}
           </p>
           <span className="inline-block mt-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-700">
-            ADMINISTRATOR
+            QUẢN TRỊ VIÊN
           </span>
         </div>
       ),
@@ -99,10 +99,10 @@ export default function AdminHeader({
           />
         </div>
 
-        {/* Operational Status Pill */}
+        {/* System Status Pill */}
         <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0] text-[11px] font-bold">
           <span className="w-2 h-2 rounded-full bg-[#16A34A] animate-pulse"></span>
-          <span>Operational</span>
+          <span>Hệ thống ổn định</span>
         </div>
 
         {/* Notifications */}

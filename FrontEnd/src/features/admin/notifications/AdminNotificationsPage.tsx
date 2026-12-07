@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   Tabs,
   Button,
@@ -14,7 +14,7 @@ import {
 import {
   CheckOutlined,
   BellOutlined,
-  SyncOutlined,
+  ReloadOutlined,
   MessageOutlined,
   StarOutlined,
   AlertOutlined,
@@ -24,6 +24,7 @@ import {
   DollarOutlined,
   RightOutlined,
   EyeOutlined,
+  MailOutlined,
 } from "@ant-design/icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -31,8 +32,10 @@ import { notificationService, notificationKeys } from "../../../services/notific
 import type { NotificationItem } from "../../../types/communication";
 import { useAuthStore } from "../../../stores/auth.store";
 import { getNotificationRoute, getNotificationLabel } from "../../notifications/notificationRoute";
-import AdminPageHeader from "../../../components/admin/AdminPageHeader";
-import AdminSectionCard from "../../../components/admin/AdminSectionCard";
+import AdminPageHero from "../../../components/admin/AdminPageHero";
+import AdminKpiCard from "../../../components/admin/AdminKpiCard";
+import { AdminTableCard } from "../../../components/admin/AdminFilterBar";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 
 const { Text, Paragraph } = Typography;
 
@@ -64,7 +67,7 @@ function getNotificationCategory(type?: string): "FINANCE" | "TEACHER" | "CLASS"
   ) {
     return "CLASS";
   }
-  if (t.includes("SCHOLARSHIP")) {
+  if (t.includes("SCHOLARSHIP") || t.startsWith("VERIFICATION_")) {
     return "SCHOLARSHIP";
   }
   return "SYSTEM";
@@ -142,7 +145,14 @@ export default function AdminNotificationsPage() {
   const rawItems = useMemo(() => data?.items ?? [], [data]);
   const total = data?.total ?? 0;
   const unreadCount = data?.unreadCount ?? 0;
-  const readCount = Math.max(0, total - unreadCount);
+  const [knownAllTotal, setKnownAllTotal] = useState<number | null>(null);
+  useEffect(() => {
+    if (unreadParam === undefined && typeof data?.total === "number") {
+      setKnownAllTotal(data.total);
+    }
+  }, [unreadParam, data?.total]);
+  const allTotal = unreadParam === undefined ? total : (knownAllTotal ?? total);
+  const readCount = Math.max(0, allTotal - unreadCount);
 
   // Mutations
   const markReadMutation = useMutation({
@@ -176,27 +186,26 @@ export default function AdminNotificationsPage() {
       markReadMutation.mutate(item.id);
     }
 
-    const targetRoute = getNotificationRoute(item.type, user?.role || "ADMIN");
+    const targetRoute = getNotificationRoute(item.type, user?.role || "ADMIN", item.data);
     if (targetRoute && targetRoute !== "/admin/notifications") {
       navigate(targetRoute);
     }
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full pb-10">
-      {/* Mint/Teal Page Header */}
-      <AdminPageHeader
-        eyebrow="QUẢN TRỊ VIÊN"
-        eyebrowIcon={<BellOutlined />}
+    <div className="flex flex-col gap-5 w-full pb-10">
+      <AdminPageHero
+        icon={<BellOutlined />}
         title="Thông báo"
+        crumb="Thông báo"
         description="Cập nhật các hoạt động và yêu cầu cần theo dõi trong hệ thống."
         extra={
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button
-              icon={<SyncOutlined spin={isFetching} />}
+              icon={<ReloadOutlined spin={isFetching} />}
               onClick={() => refetch()}
               loading={isLoading}
-              className="rounded-xl border-[#D6E5E2] text-[#0F766E] hover:border-[#0D9488]"
+              className="rounded-xl"
             >
               Làm mới
             </Button>
@@ -206,7 +215,7 @@ export default function AdminNotificationsPage() {
                 icon={<CheckOutlined />}
                 loading={markAllMutation.isPending}
                 onClick={() => markAllMutation.mutate()}
-                className="rounded-xl bg-[#0D9488] hover:bg-[#0F766E] border-none font-medium shadow-sm"
+                className="rounded-xl font-medium"
               >
                 Đánh dấu tất cả đã đọc ({unreadCount})
               </Button>
@@ -215,40 +224,43 @@ export default function AdminNotificationsPage() {
         }
       />
 
-      {/* Overview Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Tổng số thông báo</p>
-          <p className="text-2xl font-bold text-[#163B40] mt-1">{total}</p>
-        </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Chưa đọc</p>
-          <p className="text-2xl font-bold text-[#0D9488] mt-1">{unreadCount}</p>
-        </div>
-        <div className="p-4 rounded-2xl bg-white border border-[#D6E5E2] shadow-[0_1px_6px_rgba(13,148,136,0.04)]">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Đã đọc</p>
-          <p className="text-2xl font-bold text-slate-600 mt-1">{readCount}</p>
-        </div>
+        <AdminKpiCard
+          title="Tổng số thông báo"
+          value={total}
+          icon={<BellOutlined />}
+          variant="teal"
+        />
+        <AdminKpiCard
+          title="Chưa đọc"
+          value={unreadCount}
+          icon={<MailOutlined />}
+          variant="amber"
+        />
+        <AdminKpiCard
+          title="Đã đọc"
+          value={readCount}
+          icon={<CheckCircleOutlined />}
+          variant="mint"
+        />
       </div>
 
-      {/* Main Notification Card with Filters and List */}
-      <AdminSectionCard>
-        {/* Filter bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E2E8F0]">
+      <AdminTableCard>
+        <div className="px-4 sm:px-5 pt-2 pb-3 border-b border-[#E6F0EE] bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <Tabs
             activeKey={activeTab}
             onChange={(key) => {
               setActiveTab(key);
               setPage(1);
             }}
-            className="admin-notification-tabs"
+            className="admin-notification-tabs [&>.ant-tabs-nav]:mb-0"
             items={[
               {
                 key: "all",
                 label: (
                   <span className="flex items-center gap-1.5 font-medium text-xs sm:text-sm">
                     Tất cả
-                    {total > 0 && <Tag className="ml-1 rounded-full text-[11px] font-bold border-none bg-slate-100">{total}</Tag>}
+                    {allTotal > 0 && <Tag className="ml-1 rounded-full text-[11px] font-bold border-none bg-slate-100">{allTotal}</Tag>}
                   </span>
                 ),
               },
@@ -282,14 +294,14 @@ export default function AdminNotificationsPage() {
           />
 
           <div className="flex items-center gap-2 self-start sm:self-auto">
-            <Text strong className="text-xs text-slate-600 whitespace-nowrap">Danh mục:</Text>
+            <Text strong className="text-xs text-[#64748B] whitespace-nowrap">Danh mục:</Text>
             <Select
               value={categoryFilter}
               onChange={(val) => {
                 setCategoryFilter(val);
                 setPage(1);
               }}
-              style={{ width: 190 }}
+              style={{ width: 195 }}
               className="rounded-xl text-xs"
             >
               <Select.Option value="ALL">Tất cả danh mục</Select.Option>
@@ -303,6 +315,7 @@ export default function AdminNotificationsPage() {
         </div>
 
         {/* Content Body */}
+        <div className="p-4 sm:p-5">
         {isLoading ? (
           <div className="py-20 flex flex-col justify-center items-center gap-3">
             <Spin size="large" />
@@ -313,7 +326,7 @@ export default function AdminNotificationsPage() {
             <Alert
               type="error"
               showIcon
-              message="Không thể tải thông báo"
+              title="Không thể tải thông báo"
               description="Hệ thống gặp sự cố khi đồng bộ danh sách thông báo. Vui lòng bấm thử lại."
               action={
                 <Button size="small" danger onClick={() => refetch()}>
@@ -336,35 +349,33 @@ export default function AdminNotificationsPage() {
             />
           </div>
         ) : (
-          <div className="divide-y divide-[#F1F5F9]">
+          <div className="divide-y divide-[#E6F0EE]">
             {filteredItems.map((item) => {
               const label = getNotificationLabel(item.type);
-              const targetRoute = getNotificationRoute(item.type, user?.role || "ADMIN");
+              const targetRoute = getNotificationRoute(item.type, user?.role || "ADMIN", item.data);
               const hasDeepLink = targetRoute && targetRoute !== "/admin/notifications";
 
               return (
                 <div
                   key={item.id}
                   onClick={() => handleNotificationClick(item)}
-                  className={`p-4 flex items-start gap-3.5 cursor-pointer transition-all duration-150 rounded-xl hover:bg-[#F0FDFA] group ${
-                    !item.isRead ? "bg-[#F8FCFB] font-medium" : "bg-white"
+                  className={`p-4 flex items-start gap-3.5 cursor-pointer transition-all duration-150 rounded-xl hover:bg-[#F5FAF9] group ${
+                    !item.isRead ? "bg-[#F5FAF9]/70 font-medium" : "bg-white"
                   }`}
                 >
                   {/* Category icon */}
-                  <div className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${!item.isRead ? "bg-teal-50 border border-teal-100" : "bg-slate-50 border border-slate-100"}`}>
+                  <div className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${!item.isRead ? "bg-[#E5F5F1] border border-[#D6E5E2]" : "bg-[#F8FAFC] border border-[#E2E8F0]"}`}>
                     {getNotificationIcon(item.type)}
                   </div>
 
                   {/* Notification Content */}
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <Tag
-                        color={!item.isRead ? "cyan" : "default"}
-                        className="text-[10px] font-bold rounded-md px-1.5 py-0 border-none m-0 uppercase tracking-wider"
-                      >
-                        {label}
-                      </Tag>
-                      <span className="text-[11px] text-slate-400">
+                      <AdminStatusBadge
+                        label={label}
+                        type={!item.isRead ? "teal" : "neutral"}
+                      />
+                      <span className="text-[11px] text-[#64748B]">
                         {formatNotificationTime(item.createdAt)}
                       </span>
                     </div>
@@ -383,7 +394,7 @@ export default function AdminNotificationsPage() {
 
                     {item.content && (
                       <Paragraph
-                        className="text-xs text-slate-600 mt-1 mb-0 leading-relaxed max-w-4xl"
+                        className="text-xs text-[#64748B] mt-1 mb-0 leading-relaxed max-w-4xl"
                         ellipsis={{ rows: 2, expandable: false }}
                       >
                         {item.content}
@@ -422,7 +433,7 @@ export default function AdminNotificationsPage() {
 
         {/* Pagination */}
         {total > pageSize && (
-          <div className="flex justify-center pt-6 mt-4 border-t border-[#E2E8F0]">
+          <div className="flex justify-center pt-6 mt-4 border-t border-[#E6F0EE]">
             <Pagination
               current={page}
               pageSize={pageSize}
@@ -437,7 +448,8 @@ export default function AdminNotificationsPage() {
             />
           </div>
         )}
-      </AdminSectionCard>
+        </div>
+      </AdminTableCard>
     </div>
   );
 }

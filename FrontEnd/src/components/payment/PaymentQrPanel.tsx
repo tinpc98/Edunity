@@ -119,10 +119,10 @@ export function PaymentQrPanel({
         >
           <span className="font-semibold flex items-center gap-1.5">
             <ExperimentOutlined className="text-amber-600 text-sm" />
-            Chế độ SANDBOX / MOCK (Môi trường kiểm thử) — Tuyệt đối không chuyển tiền thật
+            Chế độ thử nghiệm — Tuyệt đối không chuyển tiền thật
           </span>
           <Tag color="orange" className="m-0 font-bold text-[10px]">
-            SANDBOX
+            Thử nghiệm
           </Tag>
         </div>
       )}
@@ -133,10 +133,10 @@ export function PaymentQrPanel({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Tag
-                color={purpose === "DONATION" ? "magenta" : "indigo"}
+                color={purpose === "DONATION" ? "magenta" : "cyan"}
                 className="m-0 text-[11px] font-bold uppercase tracking-wide"
               >
-                {purpose === "DONATION" ? "Kênh Quỹ Học Bổng (DONATION)" : "Kênh Học Phí (TUITION)"}
+                {purpose === "DONATION" ? "Kênh Quỹ Học Bổng" : "Kênh Học Phí"}
               </Tag>
               {purpose === "DONATION" && (
                 <Tag
@@ -176,7 +176,7 @@ export function PaymentQrPanel({
         )}
 
         {/* Amount Breakdown */}
-        <div className="rounded-xl bg-indigo-50/60 border border-indigo-100 p-4 space-y-2">
+        <div className="rounded-xl bg-[#F0F8F6] border border-[#D6E5E2] p-4 space-y-2">
           {showMixedBreakdown && (
             <>
               <div className="flex justify-between items-center text-xs text-slate-600">
@@ -186,12 +186,12 @@ export function PaymentQrPanel({
                 </span>
               </div>
               <div className="flex justify-between items-center text-xs text-emerald-700">
-                <span>Học bổng hỗ trợ (MIXED):</span>
+                <span>Học bổng hỗ trợ:</span>
                 <span className="font-bold" data-testid="payment-scholarship-deduction">
                   - {formatVND(scholarshipAmount)}
                 </span>
               </div>
-              <div className="border-t border-indigo-100 pt-2" />
+              <div className="border-t border-[#D6E5E2] pt-2" />
             </>
           )}
 
@@ -204,7 +204,7 @@ export function PaymentQrPanel({
                 : "Số tiền học phí cần thanh toán:"}
             </span>
             <span
-              className="text-xl font-black text-indigo-700 tracking-tight"
+              className="text-xl font-black text-[#0F766E] tracking-tight"
               data-testid="payment-amount-due"
             >
               {formatVND(amount)}
@@ -289,7 +289,7 @@ export function PaymentQrPanel({
         ) : hasQr ? (
           <div className="flex flex-col items-center justify-center p-5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-              <QrcodeOutlined className="text-indigo-600 text-base" />
+              <QrcodeOutlined className="text-[#0D9488] text-base" />
               <span>Quét mã VietQR bằng ứng dụng Ngân hàng</span>
             </div>
 
@@ -330,7 +330,7 @@ export function PaymentQrPanel({
                     href={checkoutUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-xl font-semibold text-xs border-indigo-200 text-indigo-700 hover:border-indigo-400"
+                    className="rounded-xl font-semibold text-xs border-[#D6E5E2] text-[#0F766E] hover:border-[#0D9488]"
                     data-testid="payment-open-checkout-url"
                   >
                     Mở trang cổng thanh toán payOS
@@ -372,7 +372,7 @@ export function PaymentQrPanel({
                   type="text"
                   icon={<ReloadOutlined spin={isRefreshing} />}
                   onClick={onManualRefresh}
-                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 self-end sm:self-auto"
+                  className="text-xs font-semibold text-[#0F766E] hover:text-[#0D9488] self-end sm:self-auto"
                   data-testid="payment-manual-refresh-btn"
                 >
                   Kiểm tra ngay

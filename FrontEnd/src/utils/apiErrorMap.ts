@@ -62,6 +62,9 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
     if (err.code === "ACCOUNT_NOT_ACTIVE") {
       return "Tài khoản của bạn hiện chưa ở trạng thái hoạt động.";
     }
+    if (err.code === "SPONSOR_PORTAL_RETIRED") {
+      return err.message || "Phân hệ Nhà tài trợ đã chuyển đổi sang quyên góp mở trực tiếp tại trang Chiến dịch. Mọi người đều có thể ủng hộ mà không cần đăng nhập.";
+    }
 
     if (err.code === "MESSAGING_NOT_ALLOWED") {
       return "Bạn chỉ có thể nhắn tin cho học viên thuộc lớp của mình.";
@@ -106,6 +109,9 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
     }
     if (err.code === "CAMPAIGN_NOT_FOUND") {
       return "Không tìm thấy chiến dịch học bổng.";
+    }
+    if (err.code === "INVALID_LOCATION" && err.message) {
+      return err.message;
     }
 
     // Avatar errors

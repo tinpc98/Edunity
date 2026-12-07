@@ -14,7 +14,10 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         try {
           const user = await getMe();
           // Update user with fresh data from Backend
-          setAuth(user, useAuthStore.getState().accessToken!, useAuthStore.getState().refreshToken!);
+          const latest = useAuthStore.getState();
+          if (latest.accessToken) {
+            setAuth(user, latest.accessToken, latest.refreshToken);
+          }
         } catch (error) {
           // apiClient already ends the session when the refresh token is rejected. What is left here is either
           // an account the server refuses (403/404) or a temporary failure, which must not sign the user out.
@@ -33,9 +36,9 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
   if (isHydrating) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-[#faf8ff]">
+      <div className="flex h-screen w-full items-center justify-center bg-[#F5FAF9]">
         <div className="flex flex-col items-center gap-4">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600"></div>
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#CCFBF1] border-t-[#0D9488]"></div>
           <p className="text-sm font-medium text-slate-500">Đang tải phiên đăng nhập...</p>
         </div>
       </div>

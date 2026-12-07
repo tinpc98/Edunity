@@ -146,7 +146,7 @@ export const IntakePaperDossierModal: React.FC<
         studentId: application.studentId,
         receivedAt: receivedAtDate.toISOString(),
         receivingLocation:
-          values.receivingLocation || "Central Admission Office",
+          values.receivingLocation || "Văn phòng tiếp nhận Edunity",
         intakeNote: values.intakeNote?.trim() || undefined,
         proofStorageKey,
         proofPhotos: proofStorageKey ? [proofStorageKey] : [],
@@ -244,7 +244,7 @@ export const IntakePaperDossierModal: React.FC<
             senderPhone: application.applicantInfo?.phone || "",
             packageCondition: "INTACT",
             envelopeSealed: true,
-            receivingLocation: "Central Admission Office",
+            receivingLocation: "Văn phòng tiếp nhận Edunity",
             receivedItemCodes: ["CCCD_STUDENT", "CCCD_GUARDIAN", "TRANSCRIPT"],
           }}
         >

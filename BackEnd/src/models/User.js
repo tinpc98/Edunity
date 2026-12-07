@@ -137,6 +137,16 @@ const adminProfileSchema = new Schema(
   { _id: false },
 );
 
+const verifierProfileSchema = new Schema(
+  {
+    fullName: { type: String, required: true, trim: true },
+    phone: { type: String, trim: true, default: null },
+    avatarUrl: { type: String, default: null },
+    position: { type: String, trim: true, default: null },
+  },
+  { _id: false },
+);
+
 const userSchema = new Schema(
   {
     email: {
@@ -147,6 +157,7 @@ const userSchema = new Schema(
       trim: true,
     },
     passwordHash: { type: String, required: true },
+    mustChangePassword: { type: Boolean, default: false },
     tokenVersion: { type: Number, default: 0 }, // bumped to invalidate every access token already issued
     passwordResetHash: { type: String, select: false },
     passwordResetExpiresAt: { type: Date, select: false },
@@ -172,6 +183,7 @@ const userSchema = new Schema(
     teacherProfile: teacherProfileSchema,
     sponsorProfile: sponsorProfileSchema,
     adminProfile: adminProfileSchema,
+    verifierProfile: verifierProfileSchema,
   },
   { timestamps: true },
 );

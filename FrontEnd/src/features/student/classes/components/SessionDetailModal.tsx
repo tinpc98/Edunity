@@ -96,7 +96,7 @@ export default function SessionDetailModal({
     } else {
       notification.info({
         message: "Xem lại buổi học",
-        description: `Bản ghi cho "${session.title}" đã sẵn sàng. Trình phát video (Video Player) đang được hoàn thiện theo lộ trình hệ thống.`,
+        description: `Bản ghi cho "${session.title}" đã sẵn sàng. Trình phát video đang được hoàn thiện theo lộ trình hệ thống.`,
         placement: "topRight",
       });
     }
@@ -164,11 +164,11 @@ export default function SessionDetailModal({
 
         {/* Live Classroom CTA if SCHEDULED or IN_PROGRESS */}
         {(session.status === "SCHEDULED" || session.status === "IN_PROGRESS") && (
-          <div className="mb-6 p-4 rounded-2xl bg-teal-50 border border-teal-100 flex items-center justify-between gap-4">
+          <div className="mb-6 p-4 rounded-2xl bg-teal-50 border border-teal-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 <VideoCameraOutlined className="text-teal-600" />
-                <span>Phòng học trực tuyến Live Classroom</span>
+                <span>Phòng học trực tuyến</span>
               </div>
               <div className="text-xs text-slate-500 mt-0.5">
                 {isSessionLive(session)

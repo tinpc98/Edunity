@@ -181,7 +181,7 @@ export function PaymentResult({
           <span className="text-slate-500">
             {isTuition ? "Số tiền thanh toán:" : "Số tiền đóng góp:"}
           </span>
-          <span className="text-base font-black text-indigo-700" data-testid="payment-result-amount">
+          <span className="text-base font-black text-[#0F766E]" data-testid="payment-result-amount">
             {formatVND(payment.amount || 0)}
           </span>
         </div>
@@ -218,7 +218,7 @@ export function PaymentResult({
             size="large"
             icon={<ArrowRightOutlined />}
             onClick={onPrimaryAction}
-            className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 font-bold text-xs rounded-xl h-10 px-6 border-none"
+            className="w-full sm:w-auto bg-[#0D9488] hover:bg-[#0F766E] font-bold text-xs rounded-xl h-10 px-6 border-none"
             data-testid="payment-result-primary-btn"
           >
             {primaryActionLabel ||

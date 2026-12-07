@@ -129,7 +129,7 @@ export const MyReportsPage: React.FC = () => {
                         {TYPE_LABELS[item.type] || item.type}
                       </Tag>
                       {item.classSummary && (
-                        <span className="text-xs text-indigo-600 flex items-center gap-1 font-medium">
+                        <span className="text-xs text-[#0F766E] flex items-center gap-1 font-medium">
                           <BookOutlined /> Lớp: {item.classSummary.className}
                         </span>
                       )}

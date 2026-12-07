@@ -16,7 +16,7 @@ export default function HeroSection() {
 
   return (
     <section className="relative pt-5" onMouseLeave={clearActiveCategory}>
-      <div className="flex gap-4 items-stretch h-[clamp(430px,54vh,485px)]">
+      <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:h-[clamp(430px,54vh,485px)]">
         <CategorySidebar
           categories={categories}
           isLoading={isCategoriesLoading}
@@ -24,17 +24,17 @@ export default function HeroSection() {
           onSelectCategory={setActiveCategoryId}
         />
 
-        <div className="flex-1 relative min-w-0 h-full">
-          <div className="relative h-full rounded-[20px] overflow-hidden bg-slate-900 shadow-md">
-            <img src={HERO_BANNER_URL} alt="Edunity Live Classroom" className="w-full h-full object-cover opacity-90" />
-            <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-900/45 to-transparent flex items-center px-8 py-6">
-              <div className="max-w-[560px] text-white space-y-4">
+        <div className="flex-1 relative min-w-0 min-h-[340px] sm:min-h-[380px] lg:h-full">
+          <div className="relative h-full min-h-[340px] sm:min-h-[380px] rounded-[20px] overflow-hidden bg-slate-900 shadow-md">
+            <img src={HERO_BANNER_URL} alt="Lớp học trực tuyến Edunity" className="absolute inset-0 w-full h-full object-cover opacity-90" />
+            <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-900/45 to-transparent flex items-center px-5 sm:px-8 py-6">
+              <div className="max-w-[560px] text-white space-y-3 sm:space-y-4">
                 <div className="inline-flex items-center gap-2 bg-[#0D9488] text-white text-[10px] font-extrabold px-3 py-1.5 rounded-full uppercase tracking-wide shadow-sm">
                   <ThunderboltFilled className="text-amber-300" /> Khai Giảng Học Kỳ II & Lớp Live Tương Tác 2 Chiều
                 </div>
-                <h1 className="text-[31px] font-black leading-[1.16] tracking-tight">Học Trực Tiếp Cùng Giáo Viên Phù Hợp Với Bạn</h1>
-                <p className="text-sm text-slate-100 leading-6 max-w-[520px]">Tìm lớp học live phù hợp, trao đổi trực tiếp với giáo viên qua micro và bảng số, được giải đáp ngay trong buổi học.</p>
-                <div className="flex items-center gap-2.5 pt-1">
+                <h1 className="text-2xl sm:text-[31px] font-black leading-[1.18] tracking-tight">Học Trực Tiếp Cùng Giáo Viên Phù Hợp Với Bạn</h1>
+                <p className="text-xs sm:text-sm text-slate-100 leading-6 max-w-[520px]">Tìm lớp học live phù hợp, trao đổi trực tiếp với giáo viên qua micro và bảng số, được giải đáp ngay trong buổi học.</p>
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
                   <a href="/classes">
                     <Button type="primary" className="bg-[#0D9488] hover:bg-[#0B746C] font-bold text-[13px] h-10 px-5 rounded-lg border-none shadow-md shadow-teal-950/20">Khám phá lớp học</Button>
                   </a>
@@ -44,7 +44,7 @@ export default function HeroSection() {
                 </div>
               </div>
             </div>
-            <div className="absolute top-4 right-4">
+            <div className="hidden sm:block absolute top-4 right-4">
               <span className="bg-[#163B40]/80 backdrop-blur text-white text-[10px] font-bold px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-teal-500/30">
                 <StarFilled className="text-amber-400" /> 4.9/5 • 45.000+ học sinh yêu thích
               </span>

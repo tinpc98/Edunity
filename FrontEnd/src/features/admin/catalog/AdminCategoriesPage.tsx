@@ -388,10 +388,12 @@ export default function AdminCategoriesPage() {
             </Empty>
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <Table<Category>
             columns={columns}
             dataSource={filteredCategories}
             rowKey="id"
+            scroll={{ x: 860 }}
             tableLayout="fixed"
             pagination={{
               pageSize: 10,
@@ -400,6 +402,7 @@ export default function AdminCategoriesPage() {
               pageSizeOptions: ["10", "20", "50"],
             }}
           />
+          </div>
         )}
       </AdminTableCard>
 
@@ -441,8 +444,8 @@ export default function AdminCategoriesPage() {
           <Form.Item name="status" label="Trạng thái" initialValue="ACTIVE">
             <Select
               options={[
-                { value: "ACTIVE", label: "Hoạt động (ACTIVE)" },
-                { value: "INACTIVE", label: "Tạm ngưng (INACTIVE)" },
+                { value: "ACTIVE", label: "Đang hoạt động" },
+                { value: "INACTIVE", label: "Tạm ngưng" },
               ]}
             />
           </Form.Item>

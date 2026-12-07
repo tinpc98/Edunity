@@ -273,7 +273,7 @@ export default function StudentSchedulePage() {
                     <div
                       key={session.id}
                       onClick={() => handleClassClick(session.classId)}
-                      className={`grid grid-cols-[76px_minmax(0,1fr)_auto] gap-x-4 items-center bg-white rounded-xl border px-4 py-3 min-h-[76px] shadow-2xs hover:shadow-sm hover:border-teal-200 transition-all cursor-pointer group w-full max-w-[1000px] ${
+                      className={`flex flex-col sm:grid sm:grid-cols-[76px_minmax(0,1fr)_auto] gap-3 sm:gap-x-4 items-stretch sm:items-center bg-white rounded-xl border px-4 py-3 min-h-[76px] shadow-2xs hover:shadow-sm hover:border-teal-200 transition-all cursor-pointer group w-full max-w-[1000px] ${
                         isInProgress
                           ? "border-teal-300"
                           : isCancelled
@@ -323,7 +323,7 @@ export default function StudentSchedulePage() {
                       </div>
 
                       {/* BADGE & ACTION */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
                         {isInProgress && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-600 bg-rose-50 border border-rose-200/60 px-2 py-0.5 rounded-md">
                             <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />

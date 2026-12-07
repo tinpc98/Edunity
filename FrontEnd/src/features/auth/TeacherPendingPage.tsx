@@ -13,7 +13,7 @@ const STATUS_VIEW: Record<VerificationStatus, { title: string; description: stri
     description: "Hồ sơ chuyên môn của bạn đã được gửi thành công. Edunity sẽ xem xét thông tin trước khi kích hoạt quyền mở lớp giảng dạy.",
     tag: "Chờ xét duyệt",
     color: "processing",
-    icon: <ClockCircleOutlined className="text-5xl text-indigo-500" />,
+    icon: <ClockCircleOutlined className="text-5xl text-[#0D9488]" />,
   },
   VERIFIED: {
     title: "Hồ sơ đã được xác minh",
@@ -53,16 +53,16 @@ export default function TeacherPendingPage() {
 
   return (
     <main className="site-container flex min-h-[calc(100vh-72px)] items-center justify-center py-14">
-      <section className="w-full max-w-[620px] rounded-2xl border border-slate-100 bg-white p-8 text-center shadow-[0_18px_50px_rgba(79,70,229,0.10)] lg:p-10">
+      <section className="w-full max-w-[620px] rounded-2xl border border-[#D6E5E2] bg-white p-8 text-center shadow-[0_18px_50px_rgba(13,148,136,0.10)] lg:p-10">
         {!isTeacher ? (
           <>
-            <ClockCircleOutlined className="text-5xl text-indigo-500" />
-            <h1 className="mt-6 text-3xl font-black tracking-tight text-slate-900">Theo dõi hồ sơ giáo viên</h1>
+            <ClockCircleOutlined className="text-5xl text-[#0D9488]" />
+            <h1 className="mt-6 text-3xl font-black tracking-tight text-[#163B40]">Theo dõi hồ sơ giáo viên</h1>
             <p className="mx-auto mt-4 max-w-[500px] text-sm leading-7 text-slate-600">Đăng nhập bằng tài khoản giáo viên để xem trạng thái xét duyệt hồ sơ của bạn.</p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
               <Link to={ROUTES.HOME}><Button>Về trang chủ</Button></Link>
               <Link to={`${ROUTES.AUTH.LOGIN}?redirect=${encodeURIComponent(ROUTES.AUTH.TEACHER_PENDING)}`}>
-                <Button type="primary" className="bg-indigo-600">Đăng nhập</Button>
+                <Button type="primary" className="bg-[#0D9488] hover:bg-[#0F766E] border-none">Đăng nhập</Button>
               </Link>
             </div>
           </>
@@ -73,7 +73,7 @@ export default function TeacherPendingPage() {
         ) : (
           <>
             {view.icon}
-            <p className="mt-6 text-sm font-bold uppercase tracking-[0.16em] text-indigo-600">Hồ sơ giáo viên</p>
+            <p className="mt-6 text-sm font-bold uppercase tracking-[0.16em] text-[#0F766E]">Hồ sơ giáo viên</p>
             <h1 className="mt-3 text-3xl font-black tracking-tight text-slate-900">{view.title}</h1>
             <p className="mx-auto mt-4 max-w-[500px] text-sm leading-7 text-slate-600">{view.description}</p>
             <Tag color={view.color} className="mt-6 px-3 py-1 text-sm font-bold">{view.tag}</Tag>
@@ -96,11 +96,11 @@ export default function TeacherPendingPage() {
                 </Link>
               ) : status === "UNVERIFIED" ? (
                 <Link to={ROUTES.AUTH.TEACHER_QUALIFICATION}>
-                  <Button type="primary" className="bg-indigo-600">Hoàn thiện hồ sơ</Button>
+                  <Button type="primary" className="bg-[#0D9488] hover:bg-[#0F766E] border-none">Hoàn thiện hồ sơ</Button>
                 </Link>
               ) : (
                 <Link to={ROUTES.TEACHER.HOME}>
-                  <Button type="primary" className="bg-indigo-600">Vào trang giáo viên</Button>
+                  <Button type="primary" className="bg-[#0D9488] hover:bg-[#0F766E] border-none">Vào trang giáo viên</Button>
                 </Link>
               )}
             </div>

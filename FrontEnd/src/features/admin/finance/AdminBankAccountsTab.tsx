@@ -28,7 +28,7 @@ import {
   type BankAccountFilterStatus,
 } from "../../../services/teacherBankAccount.service";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
-import AdminSectionCard from "../../../components/admin/AdminSectionCard";
+import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 
 const { Text } = Typography;
 
@@ -93,12 +93,10 @@ export default function AdminBankAccountsTab() {
   const total = data?.total ?? 0;
 
   return (
-    <div className="space-y-6">
-      {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-[#D6E5E2] shadow-[0_2px_8px_rgba(15,118,110,0.04)]">
+    <div>
+      <div className="p-4 sm:p-5 border-b border-[#E6F0EE] bg-white">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          {/* Status Buttons: 1 single row on desktop */}
-          <div className="overflow-x-auto pb-1 lg:pb-0 scrollbar-none">
+          <div className="overflow-x-auto pb-1 lg:pb-0">
             <Radio.Group
               value={status}
               onChange={(e) => {
@@ -123,11 +121,10 @@ export default function AdminBankAccountsTab() {
             </Radio.Group>
           </div>
 
-          {/* Search Box */}
           <div className="flex items-center gap-2 w-full lg:w-auto lg:min-w-[340px]">
             <Input
               placeholder="Tìm theo tên giáo viên, email, ngân hàng..."
-              prefix={<SearchOutlined className="text-slate-400" />}
+              prefix={<SearchOutlined className="text-[#64748B]" />}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onPressEnter={handleSearch}
@@ -137,40 +134,36 @@ export default function AdminBankAccountsTab() {
             <Button
               type="primary"
               onClick={handleSearch}
-              className="!bg-[#0D9488] hover:!bg-[#0F766E] rounded-xl font-medium shrink-0"
+              className="rounded-xl shrink-0"
             >
-              Tìm
+              Tìm kiếm
             </Button>
             {activeSearch && (
               <Button onClick={handleResetSearch} className="rounded-xl shrink-0">
-                Xóa lọc
+                Đặt lại
               </Button>
             )}
           </div>
         </div>
+
+        <div className="mt-3 text-xs text-[#64748B]">
+          Tổng số <span className="font-semibold text-[#0F766E]">{total}</span> tài khoản nhận tiền
+        </div>
       </div>
 
-      {/* Main Bank Accounts Table */}
-      <AdminSectionCard
-        title="Tài khoản nhận tiền của giáo viên"
-        subtitle="Kiểm tra và xác minh thông tin ngân hàng dùng để nhận thù lao."
-        icon={<SafetyCertificateOutlined />}
-        extra={
-          <span className="text-xs font-semibold text-slate-500">
-            Tổng: <span className="font-bold text-[#0F766E]">{total}</span> tài khoản
-          </span>
-        }
-      >
+      <div className="overflow-x-auto">
         <Table<AdminBankAccountItem>
           rowKey="teacherId"
           loading={isLoading}
           dataSource={items}
+          scroll={{ x: 920 }}
           pagination={{
             current: page,
             total,
             pageSize: 20,
             onChange: setPage,
             showSizeChanger: false,
+            className: "px-5 pb-4",
           }}
           locale={{
             emptyText: (
@@ -192,10 +185,10 @@ export default function AdminBankAccountsTab() {
               key: "teacher",
               render: (_, r) => (
                 <div className="space-y-0.5">
-                  <div className="font-semibold text-slate-800 text-xs sm:text-sm">
+                  <div className="font-semibold text-[#163B40] text-xs sm:text-sm">
                     {r.fullName || "—"}
                   </div>
-                  <div className="text-xs text-slate-500">{r.email}</div>
+                  <div className="text-xs text-[#64748B]">{r.email}</div>
                 </div>
               ),
             },
@@ -203,7 +196,7 @@ export default function AdminBankAccountsTab() {
               title: "Ngân hàng",
               key: "bank",
               render: (_, r) => (
-                <span className="font-medium text-xs sm:text-sm text-slate-700">
+                <span className="font-medium text-xs sm:text-sm text-[#163B40]">
                   {r.bankAccount.bankName}
                 </span>
               ),
@@ -212,7 +205,7 @@ export default function AdminBankAccountsTab() {
               title: "Số tài khoản",
               key: "accountNumber",
               render: (_, r) => (
-                <span className="font-mono text-xs sm:text-sm font-bold text-slate-800">
+                <span className="tabular-nums text-xs sm:text-sm font-bold text-[#163B40] whitespace-nowrap">
                   {r.bankAccount.accountNumber || r.bankAccount.accountNumberMasked}
                 </span>
               ),
@@ -222,10 +215,10 @@ export default function AdminBankAccountsTab() {
               key: "holder",
               render: (_, r) => (
                 <div className="text-xs space-y-0.5">
-                  <div className="font-semibold text-slate-800 uppercase">
+                  <div className="font-semibold text-[#163B40] uppercase">
                     {r.bankAccount.accountHolderName}
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-[#64748B]">
                     {r.identityName ? `CCCD: ${r.identityName}` : "—"}
                   </div>
                 </div>
@@ -235,7 +228,7 @@ export default function AdminBankAccountsTab() {
               title: "Ngày đăng ký",
               key: "submittedAt",
               render: (_, r) => (
-                <span className="text-xs text-slate-600">
+                <span className="text-xs text-[#64748B] whitespace-nowrap">
                   {dayjs(r.bankAccount.submittedAt).format("DD/MM/YYYY HH:mm")}
                 </span>
               ),
@@ -246,19 +239,15 @@ export default function AdminBankAccountsTab() {
               align: "center",
               render: (_, r) => {
                 const st = r.bankAccount.status;
-                const color =
-                  st === "VERIFIED" ? "success" : st === "REJECTED" ? "error" : "gold";
+                const badgeType =
+                  st === "VERIFIED" ? "success" : st === "REJECTED" ? "error" : "warning";
                 const label =
                   st === "VERIFIED"
                     ? "Đã xác minh"
                     : st === "REJECTED"
                     ? "Bị từ chối"
                     : "Chờ xác minh";
-                return (
-                  <Tag color={color} className="font-semibold text-xs whitespace-nowrap">
-                    {label}
-                  </Tag>
-                );
+                return <AdminStatusBadge label={label} type={badgeType} />;
               },
             },
             {
@@ -269,20 +258,20 @@ export default function AdminBankAccountsTab() {
                 const isPending = r.bankAccount.status === "PENDING_REVIEW";
                 return (
                   <Space size="small">
-                    <Button
-                      size="small"
-                      icon={<EyeOutlined />}
+                    <button
+                      type="button"
                       onClick={() => setViewingItem(r)}
-                      className="text-xs border-[#D6E5E2] text-slate-700 hover:text-[#0D9488]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F766E] bg-[#E5F5F1] hover:bg-[#0D9488] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      Chi tiết
-                    </Button>
+                      <EyeOutlined className="text-[11px]" />
+                      <span>Chi tiết</span>
+                    </button>
                     {isPending && (
                       <>
                         <Button
                           size="small"
                           type="primary"
-                          className="!bg-[#0D9488] hover:!bg-[#0F766E] text-xs"
+                          className="rounded-lg text-xs"
                           loading={
                             approveMutation.isPending &&
                             approveMutation.variables === r.teacherId
@@ -294,7 +283,7 @@ export default function AdminBankAccountsTab() {
                         <Button
                           size="small"
                           danger
-                          className="text-xs"
+                          className="rounded-lg text-xs"
                           onClick={() => setRejectingItem(r)}
                         >
                           Từ chối
@@ -307,7 +296,7 @@ export default function AdminBankAccountsTab() {
             },
           ]}
         />
-      </AdminSectionCard>
+      </div>
 
       {/* Account Details Modal */}
       <Modal
