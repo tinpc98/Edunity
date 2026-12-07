@@ -1,11 +1,13 @@
+import { useState } from "react";
 import { Alert, Button, Skeleton, Tag } from "antd";
-import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, ExclamationCircleFilled } from "@ant-design/icons";
+import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, EditOutlined, ExclamationCircleFilled } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { teacherVerificationService } from "../../services/teacherVerification.service";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
-import type { VerificationStatus } from "../../types/teacherVerification";
+import type { TeacherVerificationStatus, VerificationStatus } from "../../types/teacherVerification";
+import VerificationEditModal from "../../components/verification/VerificationEditModal";
 
 const STATUS_VIEW: Record<VerificationStatus, { title: string; description: string; tag: string; color: string; icon: React.ReactNode }> = {
   PENDING: {
@@ -41,6 +43,7 @@ const STATUS_VIEW: Record<VerificationStatus, { title: string; description: stri
 export default function TeacherPendingPage() {
   const { user, isAuthenticated } = useAuthStore();
   const isTeacher = isAuthenticated && user?.role === "TEACHER";
+  const [editingDossier, setEditingDossier] = useState<TeacherVerificationStatus | null>(null);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["teacherVerification", user?.userId],
@@ -82,7 +85,10 @@ export default function TeacherPendingPage() {
               <p><span className="font-semibold text-slate-800">Giáo viên:</span> {data?.fullName}</p>
               <p><span className="font-semibold text-slate-800">Email:</span> {data?.email}</p>
               {data?.qualificationSummary && <p><span className="font-semibold text-slate-800">Chuyên môn:</span> {data.qualificationSummary}</p>}
-              <p><span className="font-semibold text-slate-800">Tài liệu đã gửi:</span> {data?.documents?.length ?? 0} bộ hồ sơ</p>
+              <p><span className="font-semibold text-slate-800">Tài liệu đã gửi:</span> {data?.documents?.filter((document) =>
+                (document.verificationRevision ?? 0) === (data.verificationRevision ?? 0) &&
+                document.status === (status === "VERIFIED" ? "APPROVED" : status)
+              ).length ?? 0} nhóm giấy tờ</p>
               {status === "REJECTED" && data?.reviewNote && (
                 <p className="text-rose-600"><span className="font-semibold">Lý do từ chối:</span> {data.reviewNote}</p>
               )}
@@ -90,7 +96,14 @@ export default function TeacherPendingPage() {
 
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
               <Link to={ROUTES.HOME}><Button>Về trang chủ</Button></Link>
-              {status === "REJECTED" ? (
+              {status === "PENDING" && data ? (
+                <>
+                  <Button type="primary" icon={<EditOutlined />} onClick={() => setEditingDossier(data)}>
+                    Chỉnh sửa hồ sơ chờ duyệt
+                  </Button>
+                  <Link to={ROUTES.TEACHER.HOME}><Button>Vào trang giáo viên</Button></Link>
+                </>
+              ) : status === "REJECTED" ? (
                 <Link to={ROUTES.TEACHER.PROFILE}>
                   <Button type="primary" danger>Xem lý do và nộp lại hồ sơ</Button>
                 </Link>
@@ -107,6 +120,7 @@ export default function TeacherPendingPage() {
           </>
         )}
       </section>
+      {editingDossier && <VerificationEditModal dossier={editingDossier} onClose={() => setEditingDossier(null)} />}
     </main>
   );
 }

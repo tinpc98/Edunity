@@ -753,9 +753,13 @@ export type RefundStatus =
   | "PENDING_BANK_TRANSFER"
   | "AWAITING_BANK_VERIFICATION"
   | "COMPLETED"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "TRANSFER_FAILED"
+  | "TRANSFER_IN_PROGRESS";
 
 export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
+  TRANSFER_FAILED: "Chuyển khoản cần xử lý lại",
+  TRANSFER_IN_PROGRESS: "Đang thực hiện chuyển khoản",
   NEEDS_REVIEW: "Chờ xem xét",
   IN_REVIEW: "Đang xem xét",
   APPROVED: "Chờ chuyển tiền",
@@ -767,6 +771,8 @@ export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
 };
 
 export const REFUND_STATUS_COLORS: Record<RefundStatus, string> = {
+  TRANSFER_FAILED: "red",
+  TRANSFER_IN_PROGRESS: "processing",
   NEEDS_REVIEW: "gold",
   IN_REVIEW: "blue",
   APPROVED: "orange",
@@ -778,11 +784,13 @@ export const REFUND_STATUS_COLORS: Record<RefundStatus, string> = {
 };
 
 export const REFUND_REASON_LABELS: Record<string, string> = {
+  CLASS_CANCELLED_LOW_ENROLLMENT: "Hủy lớp do không đủ sĩ số",
+  SCHEDULE_CHANGE_DECLINED: "Học viên từ chối đổi lịch",
+  SCHEDULE_CHANGE_EXPIRED: "Hết hạn xác nhận lịch mới",
+  LATE_PAYMENT_AFTER_CANCELLATION: "Thanh toán đến sau khi hủy đăng ký",
   OVERPAYMENT: "Thanh toán trùng",
   LATE_PAYMENT: "Thanh toán trễ",
   CLASS_CANCELLED: "Hủy lớp",
-  CLASS_CANCELLED_LOW_ENROLLMENT: "Hủy lớp do không đủ sĩ số",
-  SCHEDULE_CHANGE_DECLINED: "Học viên từ chối đổi lịch",
   ADMIN_REFUND_SETTLEMENT: "Hoàn tiền theo quyết định đối soát",
   TEACHER_UNAVAILABLE: "Giáo viên không thể giảng dạy",
   STUDENT_DROPPED: "Học viên rút lui",
@@ -804,7 +812,7 @@ export interface RefundCaseItem {
   relatedEnrollmentId?: any;
   relatedClassId?: any;
   recipientUserId?: any;
-  beneficiaryBankAccount: {
+  beneficiaryBankAccount?: {
     bankName: string;
     accountNumber: string;
     accountHolderName: string;
@@ -816,6 +824,13 @@ export interface RefundCaseItem {
   reason: string;
   reasonDetails?: string | null;
   status: RefundStatus;
+  originKey?: string;
+  beneficiaryRequestedAt?: string;
+  beneficiaryUpdatedAt?: string;
+  transferStartedBy?: string | null;
+  sendFailureNote?: string;
+  proofUrl?: string;
+  tuition?: { paid: number; refunded: number; reserved: number; eligible: number };
   refundMethod: string;
   bankTransferProof?: {
     referenceNumber?: string | null;
@@ -844,6 +859,7 @@ export interface RefundCaseItem {
 export interface RefundCasesResponse {
   success: boolean;
   items: RefundCaseItem[];
+  statusSummary?: Partial<Record<RefundStatus, { count: number; amount: number }>>;
   pagination: {
     total: number;
     page: number;

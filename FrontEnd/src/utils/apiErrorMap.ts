@@ -168,6 +168,9 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
     if (err.code === "VERIFICATION_NOT_PENDING") {
       return "Hồ sơ này hiện không ở trạng thái chờ duyệt.";
     }
+    if (err.code === "VERIFICATION_SUBMISSION_CONFLICT") {
+      return "Hồ sơ vừa thay đổi. Vui lòng mở lại hồ sơ để xem bản mới nhất.";
+    }
     if (err.code === "TEACHER_NOT_FOUND") {
       return "Không tìm thấy hồ sơ giáo viên.";
     }
@@ -233,6 +236,18 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
     }
     if (err.code === "ATTENDANCE_NOT_FINALIZED") {
       return "Chỉ có thể điều chỉnh sau khi buổi học kết thúc và điểm danh được chốt.";
+    }
+    if (err.code === "ATTENDANCE_EARLY_END_MANUAL_REVIEW") {
+      return "Buổi kết thúc sớm. Vui lòng xem bằng chứng và chọn kết quả thủ công.";
+    }
+    if (err.code === "PRESENCE_CHECK_CLOSED") {
+      return "Lượt kiểm tra hiện diện đã đóng hoặc buổi học chưa bắt đầu.";
+    }
+    if (err.code === "PRESENCE_CHECK_NO_STUDENTS") {
+      return "Chưa ghi nhận học sinh nào đang kết nối trong phòng.";
+    }
+    if (err.code === "PRESENCE_CHECK_NOT_CONNECTED") {
+      return "Hãy kết nối lại phòng học để xác nhận hiện diện.";
     }
     if (err.code === "COURSE_SCOPE_CHANGED") {
       return "Phạm vi khóa học vừa được cập nhật. Vui lòng chọn lại khóa.";

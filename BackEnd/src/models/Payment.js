@@ -92,6 +92,7 @@ const paymentSchema = new Schema(
       default: "PENDING",
     },
     paidAt: Date,
+    refundRevision: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

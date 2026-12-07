@@ -137,7 +137,7 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
     if (isFree) {
       try {
         setIsRegistering(true);
-        await enrollmentService.createEnrollment(item.id);
+        await enrollmentService.createEnrollment(item.id, item.scheduleVersion);
         message.success("Đăng ký lớp học thành công! Bạn có thể vào học ngay.");
         queryClient.invalidateQueries({ queryKey: enrollmentKeys.all });
         queryClient.invalidateQueries({ queryKey: enrollmentKeys.availability(item.id) });
@@ -164,7 +164,7 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
 
       if (!targetEnrollmentId) {
         try {
-          const newEnrollment = await enrollmentService.createEnrollment(item.id);
+          const newEnrollment = await enrollmentService.createEnrollment(item.id, item.scheduleVersion);
           targetEnrollmentId = newEnrollment.id;
         } catch (enrollErr: any) {
           if (enrollErr?.code === "DUPLICATE_ENROLLMENT" && enrollErr?.details?.existingEnrollmentId) {
@@ -391,6 +391,20 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
 
       {/* Schedule & Information Details */}
       <div className="flex flex-col gap-3.5 text-xs">
+        {item.enrollmentEnd && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400 font-medium">Chốt tuyển sinh</span>
+            <span className="font-semibold text-slate-800">
+              {new Date(item.enrollmentEnd).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+            </span>
+          </div>
+        )}
+        {item.minimumEnrollment != null && (
+          <div className="space-y-2 rounded-lg bg-slate-50 p-3">
+            <p className="m-0">Đã xác nhận {item.confirmedCount ?? 0}/{capacity} học viên. Cần tối thiểu {item.minimumEnrollment} học viên.</p>
+            <p className="m-0">Bạn được hoàn học phí đủ điều kiện nếu lớp hủy, hoặc bạn từ chối hay hết hạn xác nhận lịch khai giảng mới.</p>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span className="text-slate-400 font-medium">Khai giảng</span>
           <span className="font-semibold text-slate-800">{item.startDate}</span>

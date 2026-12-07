@@ -102,11 +102,14 @@ const rescheduleMetadataSchema = new Schema(
 const sessionSchema = new Schema(
   {
     classId: { type: Schema.Types.ObjectId, ref: "Class", required: true },
+    isDemo: { type: Boolean, default: false },
+    demoDurationMinutes: { type: Number, min: 15, max: 180 },
     className: { type: String, required: true }, // denormalized
     teacherId: { type: Schema.Types.ObjectId, ref: "User", required: true }, // denormalized
 
     title: { type: String, required: true, trim: true },
     sessionNumber: { type: Number, min: 1, default: null },
+    scheduleVersion: Number,
     scheduleSource: {
       type: String,
       enum: ["MANUAL", "SCHEDULE_GENERATED", "MAKEUP"],

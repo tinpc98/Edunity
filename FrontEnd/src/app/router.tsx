@@ -50,6 +50,7 @@ import ScholarshipApplicationsPage from "../features/admin/scholarships/Scholars
 import ScholarshipApplicationReviewPage from "../features/admin/scholarships/ScholarshipApplicationReviewPage";
 import PaperDossierIntakePage from "../features/admin/scholarships/PaperDossierIntakePage";
 import AdminClassesPage from "../features/admin/classes/AdminClassesPage";
+import AdminDemoModePage from "../features/demo/AdminDemoModePage";
 import AdminClassDetailPage from "../features/admin/classes/AdminClassDetailPage";
 import AdminCategoriesPage from "../features/admin/catalog/AdminCategoriesPage";
 import AdminSubjectsPage from "../features/admin/catalog/AdminSubjectsPage";
@@ -378,6 +379,7 @@ const router = createBrowserRouter([
         path: "classes",
         element: <AdminClassesPage />,
       },
+      { path: "demo-mode", element: <AdminDemoModePage /> },
       {
         path: "classes/:classId",
         element: <AdminClassDetailPage />,

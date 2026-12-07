@@ -148,15 +148,19 @@ const createOpenClass = (price, overrides = {}) =>
   });
 
 describe("Auth", () => {
-  it("registers TEACHER and SPONSOR, never ADMIN", async () => {
+  it("registers TEACHER and STUDENT, retires SPONSOR, never ADMIN", async () => {
     const t = await request(app).post("/api/auth/register").send({ fullName: "New Teacher", email: "nt@test.com", password: "secret12", role: "TEACHER" });
     expect(t.statusCode).toBe(201);
     const created = await User.findOne({ email: "nt@test.com" });
     expect(created.teacherProfile.verificationStatus).toBe("UNVERIFIED");
 
+    const stu = await request(app).post("/api/auth/register").send({ fullName: "New Student", email: "ns-stu@test.com", password: "secret12", role: "STUDENT" });
+    expect(stu.statusCode).toBe(201);
+    expect(stu.body.data.fullName).toBe("New Student");
+
     const s = await request(app).post("/api/auth/register").send({ fullName: "New Sponsor", email: "ns@test.com", password: "secret12", role: "SPONSOR" });
-    expect(s.statusCode).toBe(201);
-    expect(s.body.data.fullName).toBe("New Sponsor");
+    expect(s.statusCode).toBe(400);
+    expect(s.body.error).toBe("SPONSOR_REGISTRATION_RETIRED");
 
     const a = await request(app).post("/api/auth/register").send({ fullName: "Hacker", email: "h@test.com", password: "secret12", role: "ADMIN" });
     expect(a.statusCode).toBe(400);
@@ -394,6 +398,7 @@ describe("Teacher verification, class approval and classroom", () => {
       classType: "PAID",
       price: 500000,
       capacity: 5,
+      minimumEnrollment: 1,
     };
 
     // BR-01: an unverified teacher cannot create a class
@@ -484,7 +489,7 @@ describe("Teacher verification, class approval and classroom", () => {
         description: "Lớp ôn tập Toán 6",
         enrollmentStart: new Date(Date.now() - DAY),
         enrollmentEnd: new Date(Date.now() + 7 * DAY),
-        startDate: new Date(Date.now() + DAY), // BE-02: a class whose start day has come cannot be approved
+        startDate: new Date(Date.now() + 2 * DAY), // BE-02 + enrollment policy 24h cutoff before first session
         endDate: new Date(Date.now() + 30 * DAY),
         schedule: [{ dayOfWeek: 1, startTime: "19:00", endTime: "21:00" }],
       });
@@ -516,7 +521,7 @@ describe("Teacher verification, class approval and classroom", () => {
       .set(as(newTeacher))
       .send({
         sessions: [
-          { title: "Buổi 1 - Số tự nhiên", startDatetime: new Date(Date.now() + DAY), endDatetime: new Date(Date.now() + DAY + 3600000) },
+          { title: "Buổi 1 - Số tự nhiên", startDatetime: new Date(Date.now() + 2 * DAY), endDatetime: new Date(Date.now() + 2 * DAY + 3600000) },
           { title: "Buổi 2 - Phân số", startDatetime: new Date(Date.now() + 7 * DAY), endDatetime: new Date(Date.now() + 7 * DAY + 7200000) },
         ],
       });
@@ -593,8 +598,9 @@ describe("Teacher verification, class approval and classroom", () => {
     expect(early.body.error).toBe("REVIEW_NOT_ALLOWED");
 
     // Join: BR-12 not enrolled, BR-15 not owner
-    // Time passes: session 1 is now running (moved directly, the API only schedules future sessions)
+    // Time passes: session 1 is now running (past enrollment cutoff & moved directly, the API only schedules future sessions)
     // (started a minute ago: joining within the first 5 minutes keeps the student PRESENT)
+    await Class.updateOne({ _id: classId }, { $set: { enrollmentEnd: new Date(Date.now() - 25 * 60 * 60 * 1000) } });
     await Session.updateOne({ _id: sessionId }, { $set: { startDatetime: new Date(Date.now() - 60 * 1000), endDatetime: end } });
     const stranger = await request(app).post(`/api/sessions/${sessionId}/join`).set(as(student2));
     expect(stranger.body.error).toBe("NOT_ENROLLED");
@@ -627,7 +633,7 @@ describe("Teacher verification, class approval and classroom", () => {
     expect(token.userId).toBe(student._id.toString());
     expect(verifyRoomToken(participant.body.data.accessToken + "x")).toBeNull();
 
-    const ended = await request(app).post(`/api/teacher/sessions/${sessionId}/end`).set(as(newTeacher));
+    const ended = await request(app).post(`/api/teacher/sessions/${sessionId}/end`).set(as(newTeacher)).send({ reason: "Lesson content completed." });
     expect(ended.body.data.status).toBe("COMPLETED");
     expect(await SessionAttendance.countDocuments({ sessionId, attendanceStatus: "PRESENT" })).toBe(1);
     const afterEnd = await request(app).post(`/api/sessions/${sessionId}/join`).set(as(student));
@@ -662,6 +668,8 @@ describe("Scholarship campaign, contribution, application and usage", () => {
     title: "Học bổng Toán THCS",
     description: "Hỗ trợ học sinh khó khăn",
     eligibilityCriteria: "Hộ nghèo",
+    verificationWorkflow: "LEGACY_DIRECT",
+    dossierPolicy: { allowPaperDossier: false },
     targetBudget: 1000000,
     expectedSlots: 2,
     awardAmountPerStudent: 300000,
@@ -685,7 +693,7 @@ describe("Scholarship campaign, contribution, application and usage", () => {
   };
 
   const award = async (campaignId, user) => {
-    const application = await request(app).post(`/api/campaigns/${campaignId}/applications`).set(as(user)).send({ statement: "Hoàn cảnh khó khăn", documents: await proofFor(user) });
+    const application = await request(app).post(`/api/campaigns/${campaignId}/applications`).set(as(user)).send({ statement: "Hoàn cảnh khó khăn", phone: "0912345678", documents: await proofFor(user) });
     return request(app).post(`/api/admin/scholarship-applications/${application.body.data.id}/approve`).set(as(admin)).send({});
   };
 
@@ -715,8 +723,9 @@ describe("Scholarship campaign, contribution, application and usage", () => {
     const lockedField = await request(app).patch(`/api/admin/campaigns/${campaignId}`).set(as(admin)).send({ awardAmountPerStudent: 1 });
     expect(lockedField.body.error).toBe("CAMPAIGN_FIELD_LOCKED");
 
-    const byStudent = await request(app).post(`/api/campaigns/${campaignId}/contributions`).set(as(student)).send({ amount: 100000 });
-    expect(byStudent.statusCode).toBe(403);
+    const publicByStudent = await request(app).post(`/api/campaigns/${campaignId}/contributions`).set(as(student)).send({ amount: 100000 });
+    expect(publicByStudent.statusCode).toBe(201);
+    expect(publicByStudent.body.data.contributionStatus).toBe("PENDING");
     const invalidAmount = await request(app).post(`/api/campaigns/${campaignId}/contributions`).set(as(sponsor)).send({ amount: -5 });
     expect(invalidAmount.statusCode).toBe(400);
 
@@ -727,6 +736,7 @@ describe("Scholarship campaign, contribution, application and usage", () => {
     expect((await request(app).get(`/api/campaigns/${campaignId}`)).body.data.fundedAmount).toBe("0");
     const noImpactYet = await request(app).get(`/api/sponsor/campaigns/${campaignId}/impact`).set(as(sponsor));
     expect(noImpactYet.statusCode).toBe(403);
+    expect(noImpactYet.body.error).toBe("SPONSOR_PORTAL_RETIRED");
 
     const webhook = await request(app).post("/api/payments/webhook").send({ gatewayReference: intent.body.data.gatewayReference, status: "SUCCESS" });
     expect(webhook.body.data.result).toBe("CONTRIBUTION_SUCCESS");
@@ -740,12 +750,14 @@ describe("Scholarship campaign, contribution, application and usage", () => {
     expect(detail.body.data.scopeDetail.courses[0].title).toBe("Toán 6");
     expect(await Transaction.countDocuments({ transactionType: "SPONSOR_CONTRIBUTION" })).toBe(1);
 
-    const history = await request(app).get("/api/sponsor/contributions").set(as(sponsor));
-    expect(history.body.data.total).toBe(1);
-    expect(history.body.data.totalContributed).toBe("400000");
-    expect(history.body.data.items[0].campaignTitle).toBe("Học bổng Toán 6");
+    const retiredHistory = await request(app).get("/api/sponsor/contributions").set(as(sponsor));
+    expect(retiredHistory.statusCode).toBe(403);
+    expect(retiredHistory.body.error).toBe("SPONSOR_PORTAL_RETIRED");
+    const publicFeed = await request(app).get(`/api/campaigns/${campaignId}/contributions`);
+    expect(publicFeed.statusCode).toBe(200);
+    expect(publicFeed.body.data.total).toBe(1);
     const monitor = await request(app).get(`/api/admin/campaigns/${campaignId}/contributions`).set(as(admin));
-    expect(monitor.body.data.total).toBe(1);
+    expect(monitor.body.data.total).toBe(2);
 
     const closed = await request(app).post(`/api/admin/campaigns/${campaignId}/close`).set(as(admin));
     expect(closed.body.data.status).toBe("CLOSED");
@@ -769,14 +781,14 @@ describe("Scholarship campaign, contribution, application and usage", () => {
     const applied = await request(app)
       .post(`/api/campaigns/${campaignId}/applications`)
       .set(as(student))
-      .send({ statement: "Hoàn cảnh khó khăn", documents: await proofFor(student), amount: 99999999, allocatedAmount: 99999999 });
+      .send({ statement: "Hoàn cảnh khó khăn", phone: "0912345678", documents: await proofFor(student), amount: 99999999, allocatedAmount: 99999999 });
     expect(applied.statusCode).toBe(201);
     expect(applied.body.data.status).toBe("SUBMITTED");
     expect(applied.body.data.awardAmountPerStudent).toBe("300000");
     const applicationId = applied.body.data.id;
 
     // BR-29
-    const again = await request(app).post(`/api/campaigns/${campaignId}/applications`).set(as(student)).send({ statement: "again", documents: await proofFor(student) });
+    const again = await request(app).post(`/api/campaigns/${campaignId}/applications`).set(as(student)).send({ statement: "again", phone: "0912345678", documents: await proofFor(student) });
     expect(again.body.error).toBe("DUPLICATE_APPLICATION");
 
     const list = await request(app).get("/api/admin/scholarship-applications?status=SUBMITTED").set(as(admin));
@@ -797,7 +809,7 @@ describe("Scholarship campaign, contribution, application and usage", () => {
     const stolenKey = await request(app)
       .post(`/api/campaigns/${campaignId}/applications`)
       .set(as(student2))
-      .send({ statement: "x", documents: [{ files: [{ storageKey: file.storageKey }] }] });
+      .send({ statement: "x", phone: "0912345679", documents: [{ files: [{ storageKey: file.storageKey }] }] });
     expect(stolenKey.statusCode).toBe(400);
     const peek = await request(app).get(`/api/admin/scholarship-applications/${applicationId}`).set(as(student2));
     expect(peek.statusCode).toBe(403); // NFR-04
@@ -885,15 +897,12 @@ describe("Scholarship campaign, contribution, application and usage", () => {
     expect(twice.statusCode).toBe(409);
 
     const impact = await request(app).get(`/api/sponsor/campaigns/${campaignId}/impact`).set(as(sponsor));
-    expect(impact.statusCode).toBe(200);
-    expect(impact.body.data.myContribution.total).toBe("600000");
-    expect(impact.body.data.impact).toEqual({
-      sponsoredStudentCount: 1,
-      studentsUsingScholarshipCount: 1,
-      enrollmentsFundedCount: 1,
-      classesSupportedCount: 1,
-    });
-    expect(impact.body.data.fundUsage.usedAmount).toBe("200000");
+    expect(impact.statusCode).toBe(403);
+    expect(impact.body.error).toBe("SPONSOR_PORTAL_RETIRED");
+    const campaignSummary = await request(app).get(`/api/campaigns/${campaignId}`);
+    expect(campaignSummary.statusCode).toBe(200);
+    expect(campaignSummary.body.data.fundedAmount).toBe("600000");
+    expect(campaignSummary.body.data.availableFund).toBe("300000");
   });
 
   it("partial scholarship uses MIXED co-payment and confirms only when the remainder is paid", async () => {
@@ -962,6 +971,12 @@ describe("Scholarship campaign, contribution, application and usage", () => {
       level: "BEGINNER",
       createdBy: admin._id,
     });
+    const granted = await Scholarship.findOne({ studentId: student._id });
+    expect(granted.benefitScope).toBe("ALL_COURSES");
+
+    // Verify campaign scope enforcement cleanly when a scholarship is scoped to CAMPAIGN_SCOPE
+    await Scholarship.updateOne({ _id: granted._id }, { $set: { benefitScope: "CAMPAIGN_SCOPE" } });
+
     const outside = await createOpenClass(500000, { courseId: otherCourse._id, className: "Ngoài phạm vi" });
     const outsideEnrollment = await request(app).post(`/api/classes/${outside._id}/enrollments`).set(as(student));
     const noScholarship = await request(app).post(`/api/enrollments/${outsideEnrollment.body.data.id}/scholarship-payment`).set(as(student)).send({});
@@ -972,6 +987,8 @@ describe("Scholarship campaign, contribution, application and usage", () => {
       .set(as(student))
       .send({ scholarshipId: scholarship._id });
     expect(explicit.body.error).toBe("CLASS_OUT_OF_SCHOLARSHIP_SCOPE");
+
+    await Scholarship.updateOne({ _id: granted._id }, { $set: { benefitScope: "ALL_COURSES" } });
 
     // someone else's enrollment / scholarship
     const stolen = await request(app).post(`/api/enrollments/${outsideEnrollment.body.data.id}/scholarship-payment`).set(as(student2)).send({});

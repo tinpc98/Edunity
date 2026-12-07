@@ -240,6 +240,44 @@ const dispatchTuitionWithinTransaction = async (eventDoc, session, options = {})
     };
   }
 
+  const refunds = require("./refundService");
+  const isPolicyCancelled = await refunds.isPolicyCancelledEnrollment(enrollment, session);
+  if (isPolicyCancelled && toNum(eventDoc.amount) === toNum(payment.amount)) {
+    await Payment.updateOne({ _id: payment._id }, { $set: { paymentStatus: "COMPLETED", providerStatus: "PAID", paidAt: payment.paidAt || now } }, { session });
+    let receipt = await Transaction.findOne({ relatedBankEventId: eventDoc._id, transactionType: "UNAPPLIED_TUITION_RECEIPT" }).session(session);
+    if (!receipt) {
+      const existingReceipt = await Transaction.exists({ relatedPaymentId: payment._id, transactionType: "UNAPPLIED_TUITION_RECEIPT" }).session(session);
+      [receipt] = await Transaction.create([{
+        transactionType: "UNAPPLIED_TUITION_RECEIPT", sourceUserId: payment.payerUserId,
+        relatedEnrollmentId: enrollment._id, relatedPaymentId: existingReceipt ? null : payment._id,
+        relatedBankEventId: eventDoc._id, amount: eventDoc.amount, status: "COMPLETED",
+      }], { session });
+    }
+    const recon = await ensureReconciliationInSession(session, {
+      eventDoc, reason: "LATE_PAYMENT_REVIEW", paymentId: payment._id, enrollmentId: enrollment._id,
+      expectedAmount: payment.amount, receivedAmount: eventDoc.amount,
+      note: "Verified tuition was received after class or enrollment cancellation", now,
+    });
+    const cls = await Class.findById(enrollment.classId).select("className").session(session).lean();
+    if (cls) {
+      await refunds.queueTuitionRefund({
+        enrollment, cls, payment, receipt, amount: toNum(eventDoc.amount), reason: "LATE_PAYMENT_AFTER_CANCELLATION",
+        eventId: eventDoc._id, reconciliationId: recon._id, now,
+      }, session);
+    }
+    eventDoc.eventStatus = "EXPIRED_PAYMENT";
+    eventDoc.dispatchStatus = "RECONCILIATION_REQUIRED";
+    eventDoc.normalizedError = "Verified tuition received after cancellation";
+    eventDoc.dispatchLeaseOwner = null;
+    eventDoc.dispatchLeaseUntil = null;
+    eventDoc.linkedTransactionIds = [receipt._id];
+    await eventDoc.save({ session });
+    return {
+      dispatched: false, idempotent: false, reconciliationRequired: true, reconciliationId: recon._id,
+      reconciliationReason: recon.reason, eventStatus: eventDoc.eventStatus, dispatchStatus: eventDoc.dispatchStatus,
+    };
+  }
+
   // Idempotent check: if this Payment + Enrollment were already confirmed previously
   if (
     payment.paymentStatus === "COMPLETED" &&

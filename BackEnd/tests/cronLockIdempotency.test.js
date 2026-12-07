@@ -15,6 +15,35 @@ jest.mock("../src/services/recordingMaintenanceService", () => ({
   failStaleProcessingRecordings: jest.fn().mockResolvedValue({ failedRecordings: 0 }),
 }));
 
+jest.mock("../src/services/classEnrollmentService", () => ({
+  cancelUnderfilledClasses: jest.fn().mockResolvedValue({ cancelled: 0 }),
+}));
+
+jest.mock("../src/services/classScheduleConsentService", () => ({
+  runScheduleConfirmations: jest.fn().mockResolvedValue({ processed: 0 }),
+  sendEnrollmentReminders: jest.fn().mockResolvedValue({ sent: 0 }),
+}));
+
+jest.mock("../src/services/teacherVerificationService", () => ({
+  runReverificationSweep: jest.fn().mockResolvedValue({ swept: 0 }),
+}));
+
+jest.mock("../src/services/notificationService", () => ({
+  notify: jest.fn().mockResolvedValue({ success: true }),
+  retryFailedNotifications: jest.fn().mockResolvedValue({ retried: 0 }),
+}));
+
+jest.mock("../src/services/tokenRevocationService", () => ({
+  runTokenRevocationSweep: jest.fn().mockResolvedValue({ swept: 0 }),
+}));
+
+jest.mock("../src/jobs/financialOutboxWorker", () => ({
+  startFinancialOutboxWorker: jest.fn(),
+  stopFinancialOutboxWorker: jest.fn(),
+  runFinancialOutboxTick: jest.fn().mockResolvedValue({ processed: 0 }),
+  resolveOutboxConfig: jest.fn().mockReturnValue({ isEnabled: false }),
+}));
+
 // Stateful in-memory MongoDB engine simulation for JobLock
 const mockLockStore = new Map();
 
@@ -122,6 +151,7 @@ jest.mock("../src/models/JobLock", () => {
 
 // Import jobLock after mocking JobLock
 const JobLock = require("../src/models/JobLock");
+const { Class, AuditLog } = require("../src/models");
 const { acquire, release, runExclusive, INSTANCE_ID } = require("../src/jobs/jobLock");
 const { runMaintenanceJob } = require("../src/jobs/maintenanceJob");
 const classLifecycleService = require("../src/services/classLifecycleService");
@@ -129,6 +159,18 @@ const classLifecycleService = require("../src/services/classLifecycleService");
 beforeEach(() => {
   mockLockStore.clear();
   jest.clearAllMocks();
+  jest.spyOn(Class, "find").mockReturnValue({
+    select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
+  });
+  jest.spyOn(AuditLog, "find").mockReturnValue({
+    sort: jest.fn().mockReturnValue({
+      limit: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
+    }),
+  });
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 describe("TASK G0-08: Cron Lock Idempotency, Lease TTL & Concurrency Suite", () => {

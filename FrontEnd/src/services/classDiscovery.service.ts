@@ -9,10 +9,10 @@ import type {
 } from "../types/classDiscovery";
 import { classService } from "./class.service";
 import { catalogService } from "./catalog.service";
-import { adaptClassModelToDiscoveryItem } from "../api/classAdapters";
+import { adaptClassFromApi, adaptClassModelToDiscoveryItem } from "../api/classAdapters";
 import { apiClient } from "../api/apiClient";
 import { GRADE_LEVEL_LABELS, SUPPORTED_GRADE_LEVELS } from "../types/catalog";
-import type { ClassListFilters } from "../types/class";
+import type { ApiClass, ClassListFilters } from "../types/class";
 
 export const COMMON_DISCOVERY_GRADES: BackendGradeLevel[] = [...SUPPORTED_GRADE_LEVELS];
 
@@ -94,13 +94,19 @@ class ClassDiscoveryService {
       if (filters.maxPrice !== undefined) apiFilters.maxPrice = filters.maxPrice;
     }
 
-    if (filters.sort === "upcoming" || filters.sort === "price_asc" || filters.sort === "price_desc") {
+    if (filters.sort === "upcoming" || filters.sort === "price_asc" || filters.sort === "price_desc" || filters.sort === "recommended") {
       apiFilters.sort = filters.sort;
     } else {
       apiFilters.sort = "upcoming";
     }
 
     return apiFilters;
+  }
+
+  /** Home "Lớp học đề xuất": ranked, limited and capped per teacher by the Backend. */
+  async fetchRecommendedClasses(): Promise<ClassDiscoveryItem[]> {
+    const data = await apiClient<{ items: ApiClass[] }>("/classes/recommended");
+    return this.withSubjectNames(data.items.map((item) => adaptClassModelToDiscoveryItem(adaptClassFromApi(item))));
   }
 
   async fetchClasses(filters: FilterState): Promise<PaginatedResult<ClassDiscoveryItem>> {

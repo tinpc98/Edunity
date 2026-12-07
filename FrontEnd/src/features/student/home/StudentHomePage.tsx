@@ -13,6 +13,7 @@ import { classDiscoveryService } from "../../../services/classDiscovery.service"
 import { sessionService, sessionKeys } from "../../../services/session.service";
 import { ROUTES } from "../../../routes/routePaths";
 import { isSessionLive } from "../../../utils/sessionLive";
+import DemoClassCard from "../../demo/DemoClassCard";
 import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
 
 type FilterTab = "ALL" | "IN_PROGRESS" | "COMPLETED";
@@ -198,6 +199,7 @@ export default function StudentHomePage() {
       </div>
 
       {/* ================= 9. FILTERS ================= */}
+      <DemoClassCard />
       <div className="flex items-center gap-2">
         <button
           type="button"

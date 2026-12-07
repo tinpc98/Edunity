@@ -1645,6 +1645,11 @@ exports.resolveReconciliation = async (id, adminUser, body = {}) => {
   if (!recon) {
     throw new AppError("Payment reconciliation record not found", "NOT_FOUND", 404);
   }
+  const policyRefund = await RefundCase.findOne({ relatedReconciliationId: recon._id, originKey: { $exists: true } }).select("_id").lean();
+  if (policyRefund) {
+    throw new AppError("Khoản thu này được xử lý trong hồ sơ hoàn tiền đã liên kết.", "REFUND_CASE_REQUIRED", 409,
+      { refundId: policyRefund._id });
+  }
 
   // Guard: Resolved reconciliations cannot be resolved again (terminal state)
   const isAlreadyResolved = ["RESOLVED_APPROVED", "RESOLVED_REFUNDED", "RESOLVED_IGNORED"].includes(recon.status);

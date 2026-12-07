@@ -176,25 +176,17 @@ export default function ClassroomHeader({
 
         {/* Teacher-only: End Session for Everyone */}
         {isTeacher && onEndSession && (
-          <Popconfirm
-            title="Kết thúc buổi học cho tất cả mọi người?"
-            description="Buổi học sẽ chuyển sang trạng thái COMPLETED và chốt danh sách điểm danh. Hành động này không thể hoàn tác."
-            onConfirm={onEndSession}
-            okText="Kết thúc buổi học"
-            cancelText="Hủy"
-            okButtonProps={{ danger: true, loading: isEndingSession }}
+          <Button
+            danger
+            type="primary"
+            icon={<PoweroffOutlined />}
+            loading={isEndingSession}
+            onClick={onEndSession}
+            className="bg-rose-600 hover:bg-rose-700 rounded-xl text-xs font-semibold"
           >
-            <Button
-              danger
-              type="primary"
-              icon={<PoweroffOutlined />}
-              loading={isEndingSession}
-              className="bg-rose-600 hover:bg-rose-700 rounded-xl text-xs font-semibold"
-            >
-              <span className="hidden sm:inline">Kết thúc buổi học</span>
-              <span className="sm:hidden">Kết thúc</span>
-            </Button>
-          </Popconfirm>
+            <span className="hidden sm:inline">Kết thúc buổi học</span>
+            <span className="sm:hidden">Kết thúc</span>
+          </Button>
         )}
       </div>
     </header>

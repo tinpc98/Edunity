@@ -56,6 +56,7 @@ const createCampaignWithChecklist = async ({ checklist, dossierPolicy, funded = 
       title: "Hoc bong Vung Cao 2026",
       description: "Ho tro hoc sinh vuot kho",
       eligibilityCriteria: "Ho ngheo / can ngheo",
+      verificationWorkflow: "LEGACY_DIRECT",
       targetBudget: 3000000,
       expectedSlots: 3,
       awardAmountPerStudent: 1000000,
@@ -194,6 +195,8 @@ describe("Stage 3 Integration & Concurrency Tests (AID-01 + AID-04 on MongoMemor
         .set(as("admin"))
         .send({
           title: "Campaign Checklist Test",
+          eligibilityCriteria: "Dành cho học sinh hiếu học",
+          verificationWorkflow: "LEGACY_DIRECT",
           targetBudget: 2000000,
           expectedSlots: 2,
           awardAmountPerStudent: 1000000,
@@ -201,7 +204,6 @@ describe("Stage 3 Integration & Concurrency Tests (AID-01 + AID-04 on MongoMemor
           fundingEnd: new Date(NOW + 20 * DAY).toISOString(),
           applicationStart: new Date(NOW - DAY).toISOString(),
           applicationEnd: new Date(NOW + 20 * DAY).toISOString(),
-          eligibilityCriteria: "Dành cho học sinh hiếu học",
         });
       expect(draftRes.statusCode).toBe(201);
       const campaignId = draftRes.body.data.id;

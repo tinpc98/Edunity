@@ -2009,6 +2009,9 @@ const declarePaperDispatch = async (studentId, applicationId, body = {}) => {
       409,
     );
   }
+  const campaign = await campaignService.getCampaignOrThrow(
+    application.campaignId,
+  );
   if (isOrganizationBasedApplication(application, campaign)) {
     throw new AppError(
       "Hồ sơ thuộc quy trình xác minh qua đơn vị địa phương/trường học, không cần khai báo gửi hồ sơ giấy về Edunity.",
@@ -2016,6 +2019,7 @@ const declarePaperDispatch = async (studentId, applicationId, body = {}) => {
       409,
     );
   }
+  if (!campaign.applicationEnd)
     throw validationError("Campaign application deadline is not configured");
   const now = new Date();
   if (now > campaign.applicationEnd)

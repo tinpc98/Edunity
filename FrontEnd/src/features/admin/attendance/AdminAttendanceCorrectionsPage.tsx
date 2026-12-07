@@ -241,6 +241,9 @@ export default function AdminAttendanceCorrectionsPage() {
                 {selected.correctionRequest.reason}
               </div>
               <Space wrap className="pt-1">
+                {selected.sessionId?.isDemo && (
+                  <AdminStatusBadge label="Lớp thử nghiệm" type="info" />
+                )}
                 <AdminStatusBadge
                   label={`Đang ghi nhận: ${ATTENDANCE_STATUS_LABELS[selected.attendanceStatus]}`}
                   type={getAttendanceBadgeType(selected.attendanceStatus)}
@@ -255,8 +258,32 @@ export default function AdminAttendanceCorrectionsPage() {
                     type="info"
                   />
                 )}
+                {selected.presenceChecks && (
+                  <AdminStatusBadge
+                    label={`Xác nhận hiện diện: ${selected.presenceChecks.confirmed}/${selected.presenceChecks.requested}`}
+                    type="neutral"
+                  />
+                )}
               </Space>
+              {selected.presenceChecks?.lastConfirmedAt && (
+                <div className="text-xs text-[#64748B] pt-1">
+                  Xác nhận hiện diện lần cuối lúc{" "}
+                  <span className="font-medium text-[#163B40]">
+                    {new Date(selected.presenceChecks.lastConfirmedAt).toLocaleString("vi-VN", {
+                      timeZone: "Asia/Ho_Chi_Minh",
+                    })}
+                  </span>
+                </div>
+              )}
             </div>
+            {selected.earlyEndReviewRequired && (
+              <Alert
+                type="warning"
+                showIcon
+                className="rounded-xl text-xs"
+                title="Học sinh có mặt khi buổi kết thúc sớm"
+              />
+            )}
             {(selected.correctionHistory ?? []).length > 0 && (
               <details>
                 <summary className="cursor-pointer font-medium">Lịch sử xử lý</summary>
@@ -276,7 +303,7 @@ export default function AdminAttendanceCorrectionsPage() {
                 {review.isError && <Alert className="mb-4" type="error" showIcon title={error} />}
                 <Form.Item name="decision" label="Quyết định" rules={[{ required: true, message: "Chọn cách xử lý." }]}>
                   <Select options={[
-                    { value: "LIVEKIT", label: "Tính lại theo nhật ký LiveKit và duyệt" },
+                    { value: "LIVEKIT", label: "Tính lại theo nhật ký LiveKit và duyệt", disabled: selected.earlyEndReviewRequired },
                     { value: "MANUAL", label: "Duyệt thủ công" },
                     { value: "REJECT", label: "Từ chối yêu cầu" },
                   ]} />

@@ -227,7 +227,7 @@ export default function StudentLayout() {
               }`}
             >
               <WalletOutlined className="text-sm" />
-              <span>Lịch sử thanh toán</span>
+              <span>Thanh toán & Hoàn tiền</span>
             </Link>
           </div>
         </div>
@@ -271,7 +271,7 @@ export default function StudentLayout() {
               <Link to={ROUTES.STUDENT.SCHOLARSHIP_EXPLORE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tìm học bổng</Link>
               <Link to={ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Hồ sơ học bổng</Link>
               <Link to={ROUTES.STUDENT.SCHOLARSHIPS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Học bổng của tôi</Link>
-              <Link to={ROUTES.STUDENT.PAYMENTS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Lịch sử thanh toán</Link>
+              <Link to={ROUTES.STUDENT.PAYMENTS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Thanh toán & Hoàn tiền</Link>
               <Link to={ROUTES.STUDENT.MESSAGES} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tin nhắn</Link>
               <Link to={ROUTES.STUDENT.PROFILE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Hồ sơ cá nhân</Link>
             </div>

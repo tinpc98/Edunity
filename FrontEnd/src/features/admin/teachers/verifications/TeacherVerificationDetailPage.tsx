@@ -16,6 +16,7 @@ import { AdminPageHero } from '../../../../components/admin';
 import dayjs from 'dayjs';
 import { ROUTES } from '../../../../routes/routePaths';
 import { teacherVerificationService } from '../../../../services/teacherVerification.service';
+import { FetchError } from '../../../../api/apiClient';
 import { adminUserKeys } from '../../../../services/adminUser.service';
 import { catalogKeys, catalogService } from '../../../../services/catalog.service';
 import PrivateDocumentCard from '../../../../components/common/PrivateDocumentCard';
@@ -43,8 +44,7 @@ export default function TeacherVerificationDetailPage() {
   const [form] = Form.useForm();
   const [approveForm] = Form.useForm<{ reviewNote?: string }>();
   
-  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
-  const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
+  const [review, setReview] = useState<{ action: 'approve' | 'reject'; revision: number } | null>(null);
 
   const { data: teacher, isLoading, isError } = useQuery({
     queryKey: ['admin-teacher-verification', teacherId],
@@ -57,8 +57,17 @@ export default function TeacherVerificationDetailPage() {
     enabled: Boolean(teacher?.teachingProfile),
   });
 
+  const refreshChangedDossier = (error: unknown) => {
+    if (error instanceof FetchError && ['VERIFICATION_SUBMISSION_CONFLICT', 'VERIFICATION_NOT_PENDING'].includes(error.code ?? '')) {
+      setReview(null);
+      void queryClient.invalidateQueries({ queryKey: ['admin-teacher-verification', teacherId] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-teacher-verifications'] });
+    }
+  };
+
   const approveMutation = useMutation({
-    mutationFn: (reviewNote?: string) => teacherVerificationService.adminApproveVerification(teacherId as string, reviewNote),
+    mutationFn: ({ reviewNote, revision }: { reviewNote?: string; revision: number }) =>
+      teacherVerificationService.adminApproveVerification(teacherId as string, reviewNote, revision),
     onSuccess: (res: any) => {
       const cg = res?.contractGeneration;
       if (cg?.status === 'CREATED') {
@@ -72,31 +81,34 @@ export default function TeacherVerificationDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['admin-teacher-contracts', teacherId] });
       queryClient.invalidateQueries({ queryKey: ['admin-teacher-verifications'] });
       queryClient.invalidateQueries({ queryKey: adminUserKeys.summary() });
-      setIsApproveModalOpen(false);
+      setReview(null);
     },
-    onError: (err: any) => {
+    onError: (err) => {
+      refreshChangedDossier(err);
       message.error(getFriendlyErrorMessage(err, 'Phê duyệt thất bại.'));
     }
   });
 
   const rejectMutation = useMutation({
-    mutationFn: (values: { reviewNote: string; reasons?: Record<string, string | undefined> }) =>
+    mutationFn: (values: { reviewNote: string; reasons?: Record<string, string | undefined>; revision: number }) =>
       teacherVerificationService.adminRejectVerification(
         teacherId as string,
         values.reviewNote,
         Object.entries(values.reasons ?? {})
           .filter(([, reason]) => reason?.trim())
-          .map(([documentId, reason]) => ({ documentId, reason: (reason as string).trim() }))
+          .map(([documentId, reason]) => ({ documentId, reason: (reason as string).trim() })),
+        values.revision
       ),
     onSuccess: () => {
       message.success('Đã từ chối hồ sơ xác minh.');
       queryClient.invalidateQueries({ queryKey: ['admin-teacher-verification', teacherId] });
       queryClient.invalidateQueries({ queryKey: ['admin-teacher-verifications'] });
       queryClient.invalidateQueries({ queryKey: adminUserKeys.summary() });
-      setIsRejectModalOpen(false);
+      setReview(null);
       form.resetFields();
     },
-    onError: (err: any) => {
+    onError: (err) => {
+      refreshChangedDossier(err);
       message.error(getFriendlyErrorMessage(err, 'Từ chối thất bại.'));
     }
   });
@@ -129,6 +141,8 @@ export default function TeacherVerificationDetailPage() {
   const pendingDocuments = submissions[0]?.status === 'PENDING' ? latestDocuments : [];
   const ocrMismatch = pendingDocuments.some((d) => d.ocr?.status === 'MISMATCHED');
   const previousSubmission = awaitingReview && submissions.length > 1 ? submissions[1] : undefined;
+  const revision = teacher.verificationRevision ?? 0;
+  const reviewIsStale = review !== null && (review.revision !== revision || !awaitingReview);
 
   return (
     <div className="flex flex-col gap-5 w-full pb-10">
@@ -296,7 +310,7 @@ export default function TeacherVerificationDetailPage() {
                   type="warning"
                   showIcon
                   className="!mb-4 rounded-xl text-xs"
-                  title={`Hồ sơ nộp lại (lần ${submissions.length})`}
+                  title={previousSubmission.status === 'SUPERSEDED' ? 'Hồ sơ đã được cập nhật' : `Hồ sơ nộp lại (lần ${submissions.length})`}
                   description={
                     previousSubmission.reviewNote
                       ? `Lý do từ chối lần trước: ${previousSubmission.reviewNote}`
@@ -318,12 +332,18 @@ export default function TeacherVerificationDetailPage() {
                     danger
                     block
                     className="rounded-xl h-[42px] font-semibold"
-                    onClick={() => setIsRejectModalOpen(true)}
+                    onClick={() => {
+                      form.resetFields();
+                      setReview({ action: 'reject', revision });
+                    }}
                   >
                     Từ chối hồ sơ
                   </Button>
                   <button
-                    onClick={() => setIsApproveModalOpen(true)}
+                    onClick={() => {
+                      approveForm.resetFields();
+                      setReview({ action: 'approve', revision });
+                    }}
                     className="w-full h-[48px] rounded-xl bg-[#0D9488] hover:bg-[#0B746C] text-white font-bold text-sm shadow-xs transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-2"
                   >
                     <span>Phê duyệt & Kích hoạt quyền mở lớp</span>
@@ -338,15 +358,18 @@ export default function TeacherVerificationDetailPage() {
       {/* Reject Modal */}
       <Modal
         title="Từ chối hồ sơ xác minh"
-        open={isRejectModalOpen}
-        onCancel={() => !rejectMutation.isPending && setIsRejectModalOpen(false)}
+        open={review?.action === 'reject'}
+        onCancel={() => !rejectMutation.isPending && setReview(null)}
         footer={null}
         destroyOnClose
       >
         <Paragraph className="text-slate-500 text-xs mb-4">
           Giáo viên sẽ nhận được lý do chung và chi tiết từng tài liệu để nộp bổ sung.
         </Paragraph>
-        <Form form={form} layout="vertical" onFinish={(values) => rejectMutation.mutate(values)}>
+        {reviewIsStale && <Alert showIcon type="warning" message="Hồ sơ vừa thay đổi. Hãy đóng hộp thoại và xem bản mới nhất." />}
+        <Form form={form} layout="vertical" onFinish={(values) => {
+          if (review && !reviewIsStale) rejectMutation.mutate({ ...values, revision: review.revision });
+        }}>
           <Form.Item
             label="Lý do từ chối (Gửi cho giáo viên)"
             name="reviewNote"
@@ -364,10 +387,10 @@ export default function TeacherVerificationDetailPage() {
             </Form.Item>
           ))}
           <div className="flex justify-end gap-2.5 pt-2">
-            <Button onClick={() => setIsRejectModalOpen(false)} disabled={rejectMutation.isPending} className="rounded-xl">
+            <Button onClick={() => setReview(null)} disabled={rejectMutation.isPending} className="rounded-xl">
               Hủy
             </Button>
-            <Button type="primary" danger htmlType="submit" loading={rejectMutation.isPending} className="rounded-xl">
+            <Button type="primary" danger htmlType="submit" loading={rejectMutation.isPending} disabled={reviewIsStale} className="rounded-xl">
               Gửi từ chối
             </Button>
           </div>
@@ -377,16 +400,17 @@ export default function TeacherVerificationDetailPage() {
       {/* Approve Modal */}
       <Modal
         title="Xác nhận phê duyệt hồ sơ"
-        open={isApproveModalOpen}
-        onCancel={() => !approveMutation.isPending && setIsApproveModalOpen(false)}
+        open={review?.action === 'approve'}
+        onCancel={() => !approveMutation.isPending && setReview(null)}
         onOk={() => approveForm.submit()}
         confirmLoading={approveMutation.isPending}
         okText="Duyệt giáo viên"
         cancelText="Hủy"
-        okButtonProps={{ className: 'bg-teal-600 hover:bg-teal-700' }}
+        okButtonProps={{ disabled: reviewIsStale, className: 'bg-teal-600 hover:bg-teal-700' }}
         destroyOnClose
       >
         <div className="py-2">
+          {reviewIsStale && <Alert showIcon type="warning" message="Hồ sơ vừa thay đổi. Hãy đóng hộp thoại và xem bản mới nhất." />}
           <Paragraph className="text-slate-700 text-sm">
             Bạn xác nhận hồ sơ của giáo viên này hợp lệ và đồng ý cấp quyền <strong>Mở lớp học trực tuyến</strong> trên hệ thống Edunity?
           </Paragraph>
@@ -398,7 +422,9 @@ export default function TeacherVerificationDetailPage() {
               message="Kết quả OCR không khớp với thông tin giáo viên khai báo. Hãy ghi rõ lý do vẫn phê duyệt."
             />
           )}
-          <Form form={approveForm} layout="vertical" onFinish={({ reviewNote }) => approveMutation.mutate(reviewNote)}>
+          <Form form={approveForm} layout="vertical" onFinish={({ reviewNote }) => {
+            if (review && !reviewIsStale) approveMutation.mutate({ reviewNote, revision: review.revision });
+          }}>
             <Form.Item
               name="reviewNote"
               label="Ghi chú phê duyệt (Tùy chọn)"

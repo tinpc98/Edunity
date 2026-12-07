@@ -90,6 +90,7 @@ const teacherProfileSchema = new Schema(
       enum: ["UNVERIFIED", "PENDING", "VERIFIED", "REJECTED"],
       default: "UNVERIFIED",
     },
+    verificationRevision: { type: Number, default: 0 },
     // REVIEWABLE: quyết định của Admin khi verify Teacher (FR-ADM-02, BR-01)
     reviewedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     reviewedAt: { type: Date, default: null },

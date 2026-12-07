@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
+import EndSessionModal from "../../components/common/EndSessionModal";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Tag, Typography, Spin, message } from "antd";
@@ -24,6 +25,7 @@ import LiveKitClassroom from "./components/LiveKitClassroom";
 import DevClassroom from "./components/DevClassroom";
 import ClassroomHeader from "./components/ClassroomHeader";
 import TeacherAttendanceModal from "./components/TeacherAttendanceModal";
+import { StudentPresenceCheck } from "./components/PresenceChecks";
 import TeacherIncidentModal from "./components/TeacherIncidentModal";
 
 const { Title, Text, Paragraph } = Typography;
@@ -40,9 +42,11 @@ export default function ClassroomPage() {
   const { user, isAuthenticated } = useAuthStore();
 
   // Auto-join starts on the connecting screen, so the pre-join camera preview never flashes up
-  const [stage, setStage] = useState<ClassroomStage>(() =>
-    (location.state as { autoJoin?: boolean } | null)?.autoJoin && user?.role === "STUDENT" ? "joining" : "prejoin"
-  );
+  const roomEntry = location.state as { autoJoin?: boolean; autoDemoStart?: boolean } | null;
+  const [stage, setStage] = useState<ClassroomStage>(() => {
+    const skippingPreview = user?.role === "STUDENT" ? roomEntry?.autoJoin : user?.role === "TEACHER" && roomEntry?.autoDemoStart;
+    return skippingPreview ? "joining" : "prejoin";
+  });
   const [joinData, setJoinData] = useState<JoinSessionResponse | null>(null);
   const [joinError, setJoinError] = useState<any>(null);
 
@@ -181,21 +185,36 @@ export default function ClassroomPage() {
   // LiveKit control bar, which asks the browser for permission). The backend still checks enrollment and that the
   // Session is running. The flag is cleared so a refresh or a direct URL gets the normal pre-join screen.
   const autoJoinRef = useRef(false);
-  const wantsAutoJoin = Boolean((location.state as { autoJoin?: boolean } | null)?.autoJoin);
+  const autoDemoStart = useRef(Boolean(roomEntry?.autoDemoStart));
+  const wantsAutoJoin = Boolean(isTeacher ? autoDemoStart.current : roomEntry?.autoJoin);
   useEffect(() => {
-    if (!wantsAutoJoin || autoJoinRef.current || user?.role !== "STUDENT" || !sessionId) return;
+    if (!wantsAutoJoin || autoJoinRef.current || !sessionId || !user) return;
+    if (isTeacher && liveStatusError) {
+      autoDemoStart.current = false;
+      setJoinError(liveStatusError);
+      setStage("error");
+      return;
+    }
+    if (isTeacher && liveStatus && !liveStatus.isDemo) {
+      autoDemoStart.current = false;
+      setStage("prejoin");
+      return;
+    }
+    if (isTeacher && (!isVerifiedTeacher || !liveStatus?.isDemo)) return;
     autoJoinRef.current = true; // StrictMode runs effects twice: join only once
     navigate(location.pathname, { replace: true, state: null });
     setMediaOptions({ videoEnabled: false, audioEnabled: false });
     requestJoin();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantsAutoJoin, user?.role, sessionId]);
+  }, [wantsAutoJoin, user?.role, sessionId, isVerifiedTeacher, liveStatus, liveStatusError]);
 
   // 2. Teacher Start Session Mutation: recording starts first; a mandatory recording failure keeps the room WAITING
   const startSessionMutation = useMutation({
     mutationFn: () => sessionService.startSession(sessionId!),
+    retry: (count, error: { code?: string }) => Boolean(liveStatus?.isDemo && count < 2 &&
+      (error.code === "TEACHER_NOT_IN_ROOM" || error.code === "DEMO_CONFLICT")),
     onSuccess: () => {
-      message.success("Buổi học đã bắt đầu. Hệ thống đang ghi hình.");
+      message.success("Buổi học đã bắt đầu.");
       queryClient.invalidateQueries({ queryKey: sessionKeys.all });
     },
     onError: (err: any) => {
@@ -215,8 +234,9 @@ export default function ClassroomPage() {
   // The backend does not close the LiveKit room when the Teacher ends the session: participants still inside would stay
   // in an empty room. The live status poll (every 15s) moves them to the ended screen instead.
   const sessionClosedRemotely =
-    stage === "in_room" && (sessionStatus === "COMPLETED" || sessionStatus === "CANCELLED");
-  const canEndSession = isTeacher && (sessionStatus === "IN_PROGRESS" || sessionStatus === "INTERRUPTED");
+    stage === "in_room" && (sessionStatus === "COMPLETED" || sessionStatus === "CANCELLED" ||
+      (liveStatus?.isDemo && liveStatus.roomState === "ENDED"));
+  const canEndSession = isTeacher && !sessionClosedRemotely && (sessionStatus === "IN_PROGRESS" || sessionStatus === "INTERRUPTED");
   const sessionControl = {
     status: sessionStatus,
     recordingStatus: liveStatus?.recording?.status ?? null,
@@ -225,9 +245,11 @@ export default function ClassroomPage() {
   };
 
   // 3. Teacher End Session Mutation
+  const [isEndModalOpen, setIsEndModalOpen] = useState(false);
   const endSessionMutation = useMutation({
-    mutationFn: () => sessionService.endSession(sessionId!),
+    mutationFn: (reason?: string) => sessionService.endSession(sessionId!, reason),
     onSuccess: () => {
+      setIsEndModalOpen(false);
       message.success("Đã kết thúc buổi học và hoàn tất điểm danh học viên!");
       queryClient.invalidateQueries({ queryKey: sessionKeys.all });
       setStage("ended");
@@ -235,6 +257,7 @@ export default function ClassroomPage() {
     onError: (err: any) => {
       // Already ended (another tab, a second click, or the automatic end after +30 minutes): nothing failed
       if (err?.code === "SESSION_NOT_IN_PROGRESS") {
+        setIsEndModalOpen(false);
         message.info("Buổi học đã kết thúc.");
         queryClient.invalidateQueries({ queryKey: sessionKeys.all });
         setStage("ended");
@@ -258,7 +281,7 @@ export default function ClassroomPage() {
     // cleanup sends the presence "leave" (sending it here as well produced two concurrent leaves). It never ends the
     // Session; closed tabs and dropped networks are covered by the LiveKit webhook / heartbeat on the backend.
     if (isTeacher) {
-      navigate(isVerifiedTeacher ? ROUTES.TEACHER.SCHEDULE : ROUTES.TEACHER.HOME);
+      navigate(liveStatus?.isDemo ? ROUTES.TEACHER.CLASSES : isVerifiedTeacher ? ROUTES.TEACHER.SCHEDULE : ROUTES.TEACHER.HOME);
     } else {
       navigate(studentBackRoute);
     }
@@ -268,7 +291,7 @@ export default function ClassroomPage() {
     if (isTeacher && !isVerifiedTeacher) {
       return;
     }
-    endSessionMutation.mutate();
+    setIsEndModalOpen(true);
   };
 
   // Error code resolution to user-friendly messages
@@ -473,7 +496,9 @@ export default function ClassroomPage() {
           </Title>
 
           <Paragraph className="text-slate-400 text-xs mb-6">
-            Buổi học trực tuyến đã hoàn thành và thời lượng điểm danh (chuẩn 70%) đã được chốt trên hệ thống.
+            {liveStatus?.myAttendance?.earlyEndReviewRequired
+              ? "Bạn có mặt khi buổi học kết thúc sớm. Kết quả điểm danh cần xem xét."
+              : "Buổi học trực tuyến đã hoàn thành và thời lượng điểm danh (chuẩn 70%) đã được chốt trên hệ thống."}
           </Paragraph>
 
           <div className="flex flex-col gap-3">
@@ -655,7 +680,7 @@ export default function ClassroomPage() {
             </div>
           )}
 
-          {isTeacher && (
+          {isTeacher && !liveStatus?.isDemo && (
             <Button
               size="small"
               icon={<WarningOutlined />}
@@ -668,6 +693,7 @@ export default function ClassroomPage() {
         </div>
       </div>
 
+      {!isTeacher && sessionId && <StudentPresenceCheck sessionId={sessionId} />}
       {joinData.provider === "LIVEKIT" && joinData.serverUrl ? (
         /* Real LiveKit Room Connection */
         <LiveKitClassroom
@@ -685,7 +711,13 @@ export default function ClassroomPage() {
           isEndingSession={endSessionMutation.isPending}
           sessionControl={sessionControl}
           onReconnect={reconnectCount < MAX_RECONNECTS ? handleReconnect : undefined}
-          onConnected={() => setReconnectCount(0)}
+          onConnected={() => {
+            setReconnectCount(0);
+            if (autoDemoStart.current && isTeacher && liveStatus?.isDemo) {
+              autoDemoStart.current = false;
+              if (liveStatus.status === "WAITING" || liveStatus.status === "SCHEDULED") startSessionMutation.mutate();
+            }
+          }}
           onRoomClosed={() => queryClient.invalidateQueries({ queryKey: sessionKeys.liveStatus(sessionId || "") })}
         />
       ) : (
@@ -715,12 +747,16 @@ export default function ClassroomPage() {
         </div>
       )}
 
+      {isEndModalOpen && sessionId && <EndSessionModal sessionId={sessionId} saving={endSessionMutation.isPending}
+        onClose={() => setIsEndModalOpen(false)} onConfirm={(reason) => endSessionMutation.mutate(reason)} />}
       {/* Teacher Attendance Modal */}
       {isTeacher && sessionId && (
         <TeacherAttendanceModal
           open={isAttendanceModalOpen}
           sessionId={sessionId}
           isSessionActive={true}
+          canOpenPresenceCheck={liveStatus?.status === "IN_PROGRESS" &&
+            (liveStatus.roomState === "LIVE" || liveStatus.roomState === "GRACE_PERIOD")}
           onClose={() => setIsAttendanceModalOpen(false)}
         />
       )}

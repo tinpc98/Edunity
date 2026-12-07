@@ -218,12 +218,7 @@ describe("Phase 2 Real MongoMemoryReplSet Verification (TEA-07, CUR-09, CUR-10, 
     });
     expect((await teacherClassService.getMyClassReadiness(teacher._id, created._id.toString())).canSubmit).toBe(true);
 
-    // Create 2nd session & temporary 3rd session, verify transactional deleteSession works in DRAFT
-    await sessionService.createSessions(teacher._id, created._id.toString(), {
-      title: "Buổi 2",
-      startDatetime: new Date(now + 5 * day),
-      endDatetime: new Date(now + 5 * day + 7200000),
-    });
+    // Create a temporary 2nd session & verify transactional deleteSession works in DRAFT, leaving 1 session matching the 1 published unit
     const sTemp = await sessionService.createSessions(teacher._id, created._id.toString(), {
       title: "Buổi nháp xóa",
       startDatetime: new Date(now + 6 * day),

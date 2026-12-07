@@ -8,8 +8,9 @@ const audit = (...args) => auditService.audit(...args);
 const notify = (...args) => notificationService.notify(...args);
 const { evaluateClass, getReadiness, runInTransaction } = require("./teacherClassService");
 const { captureClassSnapshots, throwFailedChecks } = require("./classCreationGateService");
+const { DEFAULT_ENROLLMENT_POLICY } = require("../utils/classEnrollmentPolicy");
 
-const NOT_DELETED = { isDeleted: { $ne: true } };
+const NOT_DELETED = { isDeleted: { $ne: true }, isDemo: { $ne: true } };
 
 const listClasses = async (query, paging) => {
   const filter = { ...NOT_DELETED };
@@ -25,6 +26,7 @@ const listClasses = async (query, paging) => {
     }
     filter.classType = query.classType;
   }
+  if (query.enrollmentPlanStatus === "PENDING") filter["enrollmentPlan.status"] = "PENDING";
   const search = typeof query.search === "string" ? query.search.trim().slice(0, 100) : "";
   if (search) {
     const pattern = { $regex: escapeRegex(search), $options: "i" };
@@ -72,8 +74,10 @@ const getClassForReview = async (classId) => {
   ]);
 
   const profile = (teacher && teacher.teacherProfile) || {};
+  const enrollmentPolicy = await require("./classEnrollmentService").describeEnrollmentPolicy(cls, sessions);
   return {
     ...cls,
+    enrollmentPolicy,
     course,
     teacher: teacher
       ? {
@@ -109,7 +113,7 @@ const approveClass = async (adminId, classId, body = {}, options = {}) => {
     throw new AppError("Class is not pending approval", "CLASS_NOT_PENDING_APPROVAL", 409);
   }
 
-  const { checks, course, level } = await evaluateClass(cls, { contractVerifier: options.contractVerifier });
+  const { checks, course, level, enrollmentEnd, firstSessionAt } = await evaluateClass(cls, { contractVerifier: options.contractVerifier });
   throwFailedChecks(checks);
 
   const snapshots = await captureClassSnapshots({ course });
@@ -123,6 +127,13 @@ const approveClass = async (adminId, classId, body = {}, options = {}) => {
           status: "OPEN",
           level,
           ...snapshots,
+          ...(enrollmentEnd && {
+            enrollmentEnd,
+            approvedEnrollmentPolicy: {
+              ...DEFAULT_ENROLLMENT_POLICY, approvedAt: new Date(), minimumEnrollment: cls.minimumEnrollment,
+              capacity: cls.capacity, originalFirstSessionAt: firstSessionAt,
+            },
+          }),
           reviewedBy: adminId,
           reviewedAt: new Date(),
           reviewNote: body.reviewNote || null,
@@ -147,6 +158,8 @@ const approveClass = async (adminId, classId, body = {}, options = {}) => {
           status: "OPEN",
           reviewNote: doc.reviewNote,
           syllabusVersionId: doc.syllabusVersionId ? String(doc.syllabusVersionId) : null,
+          minimumEnrollment: doc.minimumEnrollment,
+          enrollmentEnd: doc.enrollmentEnd,
         },
       },
       session
@@ -412,7 +425,7 @@ const getClassRestoreConflict = async (cls) => {
 
 const restoreClass = async (adminId, classId) => {
   if (!mongoose.isValidObjectId(classId)) throw CLASS_NOT_FOUND();
-  const cls = await Class.findById(classId);
+  const cls = await Class.findOne({ _id: classId, isDemo: { $ne: true } });
   if (!cls) throw CLASS_NOT_FOUND();
   if (!cls.isDeleted) return cls.toObject();
 

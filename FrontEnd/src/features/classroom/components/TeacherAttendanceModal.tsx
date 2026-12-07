@@ -29,6 +29,7 @@ import { sessionService, sessionKeys } from "../../../services/session.service";
 import type { SessionAttendanceItem } from "../../../types/session";
 import { ATTENDANCE_CORRECTION_OPTIONS, ATTENDANCE_CORRECTION_STATUS_LABELS } from "../../../types/session";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
+import { TeacherPresenceChecks } from "./PresenceChecks";
 
 const { Text, Title } = Typography;
 
@@ -36,6 +37,7 @@ interface TeacherAttendanceModalProps {
   open: boolean;
   sessionId: string;
   isSessionActive: boolean;
+  canOpenPresenceCheck?: boolean;
   sessionTitle?: string;
   onClose: () => void;
 }
@@ -44,6 +46,7 @@ export default function TeacherAttendanceModal({
   open,
   sessionId,
   isSessionActive,
+  canOpenPresenceCheck = false,
   sessionTitle,
   onClose,
 }: TeacherAttendanceModalProps) {
@@ -166,7 +169,7 @@ export default function TeacherAttendanceModal({
                 color="default"
                 className="rounded-md font-medium px-2 py-0.5"
               >
-                Không tính vắng
+                {record.earlyEndReviewRequired ? "Cần xem xét do kết thúc sớm" : "Không tính vắng"}
               </Tag>
             );
           default:
@@ -312,6 +315,7 @@ export default function TeacherAttendanceModal({
       className="rounded-2xl overflow-hidden"
     >
       <div className="py-2">
+        {open && <TeacherPresenceChecks key={sessionId} sessionId={sessionId} canOpen={canOpenPresenceCheck} />}
         {/* Statistics Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4 p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
           <div>

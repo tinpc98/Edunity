@@ -1,10 +1,13 @@
 const teacherClasses = require("../services/teacherClassService");
 const adminClasses = require("../services/adminClassService");
+const classEnrollment = require("../services/classEnrollmentService");
 const sessions = require("../services/sessionService");
 const teacherSubjectAuths = require("../services/teacherSubjectAuthorizationService");
 const presenceService = require("../services/sessionPresenceService");
+const demo = require("../services/demoModeService");
 const incidentService = require("../services/sessionIncidentService");
 const attendanceCorrections = require("../services/attendanceCorrectionService");
+const earlyEndService = require("../services/sessionEarlyEndService");
 const { handle, parsePaging } = require("../utils/http");
 
 const body = (req) => req.body || {};
@@ -50,6 +53,10 @@ exports.submitClass = handle((req) => teacherClasses.submitClass(req.user.id, re
 exports.listMyClasses = handle((req) => teacherClasses.listMyClasses(req.user.id, req.query, parsePaging(req.query)));
 exports.getMyClass = handle((req) => teacherClasses.getMyClass(req.user.id, req.params.id));
 exports.getMyClassReadiness = handle((req) => teacherClasses.getMyClassReadiness(req.user.id, req.params.id));
+exports.getMyClassRecommendationStatus = handle((req) =>
+  require("../services/classRecommendationService").getClassRecommendationStatus(req.user.id, req.params.id));
+exports.chooseClassEnrollmentPlan = handle((req) => classEnrollment.chooseEnrollmentPlan(req.user.id, req.params.id, body(req)));
+exports.reviewClassEnrollmentPlan = handle((req) => classEnrollment.reviewEnrollmentPlan(req.user.id, req.params.id, req.params.planId, body(req)));
 exports.getClassStudents = handle((req) => teacherClasses.getClassStudents(req.user.id, req.params.id, req.query));
 exports.listSessionMaterials = handle((req) => sessions.listSessionMaterials(req.user, req.params.id));
 exports.addSessionMaterial = handle((req) => sessions.addSessionMaterial(req.user.id, req.params.id, body(req)), 201);
@@ -72,8 +79,23 @@ exports.generateSessions = handle(
 exports.updateSession = handle((req) => sessions.updateSession(req.user.id, req.params.id, body(req)));
 exports.deleteSession = handle((req) => sessions.deleteSession(req.user.id, req.params.id));
 exports.startSession = handle((req) => sessions.startSession(req.user.id, req.params.id));
-exports.endSession = handle((req) => sessions.endSession(req.user.id, req.params.id));
+exports.previewEndSession = handle((req) => sessions.previewEndSession(req.user.id, req.params.id));
+exports.endSession = handle((req) => sessions.endSession(req.user.id, req.params.id, body(req)));
+exports.listEarlySessionEnds = handle((req) => earlyEndService.list(req.query, parsePaging(req.query)));
+exports.reviewEarlySessionEnd = handle((req) => earlyEndService.review(req.user.id, req.params.id, body(req)));
 exports.getSessionAttendance = handle((req) => sessions.getSessionAttendance(req.user.id, req.params.id));
+const presenceChecks = require("../services/sessionPresenceCheckService");
+exports.listPresenceChecks = handle((req) => presenceChecks.list(req.user.id, req.params.id, parsePaging(req.query)));
+exports.openPresenceCheck = handle((req) => presenceChecks.open(req.user.id, req.params.id), 201);
+exports.closePresenceCheck = handle((req) => presenceChecks.close(req.user.id, req.params.id, req.params.checkId));
+exports.getActivePresenceCheck = handle((req) => presenceChecks.active(req.user.id, req.params.id));
+exports.confirmPresenceCheck = handle((req) => presenceChecks.confirm(req.user.id, req.params.id, req.params.checkId));
+exports.getDemoMode = handle((req) => demo.status(req.user));
+exports.configureDemoMode = handle((req) => demo.configure(req.user, body(req)));
+exports.reserveDemoSession = handle((req) => demo.reserve(req.user.id));
+exports.prepareDemoSession = handle((req) => demo.prepare(body(req).teacherId), 201);
+exports.getDemoHistory = handle((req) => demo.history(parsePaging(req.query)));
+exports.getDemoParticipants = handle((req) => demo.participants(req.params.id, parsePaging(req.query)));
 exports.requestAttendanceCorrection = handle((req) =>
   attendanceCorrections.requestCorrection(req.user.id, req.params.id, req.params.attendanceId, body(req)), 201);
 exports.listAttendanceCorrections = handle((req) =>

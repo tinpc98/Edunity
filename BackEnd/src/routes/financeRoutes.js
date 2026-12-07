@@ -2,10 +2,20 @@ const express = require("express");
 const financeController = require("../controllers/financeController");
 const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
+const { handle, parsePaging } = require("../utils/http");
+const refundPortal = require("../services/refundPortalService");
 const router = express.Router();
 
 const teacher = [authMiddleware, requireRole("TEACHER")];
 const admin = [authMiddleware, requireRole("ADMIN")];
+const student = [authMiddleware, requireRole("STUDENT")];
+
+router.get("/student/refunds", student, handle((req) => refundPortal.listForStudent(req.user.id, req.query, parsePaging(req.query))));
+router.get("/student/refunds/:id", student, handle((req) => refundPortal.detailForStudent(req.user.id, req.params.id)));
+router.put("/student/refunds/:id/beneficiary", student, handle((req) => refundPortal.supplyBeneficiary(req.user.id, req.params.id, req.body || {})));
+router.post("/admin/refunds/:id/request-beneficiary", admin, handle((req) => refundPortal.requestBeneficiary(req.user.id, req.params.id)));
+router.post("/admin/refunds/:id/transfer-action", admin, handle((req) => refundPortal.transferAction(req.user.id, req.params.id, req.body || {})));
+router.get("/teacher/tuition-refunds", teacher, handle((req) => refundPortal.tuitionForTeacher(req.user.id, req.query.classId)));
 
 // =======================
 // Teacher Finance Routes

@@ -12,6 +12,7 @@ const { getSetting } = require("../utils/settings");
 const videoProvider = require("./videoProvider");
 const { notifyOnce, notifyAdminsOnce } = require("./notificationService");
 const incidentService = require("./sessionIncidentService");
+const demoAccess = require("./demoAccess");
 
 const PRE_OPEN_BEFORE_MS = 10 * 60 * 1000; // 10 minutes before startDatetime
 const STUDENT_LATE_THRESHOLD_SECONDS = 5 * 60; // 5 minutes (300s)
@@ -232,9 +233,11 @@ const STARTABLE_STATUSES = ["SCHEDULED", "WAITING"];
 const beginTeaching = async (sessionId, { startedBy = "TEACHER", now = new Date() } = {}) => {
   const session = await Session.findById(sessionId);
   if (!session) throw new AppError("Session not found", "SESSION_NOT_FOUND", 404);
-  if (!STARTABLE_STATUSES.includes(session.status)) {
+  if (!STARTABLE_STATUSES.includes(session.status) || session.lifecycleState === "RESCHEDULED") {
     throw new AppError("Only a SCHEDULED or WAITING session can be started", "SESSION_NOT_STARTABLE", 409);
   }
+  if (session.isDemo) await demoAccess.assertController(session, session.teacherId);
+  else await require("./classEnrollmentService").assertClassCanStart(session.classId, now);
   if (!session.meetingRoomId) session.meetingRoomId = `room_${session._id}`;
 
   const recording = await startTeachingRecordingSegmentIfNeeded(session, session.teacherId);
@@ -248,11 +251,12 @@ const beginTeaching = async (sessionId, { startedBy = "TEACHER", now = new Date(
 
   const tp = session.teacherPresence || {};
   const updated = await Session.findOneAndUpdate(
-    { _id: session._id, status: { $in: STARTABLE_STATUSES } },
+    { _id: session._id, status: { $in: STARTABLE_STATUSES }, startDatetime: session.startDatetime, lifecycleState: { $ne: "RESCHEDULED" } },
     {
       $set: {
         status: "IN_PROGRESS",
-        roomState: now.getTime() > session.endDatetime.getTime() ? "GRACE_PERIOD" : "LIVE",
+        roomState: !session.isDemo && now.getTime() > session.endDatetime.getTime() ? "GRACE_PERIOD" : "LIVE",
+        ...(session.isDemo && { startDatetime: now, endDatetime: new Date(now.getTime() + session.demoDurationMinutes * 60_000) }),
         lifecycleState: "IN_PROGRESS",
         actualStartAt: session.actualStartAt || now,
         meetingRoomId: session.meetingRoomId,
@@ -348,15 +352,12 @@ const verifyAndRecordClientPresence = async ({
     throw FORBIDDEN("Only the assigned teacher can connect as TEACHER");
   }
   if (!isTeacher) {
-    const enrolled = await Enrollment.exists({
-      studentId: userId,
-      classId: session.classId,
-      enrollmentStatus: "CONFIRMED",
-    });
+    const enrolled = await demoAccess.studentEligible(session, userId, { live: true });
     if (!enrolled) {
       throw FORBIDDEN("Not enrolled in this class");
     }
   }
+  if (isTeacher && session.isDemo) await demoAccess.assertController(session, userId);
 
   const refNow = now instanceof Date ? now : new Date(now);
   const existingVerifiedOpen = await SessionPresenceInterval.findOne({
@@ -521,11 +522,7 @@ const reconcileSessionWithLiveKit = async (sessionOrId, now = new Date()) => {
       const isTeacher = session.teacherId.toString() === identity;
       const isEnrolled = isTeacher
         ? true
-        : await Enrollment.exists({
-            studentId: identity,
-            classId: session.classId,
-            enrollmentStatus: "CONFIRMED",
-          });
+        : await demoAccess.studentEligible(session, identity, { live: true });
       if (isEnrolled) {
         const joinedAtDate = p.joinedAt
           ? new Date(Number(p.joinedAt) > 1e12 ? Number(p.joinedAt) : Number(p.joinedAt) * 1000)
@@ -610,11 +607,7 @@ const recordParticipantConnected = async ({
 
   // Enforce Student 20-minute first-join deadline on actual room connection
   if (normalizedRole === "STUDENT") {
-    const enrollment = await Enrollment.exists({
-      studentId: userId,
-      classId: session.classId,
-      enrollmentStatus: "CONFIRMED",
-    });
+    const enrollment = await demoAccess.studentEligible(session, userId, { live: true });
     if (!enrollment) {
       throw FORBIDDEN("Not enrolled in this class");
     }
@@ -634,7 +627,7 @@ const recordParticipantConnected = async ({
       Math.floor((new Date(existingAttendance.firstVerifiedJoinAt).getTime() - startMs) / 1000) <=
         STUDENT_FIRST_JOIN_DEADLINE_SECONDS + STUDENT_FIRST_JOIN_JITTER_TOLERANCE_SECONDS;
 
-    if (isPastFirstJoinDeadline && !hasValidPriorJoin) {
+    if (!session.isDemo && isPastFirstJoinDeadline && !hasValidPriorJoin) {
       throw new AppError(
         "First-join deadline (20 minutes after session start) has passed",
         "JOIN_WINDOW_CLOSED",
@@ -645,6 +638,7 @@ const recordParticipantConnected = async ({
     if (session.teacherId.toString() !== userId.toString()) {
       throw FORBIDDEN("Only the assigned teacher can connect as TEACHER");
     }
+    if (session.isDemo) await demoAccess.assertController(session, userId);
   }
 
   let connId = connectionSessionId || `conn_${userId}_${connectMs}`;
@@ -960,8 +954,8 @@ const computeTeacherPresenceMetrics = async (session, referenceNow = new Date())
   };
 };
 
-const writeAutomaticAttendance = async (key, update) => {
-  const filter = { ...key, correctionAppliedAt: null };
+const writeAutomaticAttendance = async (key, update, provisional = false) => {
+  const filter = { ...key, correctionAppliedAt: null, ...(provisional && { finalizedAt: null }) };
   try {
     return await SessionAttendance.findOneAndUpdate(
       filter, update, { upsert: true, returnDocument: "after" }
@@ -969,11 +963,25 @@ const writeAutomaticAttendance = async (key, update) => {
   } catch (error) {
     if (error.code !== 11000) throw error;
     const existing = await SessionAttendance.findOne(key).lean();
-    if (existing?.correctionAppliedAt) return existing;
+    if (existing?.correctionAppliedAt || (provisional && existing?.finalizedAt)) return existing;
     const updated = await SessionAttendance.findOneAndUpdate(filter, update, { returnDocument: "after" }).lean();
     if (updated) return updated;
     return SessionAttendance.findOne(key).lean();
   }
+};
+
+const presentAtEarlyEnd = (session, intervals) => {
+  const end = session.actualEndAt?.getTime();
+  return session.endReason === "TEACHER_ENDED" && end < session.endDatetime.getTime() &&
+    intervals.some(({ connectedAt, disconnectedAt }) =>
+      connectedAt.getTime() < end && disconnectedAt?.getTime() >= end);
+};
+
+const earlyEndAttendance = {
+  attendanceStatus: "NOT_EVALUATED",
+  evaluationStatus: "NOT_EVALUATED",
+  earlyEndReviewRequired: true,
+  evaluationReason: "Buổi học kết thúc sớm khi học viên vẫn đang có mặt. Cần xem xét điểm danh.",
 };
 
 /** Computes one student's metrics from the stored presence intervals. */
@@ -1073,6 +1081,9 @@ const computeStudentAttendance = async (
     attendanceStatus,
     evaluationStatus,
     evaluationReason,
+    ...(finalize && { earlyEndReviewRequired: false }),
+    ...(finalize && attendanceStatus === "ABSENT" &&
+      presentAtEarlyEnd(session, studentDocs.filter(({ source }) => TRUSTED_PRESENCE_SOURCES.includes(source))) && earlyEndAttendance),
   };
 
   if (firstValidTeachingJoin) {
@@ -1094,8 +1105,8 @@ const computeStudentAttendance = async (
 
 const calculateAndPersistStudentAttendance = async (session, studentId, referenceNow = new Date(), finalize = false) => {
   const { updateFields, existingAttendance } = await computeStudentAttendance(session, studentId, referenceNow, finalize);
-  if (existingAttendance?.correctionAppliedAt) return existingAttendance;
-  return writeAutomaticAttendance({ sessionId: session._id, studentId }, { $set: updateFields });
+  if (existingAttendance?.correctionAppliedAt || (!finalize && existingAttendance?.finalizedAt)) return existingAttendance;
+  return writeAutomaticAttendance({ sessionId: session._id, studentId }, { $set: updateFields }, !finalize);
 };
 
 /**
@@ -1137,9 +1148,7 @@ const finalizeSessionAttendance = async (sessionId, options = {}) => {
   await closeAllOpenIntervalsForSession(session, now, "SESSION_FINALIZED");
 
   const [enrollments, intervalCount, existingAttendances] = await Promise.all([
-    Enrollment.find({ classId: session.classId, enrollmentStatus: "CONFIRMED" })
-      .select("studentId")
-      .lean(),
+    demoAccess.attendanceRoster(session),
     SessionPresenceInterval.countDocuments({ sessionId: session._id }),
     SessionAttendance.find({ sessionId: session._id }).lean(),
   ]);
@@ -1212,6 +1221,10 @@ const finalizeSessionAttendance = async (sessionId, options = {}) => {
               isLate,
               attendanceStatus,
               evaluationStatus: "FINALIZED",
+              earlyEndReviewRequired: false,
+              ...(attendanceStatus === "ABSENT" && existing.isCurrentlyConnected && presentAtEarlyEnd(session, [{
+                connectedAt: existing.joinedAt, disconnectedAt: existing.leftAt || now,
+              }]) && earlyEndAttendance),
               finalizedAt: now,
               isCurrentlyConnected: false,
             },
@@ -1295,6 +1308,7 @@ const finalizeSessionAttendance = async (sessionId, options = {}) => {
   session.teacherPresence = tp;
   session.attendanceFinalizedAt = now;
   await session.save();
+  await require("./sessionPresenceCheckService").closeForSession(session._id, session.actualEndAt || now);
 
   return results;
 };
@@ -1754,7 +1768,7 @@ const evaluateSessionLifecycleAt = async (sessionId, now = new Date()) => {
             note: violationNote,
           });
 
-          if (!effectivelyCompletedClass) {
+          if (!session.isDemo && !effectivelyCompletedClass) {
             await incidentService.createSafeRefundReviewsForSession(session, "TEACHER_LEFT_EARLY");
           }
 
@@ -1976,12 +1990,9 @@ const getSessionLiveStatus = async (user, sessionId) => {
   if (user.role === "TEACHER" && session.teacherId.toString() !== user.id.toString()) {
     throw FORBIDDEN("You can only view live status of your own sessions");
   }
+  if (session.isDemo && user.role === "TEACHER") await demoAccess.assertController(session, user.id);
   if (user.role === "STUDENT") {
-    const enrolled = await Enrollment.exists({
-      studentId: user.id,
-      classId: session.classId,
-      enrollmentStatus: "CONFIRMED",
-    });
+    const enrolled = await demoAccess.studentEligible(session, user.id);
     if (!enrolled) throw FORBIDDEN("Not enrolled in this class");
   }
 
@@ -1992,12 +2003,17 @@ const getSessionLiveStatus = async (user, sessionId) => {
   const startMs = new Date(session.startDatetime).getTime();
   const endMs = new Date(session.endDatetime).getTime();
   const preOpenAt = new Date(startMs - PRE_OPEN_BEFORE_MS);
-  const studentFirstJoinDeadlineAt = new Date(startMs + STUDENT_FIRST_JOIN_DEADLINE_SECONDS * 1000);
+  const studentFirstJoinDeadlineAt = session.isDemo ? session.endDatetime
+    : new Date(startMs + STUDENT_FIRST_JOIN_DEADLINE_SECONDS * 1000);
   const autoCompleteAt = new Date(endMs + POST_END_GRACE_PERIOD_MS);
 
   let myAttendance = null;
   if (user.role === "STUDENT") {
-    myAttendance = await calculateAndPersistStudentAttendance(session, user.id, now, false);
+    if (session.isDemo && isSessionFinal(session)) {
+      myAttendance = await SessionAttendance.findOne({ sessionId: session._id, studentId: user.id }).lean();
+    } else if (!session.isDemo || await SessionAttendance.exists({ sessionId: session._id, studentId: user.id })) {
+      myAttendance = await calculateAndPersistStudentAttendance(session, user.id, now, false);
+    }
   }
 
   const violations = await mongoose
@@ -2008,6 +2024,7 @@ const getSessionLiveStatus = async (user, sessionId) => {
 
   return {
     sessionId: session._id.toString(),
+    isDemo: session.isDemo,
     title: session.title,
     className: session.className,
     status: session.status,
@@ -2061,6 +2078,7 @@ module.exports = {
   computeTeacherPresenceMetrics,
   calculateAndPersistStudentAttendance,
   computeStudentAttendance,
+  freshPresenceFilter,
   closeAllOpenIntervalsForSession,
   finalizeSessionAttendance,
   handleLiveKitEvent,

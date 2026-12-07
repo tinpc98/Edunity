@@ -356,17 +356,35 @@ describe("PR10 Final Security Gate: Business Clock Hardening, Settlement Hold & 
       // Simulate running server environment (as set by server.js)
       process.env.EDUNITY_RUNNING_SERVER = "true";
 
-      // Attempt to send fake Monday 08:00 header to bypass window
-      const res = await request(app)
-        .post("/api/teacher/payouts")
-        .set("Authorization", `Bearer ${teacherToken}`)
-        .set("x-test-now", MONDAY_0800)
-        .send(sampleBank);
+      // Advance clock deterministically on Tuesday 10:00 UTC+7 without freezing real timers/MongoDB SDAM
+      const RealDate = global.Date;
+      const tuesdayBaseMs = new RealDate("2026-11-10T03:00:00.000Z").getTime();
+      const startRealMs = RealDate.now();
+      const nowTuesday = () => tuesdayBaseMs + (RealDate.now() - startRealMs);
+      class MockTuesdayDate extends RealDate {
+        constructor(...args) {
+          if (args.length === 0) super(nowTuesday());
+          else super(...args);
+        }
+        static now() {
+          return nowTuesday();
+        }
+      }
+      global.Date = MockTuesdayDate;
+      try {
+        // Attempt to send fake Monday 08:00 header to bypass window
+        const res = await request(app)
+          .post("/api/teacher/payouts")
+          .set("Authorization", `Bearer ${teacherToken}`)
+          .set("x-test-now", MONDAY_0800)
+          .send(sampleBank);
 
-      // System uses real server clock, NOT the header
-      // Today is Tuesday, so real clock rejects with WITHDRAWAL_WINDOW_CLOSED
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe("WITHDRAWAL_WINDOW_CLOSED");
+        // System uses real server clock (Tuesday via clock.getNow() -> new Date()), NOT the header
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("WITHDRAWAL_WINDOW_CLOSED");
+      } finally {
+        global.Date = RealDate;
+      }
     });
 
     it("1.10 When running server flag is set, clock.setTestTime is strictly rejected", async () => {

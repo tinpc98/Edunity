@@ -54,6 +54,15 @@ exports.getClasses = async (req, res, next) => {
   }
 };
 
+exports.getRecommendedClasses = async (req, res, next) => {
+  try {
+    const result = await catalogService.getRecommendedClasses();
+    res.json({ success: true, data: serializeDecimal128(result) });
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.getClassById = async (req, res, next) => {
   try {
     const result = await catalogService.getClassById(req.params.id);

@@ -734,7 +734,15 @@ describe("TIN-FIN-PR4: Unified payOS Checkout UI (VietQR Student Tuition + Spons
       expect(res.body.error?.code || res.body.error).toBe("CAMPAIGN_NOT_ACCEPTING_FUNDING");
 
       const campaignPageSource = fs.readFileSync(frontendCampaignPagePath, "utf8");
-      expect(campaignPageSource).toContain('kind="CAMPAIGN_CLOSED"');
+      expect(campaignPageSource).toContain("isAcceptingFunding");
+      expect(campaignPageSource).toContain("{isAcceptingFunding &&");
+
+      const paymentErrorStatePath = path.resolve(
+        __dirname,
+        "../../FrontEnd/src/components/payment/PaymentErrorState.tsx"
+      );
+      const paymentErrorStateSource = fs.readFileSync(paymentErrorStatePath, "utf8");
+      expect(paymentErrorStateSource).toContain("CAMPAIGN_CLOSED");
     });
   });
 

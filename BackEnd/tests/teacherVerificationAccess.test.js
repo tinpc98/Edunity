@@ -504,7 +504,7 @@ describe("Teacher Access Control by verificationStatus (P0-01, P1-01..P1-05)", (
 
       const endRes = await request(app)
         .post(`/api/teacher/sessions/${sess._id}/end`)
-        .set(bearer("verified"));
+        .set(bearer("verified")).send({ reason: "Lesson content completed." });
       expect(endRes.statusCode).toBe(200);
       expect(endRes.body.data.status).toBe("COMPLETED");
     });

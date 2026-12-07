@@ -23,6 +23,7 @@ import { deriveScheduleText } from '../../../api/classAdapters';
 import { adaptSessions } from '../../../api/sessionAdapters';
 import { getFriendlyErrorMessage } from '../../../utils/apiErrorMap';
 import ClassReadinessCard from '../../../components/common/ClassReadinessCard';
+import ClassEnrollmentPolicyCard from '../../../components/common/ClassEnrollmentPolicyCard';
 import SessionMaterials from '../../../components/common/SessionMaterials';
 
 const { Text, Paragraph } = Typography;
@@ -271,6 +272,8 @@ export default function AdminClassDetailPage() {
           onRefresh={() => void queryClient.invalidateQueries({ queryKey: classKeys.adminDetail(classId!) })}
         />
       )}
+
+      <ClassEnrollmentPolicyCard cls={cls} admin />
 
       {/* 2-Column Info Grid */}
       <Row gutter={[24, 24]}>

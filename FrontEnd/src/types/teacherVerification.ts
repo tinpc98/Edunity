@@ -12,7 +12,7 @@ export interface VerificationFile {
   urlExpiresAt?: string;
 }
 
-export type VerificationDocumentStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type VerificationDocumentStatus = "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
 
 /** OCR of the CCCD front compared with the declared identity (admin view only). */
 export interface VerificationOcr {
@@ -31,6 +31,7 @@ export interface VerificationDocument {
   documentType: DocumentType;
   files: VerificationFile[];
   status?: VerificationDocumentStatus;
+  verificationRevision?: number;
   reviewNote?: string | null;
   rejectionReason?: string | null;
   ocr?: VerificationOcr;
@@ -93,6 +94,7 @@ export interface TeacherVerificationStatus {
   qualificationSummary?: string;
   identity?: TeacherIdentity | null;
   verificationStatus: VerificationStatus;
+  verificationRevision?: number;
   /** BAO-10: verification lasts 6 months; re-verification keeps the teacher VERIFIED while reviewed */
   verifiedUntil?: string | null;
   reverificationStatus?: "PENDING" | "REJECTED" | null;
@@ -114,10 +116,12 @@ export interface SubmitVerificationDocument {
 
 export interface SubmitVerificationRequest {
   documents: SubmitVerificationDocument[];
-  identity: SubmitIdentity;
+  identity?: SubmitIdentity;
   teachingProfile?: TeachingProfile;
+  fullName?: string;
   qualificationSummary?: string;
   biography?: string;
+  verificationRevision?: number;
 }
 
 export interface AdminTeacherVerificationListItem {

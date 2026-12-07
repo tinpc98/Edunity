@@ -12,7 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const mongoose = require("mongoose");
-const { GRADE_LEVELS, COURSE_LEVELS } = require("../src/models/constants");
+const { GRADE_LEVELS, COURSE_LEVELS, SCHOLARSHIP_APPLICATION_STATUSES } = require("../src/models/constants");
 const { AuditLog } = require("../src/models");
 const jobLock = require("../src/jobs/jobLock");
 
@@ -328,13 +328,13 @@ const UNIQUE_INDEX_SPECS = [
   },
   {
     collection: "scholarshipapplications",
-    indexName: "studentId_1_campaignId_1",
+    indexName: "one_application_per_student_campaign",
     keys: { studentId: 1, campaignId: 1 },
     unique: true,
-    partialFilterExpression: { status: { $in: ["DRAFT", "SUBMITTED", "NEED_MORE_INFORMATION", "DOSSIER_VERIFIED", "APPROVED"] } },
-    description: "Unique active or approved application per student per campaign",
+    partialFilterExpression: { status: { $in: SCHOLARSHIP_APPLICATION_STATUSES } },
+    description: "Unique application per student per campaign (BR-29)",
     pipeline: [
-      { $match: { status: { $in: ["DRAFT", "SUBMITTED", "NEED_MORE_INFORMATION", "DOSSIER_VERIFIED", "APPROVED"] } } },
+      { $match: { status: { $in: SCHOLARSHIP_APPLICATION_STATUSES } } },
       { $group: { _id: { studentId: "$studentId", campaignId: "$campaignId" }, count: { $sum: 1 }, ids: { $push: "$_id" } } },
       { $match: { count: { $gt: 1 } } },
     ],

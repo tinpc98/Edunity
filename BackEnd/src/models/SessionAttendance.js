@@ -58,6 +58,7 @@ const sessionAttendanceSchema = new Schema(
       default: "PENDING",
     },
     evaluationReason: { type: String, default: null },
+    earlyEndReviewRequired: { type: Boolean, default: false },
     finalizedAt: { type: Date, default: null },
     correctionRequest: { type: correctionSchema, default: undefined },
     correctionHistory: { type: [correctionSchema], default: undefined, select: false },

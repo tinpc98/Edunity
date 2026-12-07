@@ -58,10 +58,12 @@ export default function TeacherRevenuePage() {
 
   const isLoading = earningsLoading || settlementsLoading;
   const isFetching = isFetchingEarnings || isFetchingSettlements;
+  const tuition = useQuery({ queryKey: ["teacher-tuition-refunds"], queryFn: () => financeService.getTeacherTuitionRefunds() });
 
   const refetchAll = () => {
     refetchEarnings();
     refetchSettlements();
+    void tuition.refetch();
   };
 
   const earnings = data?.items || [];
@@ -226,6 +228,16 @@ export default function TeacherRevenuePage() {
         </Col>
       </Row>
 
+      <Card title="Học phí và hoàn tiền">
+        {tuition.isError ? <Button onClick={() => tuition.refetch()}>Tải lại số liệu hoàn tiền</Button> : tuition.data && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Statistic title="Học phí thực thu" value={formatVND(tuition.data.paid)} />
+            <Statistic title="Đang chờ hoàn" value={formatVND(tuition.data.pending)} />
+            <Statistic title="Đã hoàn" value={formatVND(tuition.data.refunded)} />
+            <Statistic title="Học phí còn lại" value={formatVND(tuition.data.remaining)} />
+          </div>
+        )}
+      </Card>
       {/* 5-Stage Settlement Status Breakdown */}
       <div>
         <div className="text-xs font-semibold text-slate-500 uppercase mb-3 flex items-center gap-1.5">

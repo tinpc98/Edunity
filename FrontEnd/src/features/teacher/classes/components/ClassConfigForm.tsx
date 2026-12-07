@@ -34,18 +34,25 @@ interface ClassConfigFormProps {
   lockClassType?: boolean;
   /** The day the class was created: enrollment opens from it on. Defaults to today (a new class). */
   createdOn?: Dayjs;
+  managedEnrollment?: boolean;
+  standardSessionCount?: number | null;
 }
 
 /** Class information and teaching schedule, the same form for creating and editing a class. */
-export default function ClassConfigForm({ form, schedule, onScheduleChange, plan, lockClassType, createdOn }: ClassConfigFormProps) {
+export default function ClassConfigForm({ form, schedule, onScheduleChange, plan, lockClassType, createdOn, managedEnrollment = true, standardSessionCount }: ClassConfigFormProps) {
   const firstEnrollmentDay = (createdOn ?? dayjs()).startOf('day');
   const [showAllSessions, setShowAllSessions] = useState(false);
   const isFree = (Form.useWatch('classType', form) || 'PAID') === 'FREE';
+  const capacity = Form.useWatch('capacity', form);
   const conflictIndexes = new Set(plan.conflicts.map((conflict) => conflict.session.index));
   const shown = showAllSessions ? plan.sessions : plan.sessions.slice(0, 5);
 
   return (
-    <Form layout="vertical" form={form} preserve initialValues={{ ...CLASS_FORM_DEFAULTS, enrollmentStart: lockClassType ? undefined : firstEnrollmentDay }}>
+    <Form layout="vertical" form={form} preserve initialValues={{
+      ...CLASS_FORM_DEFAULTS,
+      minimumEnrollment: managedEnrollment ? CLASS_FORM_DEFAULTS.minimumEnrollment : undefined,
+      enrollmentStart: lockClassType ? undefined : firstEnrollmentDay,
+    }}>
       <Card className="rounded-2xl shadow-sm border-gray-100 p-6">
         <Title level={4} className="!text-base !mb-6 !font-bold">Thông tin lớp học</Title>
 
@@ -86,7 +93,7 @@ export default function ClassConfigForm({ form, schedule, onScheduleChange, plan
               </Form.Item>
             </Col>
           )}
-          <Col xs={24} sm={isFree ? 24 : 12}>
+          <Col xs={24} sm={isFree && !managedEnrollment ? 24 : 12}>
             <Form.Item
               label="Sĩ số tối đa (học viên)"
               name="capacity"
@@ -98,6 +105,21 @@ export default function ClassConfigForm({ form, schedule, onScheduleChange, plan
               <InputNumber className="w-full rounded-lg" addonAfter="Học viên" min={1} />
             </Form.Item>
           </Col>
+          {managedEnrollment && (
+            <Col xs={24} sm={12}>
+              <Form.Item label="Sĩ số tối thiểu" name="minimumEnrollment" dependencies={['capacity']}
+                rules={[
+                  { required: true, type: 'integer', min: 1, message: 'Nhập sĩ số tối thiểu từ 1 học viên.' },
+                  ({ getFieldValue }) => ({
+                    validator: (_, value?: number) => value !== undefined && value > getFieldValue('capacity')
+                      ? Promise.reject(new Error('Sĩ số tối thiểu không được vượt sĩ số tối đa.'))
+                      : Promise.resolve(),
+                  }),
+                ]}>
+                <InputNumber className="w-full" min={1} max={capacity} precision={0} />
+              </Form.Item>
+            </Col>
+          )}
         </Row>
 
         <Row gutter={24}>
@@ -126,7 +148,11 @@ export default function ClassConfigForm({ form, schedule, onScheduleChange, plan
             </Form.Item>
           </Col>
           <Col xs={24} sm={12}>
-            <Form.Item
+            {managedEnrollment ? (
+              <Form.Item label="Hạn chót tuyển sinh" extra="Tự tính trước buổi học đầu tiên 24 giờ.">
+                <Input aria-label="Hạn chót tuyển sinh" value={plan.enrollmentCutoff?.format('HH:mm DD/MM/YYYY') ?? 'Chọn lịch học để tính hạn chốt'} readOnly />
+              </Form.Item>
+            ) : <Form.Item
               label="Hạn chót tuyển sinh"
               name="enrollmentEnd"
               dependencies={['enrollmentStart']}
@@ -136,7 +162,7 @@ export default function ClassConfigForm({ form, schedule, onScheduleChange, plan
               ]}
             >
               <DatePicker className="w-full rounded-lg" format="DD/MM/YYYY" placeholder="Chọn ngày" />
-            </Form.Item>
+            </Form.Item>}
           </Col>
         </Row>
 
@@ -164,7 +190,9 @@ export default function ClassConfigForm({ form, schedule, onScheduleChange, plan
 
         <Row gutter={24}>
           <Col xs={24} sm={12}>
-            <Form.Item
+            {standardSessionCount ? <Form.Item label="Tổng số buổi theo giáo trình chuẩn">
+              <Input value={standardSessionCount} readOnly />
+            </Form.Item> : <Form.Item
               label="Tổng số buổi của lớp"
               name="sessionCount"
               rules={[
@@ -173,7 +201,7 @@ export default function ClassConfigForm({ form, schedule, onScheduleChange, plan
               ]}
             >
               <InputNumber className="w-full rounded-lg" min={1} max={MAX_CLASS_SESSIONS} precision={0} addonAfter="buổi" />
-            </Form.Item>
+            </Form.Item>}
           </Col>
           <Col xs={24} sm={12}>
             <Form.Item
@@ -181,7 +209,7 @@ export default function ClassConfigForm({ form, schedule, onScheduleChange, plan
               name="startDate"
               dependencies={['enrollmentEnd']}
               extra="Có thể trùng ngày hạn chót tuyển sinh"
-              rules={[notBeforeField('enrollmentEnd', 'Không được trước hạn chót tuyển sinh')]}
+              rules={managedEnrollment ? [] : [notBeforeField('enrollmentEnd', 'Không được trước hạn chót tuyển sinh')]}
             >
               <DatePicker className="w-full rounded-lg" format="DD/MM/YYYY" placeholder="Chọn ngày" />
             </Form.Item>

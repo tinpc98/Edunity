@@ -145,7 +145,17 @@ describe("Creating and saving a DRAFT", () => {
 
     expect(res.statusCode).toBe(201);
     expect(res.body.data.status).toBe("DRAFT");
+    expect(res.body.data.minimumEnrollment).toBe(3);
     expect(res.body.data.pricingPolicyId).toBeNull();
+  });
+
+  test("the teacher can adjust the default minimum before opening within capacity", async () => {
+    const created = await create({ minimumEnrollment: 4 });
+    expect(created.statusCode).toBe(201);
+    expect(created.body.data.minimumEnrollment).toBe(4);
+    const url = `/teacher/classes/${created.body.data.id}`;
+    expect((await call(teacher, "patch", url, { minimumEnrollment: 21 })).statusCode).toBe(400);
+    expect((await call(teacher, "patch", url, { minimumEnrollment: 2 })).body.data.minimumEnrollment).toBe(2);
   });
 
   test("Admin lists new drafts and filters by tuition type before pagination", async () => {
@@ -372,7 +382,7 @@ describe("Submitting", () => {
     expect(res.statusCode).toBe(400);
     expect(res.body.error).toBe("CLASS_INCOMPLETE");
     expect(res.body.details.missing).toEqual(
-      ["description", "enrollmentStart", "enrollmentEnd", "startDate", "endDate", "schedule", "sessions"]
+      ["description", "enrollmentStart", "startDate", "endDate", "schedule", "sessions"]
     );
     // governance is never a reason to refuse a submission
     expect(res.body.details.pendingChecks.every((check) => check.blocksSubmit)).toBe(true);
@@ -513,6 +523,8 @@ describe("Approving", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.data.status).toBe("OPEN");
+    const firstSession = await Session.findOne({ classId: id }).sort({ startDatetime: 1 });
+    expect(new Date(res.body.data.enrollmentEnd).getTime()).toBe(firstSession.startDatetime.getTime() - DAY);
     expect(await auditsOf(id, "CLASS_APPROVED")).toBe(1);
     expect(await Notification.countDocuments({ userId: teacher._id, type: "CLASS_APPROVED" })).toBe(1);
     expect(JSON.stringify((await request(app).get("/api/classes")).body)).toContain(id);

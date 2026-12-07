@@ -854,7 +854,21 @@ describe("TIN-FIN-PR5 — Financial Safety Hardening (43 Mandatory Scenarios)", 
       const { student, teacher, admin, enrollment, campaign, cls } =
         await seedAcademicFixture(1200000);
 
-      // Create two distinct Scholarships & two PENDING ScholarshipUsages (200k + 300k = 500k)
+      const campaign2 = await ScholarshipCampaign.create({
+        createdBy: admin._id,
+        title: `Campaign2_${Date.now()}`,
+        targetBudget: toDec(50000000),
+        fundedAmount: toDec(10000000),
+        allocatedAmount: toDec(0),
+        usedAmount: toDec(0),
+        expectedSlots: 50,
+        awardAmountPerStudent: toDec(1000000),
+        status: "OPEN_FOR_FUNDING",
+        fundingStart: new Date(Date.now() - 3600000),
+        fundingEnd: new Date(Date.now() + 30 * 86400000),
+      });
+
+      // Create two distinct Scholarships (across 2 campaigns per BR-29 unique campaignId+studentId) & two PENDING ScholarshipUsages (200k + 300k = 500k)
       const [sch1, sch2] = await Scholarship.create([
         {
           studentId: student._id,
@@ -869,7 +883,7 @@ describe("TIN-FIN-PR5 — Financial Safety Hardening (43 Mandatory Scenarios)", 
         },
         {
           studentId: student._id,
-          campaignId: campaign._id,
+          campaignId: campaign2._id,
           applicationId: new mongoose.Types.ObjectId(),
           allocatedAmount: toDec(300000),
           remainingAmount: toDec(0),

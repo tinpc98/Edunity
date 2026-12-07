@@ -23,6 +23,7 @@ export default function ClassCard({
     title,
     teacher,
     rating,
+    ratingCount,
     sessionsCount,
     price,
     image,
@@ -76,8 +77,15 @@ export default function ClassCard({
           </div>
 
           <div className="flex items-center gap-1 text-[10px] font-semibold text-slate-400 shrink-0">
-            <StarFilled className="text-amber-400" />
-            {rating.toFixed(1)}
+            {ratingCount === 0 ? (
+              "Chưa có đánh giá"
+            ) : (
+              <>
+                <StarFilled className="text-amber-400" />
+                {rating.toFixed(1)}
+                {ratingCount !== undefined && ` (${ratingCount})`}
+              </>
+            )}
           </div>
         </div>
 

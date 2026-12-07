@@ -11,6 +11,13 @@ const student = [authMiddleware, requireRole("STUDENT")];
 const classroomMember = [authMiddleware, requireRole("STUDENT", "TEACHER")];
 const anyAuthenticatedRole = [authMiddleware, requireRole("STUDENT", "TEACHER", "ADMIN")];
 
+router.get("/demo-mode", anyAuthenticatedRole, controller.getDemoMode);
+router.put("/admin/demo-mode", admin, controller.configureDemoMode);
+router.post("/admin/demo-mode/prepare", admin, controller.prepareDemoSession);
+router.get("/admin/demo-mode/sessions", admin, controller.getDemoHistory);
+router.get("/admin/demo-mode/sessions/:id/participants", admin, controller.getDemoParticipants);
+router.post("/teacher/demo-mode/start", teacher, controller.reserveDemoSession);
+
 // Teacher — subject authorizations (TEA-07)
 router.get("/teacher/subject-authorizations", teacher, controller.listMySubjectAuthorizations);
 router.post("/teacher/subject-authorizations", teacher, controller.requestSubjectAuthorization);
@@ -23,6 +30,8 @@ router.get("/teacher/classes/:id", teacher, controller.getMyClass);
 router.patch("/teacher/classes/:id", teacher, controller.updateClass);
 router.post("/teacher/classes/:id/submit", teacher, controller.submitClass);
 router.get("/teacher/classes/:id/readiness", teacher, controller.getMyClassReadiness);
+router.get("/teacher/classes/:id/recommendation-status", teacher, controller.getMyClassRecommendationStatus);
+router.post("/teacher/classes/:id/enrollment-plan", teacher, controller.chooseClassEnrollmentPlan);
 router.get("/teacher/classes/:id/students", teacher, controller.getClassStudents);
 router.get("/teacher/classes/:id/planned-sessions", teacher, controller.getPlannedSessions);
 
@@ -37,7 +46,15 @@ router.patch("/teacher/sessions/:id", teacher, controller.updateSession);
 router.delete("/teacher/sessions/:id", teacher, controller.deleteSession);
 router.post("/teacher/sessions/:id/start", teacher, controller.startSession);
 router.post("/teacher/sessions/:id/end", teacher, controller.endSession);
+router.get("/teacher/sessions/:id/end-preview", teacher, controller.previewEndSession);
+router.get("/admin/session-early-ends", admin, controller.listEarlySessionEnds);
+router.post("/admin/session-early-ends/:id/review", admin, controller.reviewEarlySessionEnd);
 router.get("/teacher/sessions/:id/attendance", teacher, controller.getSessionAttendance);
+router.get("/teacher/sessions/:id/presence-checks", teacher, controller.listPresenceChecks);
+router.post("/teacher/sessions/:id/presence-checks", teacher, controller.openPresenceCheck);
+router.post("/teacher/sessions/:id/presence-checks/:checkId/close", teacher, controller.closePresenceCheck);
+router.get("/student/sessions/:id/presence-checks/active", student, controller.getActivePresenceCheck);
+router.post("/student/sessions/:id/presence-checks/:checkId/confirm", student, controller.confirmPresenceCheck);
 router.post("/teacher/sessions/:id/attendance/:attendanceId/corrections", teacher, controller.requestAttendanceCorrection);
 router.get("/student/sessions/:id/attendance", student, controller.getMyAttendance);
 router.get("/admin/attendance-corrections", admin, controller.listAttendanceCorrections);
@@ -74,6 +91,7 @@ router.get("/admin/classes/pending", admin, controller.listPendingClasses);
 router.get("/admin/classes/:id", admin, controller.getClassForReview);
 router.get("/admin/classes/:id/readiness", admin, controller.getClassReadiness);
 router.post("/admin/classes/:id/approve", admin, controller.approveClass);
+router.post("/admin/classes/:id/enrollment-plan/:planId/review", admin, controller.reviewClassEnrollmentPlan);
 router.post("/admin/classes/:id/reject", admin, controller.rejectClass);
 router.post("/admin/classes/:id/request-changes", admin, controller.requestChanges);
 router.delete("/admin/classes/:id", admin, controller.deleteClass);

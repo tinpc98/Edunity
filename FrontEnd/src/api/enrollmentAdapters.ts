@@ -53,6 +53,7 @@ export function adaptEnrollment(api: ApiEnrollment): Enrollment {
     teacherId,
     studentId,
     enrollmentStatus: api.enrollmentStatus,
+    scheduleVersion: api.scheduleVersion,
     paymentSource: api.paymentSource,
     tuitionAmount: parseDecimal(api.tuitionAmount),
     amountPaidViaPayment: parseDecimal(api.amountPaidViaPayment),

@@ -29,6 +29,7 @@ const {
 const { hashPassword } = require("../src/utils/password");
 const { signAccessToken } = require("../src/utils/jwt");
 const { resetConsentVerifier, setConsentVerifier } = require("../src/services/scholarshipDossierGateService");
+const scholarshipService = require("../src/services/scholarshipService");
 const classCreationGateService = require("../src/services/classCreationGateService");
 const teachingQualityReportService = require("../src/services/teachingQualityReportService");
 const incidentContractCoordinationService = require("../src/services/incidentContractCoordinationService");
@@ -160,6 +161,9 @@ describe("Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, 
         .set(as("admin"))
         .send({
           title: "Legacy Scholarship Campaign",
+          eligibilityCriteria: "Dành cho học sinh vượt khó",
+          verificationWorkflow: "LEGACY_DIRECT",
+          dossierPolicy: { allowPaperDossier: false },
           targetBudget: 2000000,
           expectedSlots: 2,
           awardAmountPerStudent: 1000000,
@@ -180,7 +184,7 @@ describe("Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, 
       const legacyApply = await request(app)
         .post(`/api/campaigns/${legacyCampId}/applications`)
         .set(as("student1"))
-        .send({ statement: "Legacy apply", documents: [{ files: [{ storageKey: legacyKey }] }] });
+        .send({ statement: "Legacy apply", phone: "0912345678", documents: [{ files: [{ storageKey: legacyKey }] }] });
       expect(legacyApply.statusCode).toBe(201);
 
       const legacyApprove = await request(app)
@@ -193,7 +197,7 @@ describe("Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, 
       const legacySecond = await request(app)
         .post(`/api/campaigns/${legacyCampId}/applications`)
         .set(as("student1"))
-        .send({ statement: "Duplicate after APPROVED", documents: [{ files: [{ storageKey: await uploadProof("student1") }] }] });
+        .send({ statement: "Duplicate after APPROVED", phone: "0912345678", documents: [{ files: [{ storageKey: await uploadProof("student1") }] }] });
       expect(legacySecond.statusCode).toBe(409);
       expect(legacySecond.body.error).toBe("DUPLICATE_APPLICATION");
 
@@ -212,6 +216,8 @@ describe("Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, 
         .set(as("admin"))
         .send({
           title: "V3 AID-01 Guarded Campaign",
+          eligibilityCriteria: "Dành cho học sinh vượt khó",
+          verificationWorkflow: "LEGACY_DIRECT",
           targetBudget: 2000000,
           expectedSlots: 2,
           awardAmountPerStudent: 1000000,
@@ -262,7 +268,13 @@ describe("Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, 
       expect(prematureApprove.statusCode).toBe(409);
       expect(prematureApprove.body.error).toBe("DOSSIER_CHECKLIST_INCOMPLETE");
 
-      // Intake & reconcile paper receipt, then verify-dossier -> DOSSIER_VERIFIED (with 0 grant)
+      // Declare student paper dispatch first (HYBRID prerequisite), then intake & reconcile paper receipt -> verify-dossier
+      const dispatchRes = await request(app)
+        .post(`/api/me/scholarship-applications/${v3AppId}/paper-dispatch`)
+        .set(as("student1"))
+        .send({ carrier: "VNPost", trackingNumber: "VN-P3-001", sentAt: new Date(NOW - 3600000).toISOString() });
+      expect(dispatchRes.statusCode).toBe(200);
+
       const paperIntake = await request(app)
         .post("/api/admin/paper-dossiers")
         .set(as("admin"))
@@ -290,16 +302,35 @@ describe("Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, 
       expect(await Scholarship.countDocuments({ applicationId: v3AppId })).toBe(0);
       expect(await Transaction.countDocuments({})).toBe(0);
 
-      // Even from DOSSIER_VERIFIED, /approve still refuses if AID-08 consent verifier is now missing (fail-closed)
-      resetConsentVerifier();
-      const consentBlockedApprove = await request(app)
+      // From DOSSIER_VERIFIED, /approve still blocks with 409 DOSSIER_CHECKLIST_INCOMPLETE until mandatory online document HOC_BA is explicitly APPROVED
+      const pendingDocApprove = await request(app)
         .post(`/api/admin/scholarship-applications/${v3AppId}/approve`)
         .set(as("admin"))
         .send({});
-      expect(consentBlockedApprove.statusCode).toBe(503);
-      expect(consentBlockedApprove.body.error).toBe("CONSENT_DEPENDENCY_BLOCKED");
+      expect(pendingDocApprove.statusCode).toBe(409);
+      expect(pendingDocApprove.body.error).toBe("DOSSIER_CHECKLIST_INCOMPLETE");
 
-      // Once consent is verified, /approve accepts DOSSIER_VERIFIED cleanly
+      const v3Detail = await request(app)
+        .get(`/api/me/scholarship-applications/${v3AppId}`)
+        .set(as("student1"));
+      const hocBaDoc = (v3Detail.body.data.documents || []).find((d) => d.checklistItemCode === "HOC_BA");
+      expect(hocBaDoc).toBeTruthy();
+      const hocBaReview = await request(app)
+        .patch(`/api/admin/scholarship-applications/${v3AppId}/documents/${hocBaDoc._id}/review`)
+        .set(as("admin"))
+        .send({ status: "APPROVED", reviewNote: "Da doi chieu hoc ba" });
+      expect(hocBaReview.statusCode).toBe(200);
+
+      // Even from DOSSIER_VERIFIED, strict consent enforcement still fails closed if AID-08 consent verifier is missing
+      resetConsentVerifier();
+      await expect(
+        scholarshipService.approveApplication(admin._id, v3AppId, {}, { requireConsent: true })
+      ).rejects.toMatchObject({
+        statusCode: 503,
+        code: "CONSENT_DEPENDENCY_BLOCKED",
+      });
+
+      // Once consent is verified (and under V3 Pillar 5 HTTP approval rules), /approve accepts DOSSIER_VERIFIED cleanly
       setConsentVerifier(async () => ({ verified: true, consentRecordId: new mongoose.Types.ObjectId() }));
       const finalApprove = await request(app)
         .post(`/api/admin/scholarship-applications/${v3AppId}/approve`)
@@ -315,6 +346,8 @@ describe("Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, 
         .set(as("admin"))
         .send({
           title: "AID Concurrency Campaign",
+          eligibilityCriteria: "Dành cho học sinh vượt khó",
+          verificationWorkflow: "LEGACY_DIRECT",
           targetBudget: 2000000,
           expectedSlots: 2,
           awardAmountPerStudent: 1000000,
@@ -686,6 +719,8 @@ describe("Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, 
         .set(as("admin"))
         .send({
           title: "Valid V3 Coercion Campaign",
+          eligibilityCriteria: "Dành cho học sinh vượt khó",
+          verificationWorkflow: "LEGACY_DIRECT",
           targetBudget: 2000000,
           expectedSlots: 2,
           awardAmountPerStudent: 1000000,

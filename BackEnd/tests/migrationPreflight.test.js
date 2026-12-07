@@ -10,7 +10,7 @@ const {
   serializeToEJSON,
   deserializeFromEJSON,
 } = require("../scripts/migrationPreflight");
-const { GRADE_LEVELS, COURSE_LEVELS } = require("../src/models/constants");
+const { GRADE_LEVELS, COURSE_LEVELS, SCHOLARSHIP_APPLICATION_STATUSES } = require("../src/models/constants");
 
 describe("TASK G0-03: Migration Plan, Preflight Auditing & Safe Halt Circuit Breaker", () => {
   // =========================================================================
@@ -79,12 +79,12 @@ describe("TASK G0-03: Migration Plan, Preflight Auditing & Safe Halt Circuit Bre
         status: { $in: ["PENDING_ADMIN_APPROVAL", "APPROVED"] },
       });
 
-      // Scholarship Application: active & approved dossier statuses aligned with ScholarshipApplication model
+      // Scholarship Application: active & historical statuses aligned with BR-29 ScholarshipApplication model
       const appSpec = UNIQUE_INDEX_SPECS.find(
-        (s) => s.collection === "scholarshipapplications" && s.indexName === "studentId_1_campaignId_1"
+        (s) => s.collection === "scholarshipapplications" && s.indexName === "one_application_per_student_campaign"
       );
       expect(appSpec.partialFilterExpression).toEqual({
-        status: { $in: ["DRAFT", "SUBMITTED", "NEED_MORE_INFORMATION", "DOSSIER_VERIFIED", "APPROVED"] },
+        status: { $in: SCHOLARSHIP_APPLICATION_STATUSES },
       });
     });
   });

@@ -827,6 +827,14 @@ describe("PAY-03: Idempotency & Concurrency Safety", () => {
       .mockResolvedValueOnce(completedContribution);
 
     jest.spyOn(SponsorContribution, "updateOne").mockResolvedValueOnce({ modifiedCount: 1 });
+    const campaignFindSpy = jest.spyOn(ScholarshipCampaign, "findById").mockReturnValue({
+      session: jest.fn().mockResolvedValue({
+        _id: campaignId,
+        isDeleted: false,
+        status: "OPEN_FOR_FUNDING",
+        fundingReconciledAt: null,
+      }),
+    });
     const campaignUpdateSpy = jest.spyOn(ScholarshipCampaign, "updateOne").mockResolvedValueOnce({ modifiedCount: 1 });
     const txCreateSpy = jest.spyOn(Transaction, "create").mockResolvedValueOnce([]);
     const consoleSpy = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -852,6 +860,7 @@ describe("PAY-03: Idempotency & Concurrency Safety", () => {
     expect(txCreateSpy).toHaveBeenCalledTimes(1);
 
     consoleSpy.mockRestore();
+    campaignFindSpy.mockRestore();
     SponsorContribution.findOne.mockRestore();
     SponsorContribution.updateOne.mockRestore();
     campaignUpdateSpy.mockRestore();

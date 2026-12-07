@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Tooltip, Avatar, Tag, Popconfirm } from "antd";
+import { Tooltip, Avatar, Tag } from "antd";
 import {
   AudioOutlined,
   AudioMutedOutlined,
@@ -194,22 +194,15 @@ export default function DevClassroom({
 
         {/* Teacher-only: End Session Button */}
         {isTeacher && onEndSession && (
-          <Popconfirm
-            title="Kết thúc buổi học cho tất cả mọi người?"
-            description="Buổi học sẽ chuyển sang trạng thái COMPLETED và chốt danh sách điểm danh."
-            onConfirm={onEndSession}
-            okText="Kết thúc"
-            cancelText="Hủy"
-            okButtonProps={{ danger: true, loading: isEndingSession }}
+          <button
+            type="button"
+            disabled={isEndingSession}
+            onClick={onEndSession}
+            className="px-5 h-12 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors shadow-lg shadow-rose-600/30"
           >
-            <button
-              type="button"
-              className="px-5 h-12 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors shadow-lg shadow-rose-600/30"
-            >
-              <PoweroffOutlined />
-              <span>Kết thúc buổi học</span>
-            </button>
-          </Popconfirm>
+            <PoweroffOutlined />
+            <span>Kết thúc buổi học</span>
+          </button>
         )}
       </div>
     </div>

@@ -10,7 +10,7 @@ import {
   AppstoreOutlined,
 } from '@ant-design/icons';
 import { AdminPageHero, AdminFilterBar, AdminFilterField, AdminTableCard } from '../../../components/admin';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ROUTES } from '../../../routes/routePaths';
 import { classService, classKeys } from '../../../services/class.service';
@@ -19,12 +19,14 @@ import { CLASS_STATUS_LABELS, CLASS_STATUS_COLORS } from '../../../types/class';
 
 export default function AdminClassesPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<'pending' | 'all'>('all');
   const [pendingPage, setPendingPage] = useState(1);
   const [allPage, setAllPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<ClassStatus | 'all'>('all');
   const [classTypeFilter, setClassTypeFilter] = useState<ClassType | 'all'>('all');
+  const [planFilter, setPlanFilter] = useState<'all' | 'PENDING'>(searchParams.get('enrollmentPlanStatus') === 'PENDING' ? 'PENDING' : 'all');
 
   const queryClient = useQueryClient();
   const [deleteTargetClass, setDeleteTargetClass] = useState<ClassModel | null>(null);
@@ -76,6 +78,7 @@ export default function AdminClassesPage() {
     search: searchTerm.trim() || undefined,
     status: statusFilter === 'all' ? undefined : statusFilter,
     classType: classTypeFilter === 'all' ? undefined : classTypeFilter,
+    enrollmentPlanStatus: planFilter === 'all' ? undefined : planFilter,
   };
   const { 
     data: allData, 
@@ -101,6 +104,7 @@ export default function AdminClassesPage() {
           <div className="text-xs text-gray-400 mt-0.5">
             Khóa: <span className="text-teal-700 font-medium">{record.courseTitle}</span>
           </div>
+          {record.enrollmentPlan?.status === 'PENDING' && <Tag color="processing" className="mt-1">Chờ duyệt dời lịch</Tag>}
         </div>
       ),
     },
@@ -190,6 +194,14 @@ export default function AdminClassesPage() {
         title="Quản lý lớp học"
         crumb="Lớp học"
         description="Giám sát, theo dõi và phê duyệt mở lớp trực tuyến từ các giảng viên."
+        extra={
+          <Button
+            onClick={() => navigate("/admin/demo-mode")}
+            className="rounded-xl font-semibold border-[#D6E5E2] text-[#0F766E] hover:!border-[#0D9488] hover:!text-[#0F766E]"
+          >
+            Quản lý lớp demo
+          </Button>
+        }
       />
 
       {/* Main Tabs */}
@@ -242,9 +254,9 @@ export default function AdminClassesPage() {
                 <div>
                   <AdminFilterBar
                     title="Bộ lọc lớp học"
-                    gridClassName="md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_200px_180px_auto]"
-                    hasFilter={searchTerm !== '' || statusFilter !== 'all' || classTypeFilter !== 'all'}
-                    onReset={() => { setSearchTerm(''); setStatusFilter('all'); setClassTypeFilter('all'); setAllPage(1); }}
+                    gridClassName="md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_160px_150px_190px_auto]"
+                    hasFilter={searchTerm !== '' || statusFilter !== 'all' || classTypeFilter !== 'all' || planFilter !== 'all'}
+                    onReset={() => { setSearchTerm(''); setStatusFilter('all'); setClassTypeFilter('all'); setPlanFilter('all'); setAllPage(1); }}
                   >
                     <AdminFilterField label="Tìm kiếm">
                     <Input
@@ -275,6 +287,13 @@ export default function AdminClassesPage() {
                         { value: 'FREE', label: 'Miễn phí' },
                         { value: 'PAID', label: 'Có phí' },
                       ]}
+                    />
+                    </AdminFilterField>
+                    <AdminFilterField label="Dời lịch">
+                    <Select
+                      value={planFilter}
+                      onChange={(v) => { setPlanFilter(v); setAllPage(1); }}
+                      options={[{ value: 'all', label: 'Tất cả lớp' }, { value: 'PENDING', label: 'Chờ duyệt dời lịch' }]}
                     />
                     </AdminFilterField>
                   </AdminFilterBar>

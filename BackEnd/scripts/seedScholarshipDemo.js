@@ -1888,15 +1888,6 @@ async function seedDualDemoCampaigns(options = {}) {
       order: 4,
     },
     {
-      code: "POVERTY_CERT",
-      label: "Giấy chứng nhận hộ nghèo / cận nghèo",
-      sourceField: "HAS_POVERTY_CERTIFICATE",
-      matchValue: "true",
-      points: 4,
-      enabled: true,
-      order: 5,
-    },
-    {
       code: "GRADE_12",
       label: "Học sinh Lớp 12 cuối cấp",
       sourceField: "GRADE_LEVEL",
@@ -1904,7 +1895,7 @@ async function seedDualDemoCampaigns(options = {}) {
       points: 10,
       exclusiveGroup: "GRADE_LEVEL_GROUP",
       enabled: true,
-      order: 6,
+      order: 5,
     },
     {
       code: "GRADE_11",
@@ -2379,15 +2370,6 @@ async function seedDualDemoCampaigns(options = {}) {
       order: 4,
     },
     {
-      code: "POVERTY_CERT",
-      label: "Giấy chứng nhận hộ nghèo / cận nghèo",
-      sourceField: "HAS_POVERTY_CERTIFICATE",
-      matchValue: "true",
-      points: 5,
-      enabled: true,
-      order: 5,
-    },
-    {
       code: "GRADE_12",
       label: "Học sinh Lớp 12",
       sourceField: "GRADE_LEVEL",
@@ -2395,7 +2377,7 @@ async function seedDualDemoCampaigns(options = {}) {
       points: 8,
       exclusiveGroup: "GRADE_LEVEL_GROUP",
       enabled: true,
-      order: 6,
+      order: 5,
     },
   ];
 

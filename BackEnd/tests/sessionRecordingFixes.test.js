@@ -228,7 +228,7 @@ describe("Recording & lifecycle fixes (L01-L10)", () => {
     const session = await createLiveSession();
     await request(app).post(`/api/sessions/${session._id}/join`).set(as(teacher));
     await start(session);
-    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
 
     let saved = await Session.findById(session._id).lean();
     expect(saved.recording.status).toBe("PROCESSING");
@@ -289,7 +289,7 @@ describe("Recording & lifecycle fixes (L01-L10)", () => {
     expect(join.status).toBe(200);
     expect((await start(session)).status).toBe(200);
 
-    const end = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher));
+    const end = await request(app).post(`/api/teacher/sessions/${session._id}/end`).set(as(teacher)).send({ reason: "Lesson content completed." });
     expect(end.status).toBe(200);
     expect(stopped).toEqual(["EG_END"]);
 

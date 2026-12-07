@@ -1,7 +1,7 @@
 const mongoose = require("mongoose");
 const request = require("supertest");
 const app = require("../src/app");
-const { connectDB, disconnectDB, clearDB } = require("./helpers/db");
+const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 const {
   User,
   VerificationOrganization,
@@ -41,6 +41,7 @@ describe("EDUNITY V3 — Prompt 05.1: Concurrency, Fault Injection & Final Harde
   beforeAll(async () => {
     await connectDB();
     await clearDB();
+    await syncIndexes();
 
     pwd = await hashPassword("StrongPass@123");
 
@@ -361,13 +362,9 @@ describe("EDUNITY V3 — Prompt 05.1: Concurrency, Fault Injection & Final Harde
 
       // Clean up: unlock the batch for next tests before assertions to prevent cascading failures
       if (fulfilled.length > 0 && fulfilled[0].value?._id) {
-        try {
-          await awardService.unlockOrCancelAwardBatch(adminUser1._id, fulfilled[0].value._id, {
-            reason: "Hủy đợt sau bài kiểm tra concurrency",
-          });
-        } catch {
-          // ignore cleanup error
-        }
+        await awardService.unlockOrCancelAwardBatch(adminUser1._id, fulfilled[0].value._id, {
+          reason: "Hủy đợt sau bài kiểm tra concurrency",
+        });
       }
 
       expect(fulfilled.length).toBe(1);

@@ -3,6 +3,7 @@ import type {
   ApiClass,
   ClassModel,
   ClassReadiness,
+  ClassRecommendationStatus,
   ClassAvailability,
   CreateClassPayload,
   UpdateClassPayload,
@@ -12,6 +13,7 @@ import type {
   ClassStudentRosterItem,
   ClassStatus,
   ClassType,
+  EnrollmentPlanAction,
 } from "../types/class";
 import {
   adaptClassFromApi,
@@ -42,6 +44,7 @@ export const classKeys = {
   // Nested under each detail key, so invalidating the detail refreshes its readiness too
   teacherReadiness: (id: string) => ["classes", "teacher", "detail", id, "readiness"] as const,
   adminReadiness: (id: string) => ["classes", "admin", "detail", id, "readiness"] as const,
+  teacherRecommendation: (id: string) => ["classes", "teacher", "detail", id, "recommendation"] as const,
 };
 
 interface AdminClassListParams {
@@ -50,6 +53,7 @@ interface AdminClassListParams {
   search?: string;
   status?: ClassStatus;
   classType?: ClassType;
+  enrollmentPlanStatus?: 'PENDING';
 }
 
 function buildQueryString(params: Record<string, any>): string {
@@ -147,6 +151,20 @@ export const classService = {
 
   async getMyClassReadiness(classId: string): Promise<ClassReadiness> {
     return apiClient<ClassReadiness>(`/teacher/classes/${classId}/readiness`);
+  },
+
+  async getMyClassRecommendationStatus(classId: string): Promise<ClassRecommendationStatus> {
+    return apiClient<ClassRecommendationStatus>(`/teacher/classes/${classId}/recommendation-status`);
+  },
+
+  async chooseEnrollmentPlan(classId: string, payload: {
+    action: EnrollmentPlanAction; reason?: string; proposedFirstSessionAt?: string; proposedEnrollmentEnd?: string;
+  }) {
+    return apiClient(`/teacher/classes/${classId}/enrollment-plan`, { method: "POST", body: JSON.stringify(payload) });
+  },
+
+  async reviewEnrollmentPlan(classId: string, planId: string, payload: { decision: "APPROVE" | "REJECT"; reviewNote?: string }) {
+    return apiClient(`/admin/classes/${classId}/enrollment-plan/${planId}/review`, { method: "POST", body: JSON.stringify(payload) });
   },
 
   async getClassStudents(classId: string, status?: string): Promise<ClassStudentRosterItem[]> {
