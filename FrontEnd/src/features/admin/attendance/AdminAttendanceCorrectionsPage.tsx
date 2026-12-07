@@ -91,6 +91,7 @@ export default function AdminAttendanceCorrectionsPage() {
             <div><strong>{selected.correctionRequest.requestedBy?.teacherProfile?.fullName || "Giáo viên"}</strong></div>
             <div className="whitespace-pre-wrap break-words">{selected.correctionRequest.reason}</div>
             <Space wrap>
+              {selected.sessionId?.isDemo && <Tag color="cyan">Demo</Tag>}
               <Tag>Đang ghi nhận: {ATTENDANCE_STATUS_LABELS[selected.attendanceStatus]}</Tag>
               <Tag color="blue">Đề xuất: {ATTENDANCE_STATUS_LABELS[selected.correctionRequest.requestedStatus]}</Tag>
               {selected.attendancePercentage != null && <Tag>LiveKit ghi nhận {selected.attendancePercentage}%</Tag>}

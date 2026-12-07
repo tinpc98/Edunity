@@ -182,6 +182,7 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
     [40, true, true, "PENDING"],
   ])("applies early end policy when %i minutes remain", async (minutes, needsReason, sendsNotices, reviewStatus) => {
     const lesson = await createActiveSession(minutes);
+    await Class.updateOne({ _id: cls._id }, { $set: { teacherId: teacherOther._id, teacherName: teacherOther.teacherProfile.fullName } });
     const endPath = `/api/teacher/sessions/${lesson._id}/end`;
     const previewPath = `${endPath}-preview`;
     const preview = await request(app).get(previewPath).set(as(teacher));
@@ -216,10 +217,12 @@ describe("TIN-05A: Session End Data Integrity, Idempotency & Lifecycle Test Suit
       );
       expect(studentNotices.every(({ content }) => !content.includes(reason))).toBe(true);
       expect(String(notices.find(({ type }) => type === "ADMIN_SESSION_ENDED_EARLY").userId)).toBe(String(admin._id));
+      expect(notices.find(({ type }) => type === "ADMIN_SESSION_ENDED_EARLY").content).toContain(teacher.teacherProfile.fullName);
     }
     if (!reviewStatus) return;
     const [entry] = entries;
     expect(entry).toMatchObject({
+      teacherName: teacher.teacherProfile.fullName,
       reviewStatus, reasonRequired: needsReason, notifiedAdminCount: sendsNotices ? 1 : 0,
       notifiedStudentCount: sendsNotices ? 3 : 0,
     });

@@ -1,21 +1,20 @@
 const mongoose = require("mongoose");
-const { Enrollment, Session, SessionPresenceCheck, SessionPresenceInterval } = require("../models");
+const { Enrollment, Session, SessionPresenceCheck, SessionPresenceInterval, User } = require("../models");
+const demoAccess = require("./demoAccess");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { assertId, paged } = require("../utils/http");
 const { freshPresenceFilter } = require("./sessionPresenceService");
 
 const liveStates = ["LIVE", "GRACE_PERIOD"];
 const isLive = (lesson) => lesson.status === "IN_PROGRESS" && liveStates.includes(lesson.roomState);
-const eligible = (lesson, studentId, dbSession = null) => Enrollment.exists({
-  classId: lesson.classId, studentId, enrollmentStatus: "CONFIRMED",
-  ...(lesson.scheduleVersion > 0 && { scheduleVersion: lesson.scheduleVersion }),
-}).session(dbSession);
+const eligible = (lesson, studentId, dbSession = null) => demoAccess.studentEligible(lesson, studentId, { dbSession, schedule: true });
 
 async function getLesson(sessionId, teacherId) {
   assertId(sessionId, "Session not found", "SESSION_NOT_FOUND");
   const lesson = await Session.findById(sessionId).lean();
   if (!lesson) throw new AppError("Session not found", "SESSION_NOT_FOUND", 404);
   if (teacherId && String(lesson.teacherId) !== String(teacherId)) throw FORBIDDEN("Bạn không quản lý buổi học này.");
+  if (teacherId && lesson.isDemo) await demoAccess.assertController(lesson, teacherId);
   return lesson;
 }
 
@@ -55,7 +54,10 @@ async function open(teacherId, sessionId) {
       sessionId: current._id, role: "STUDENT", ...freshPresenceFilter(now),
     }).select("userId").session(dbSession).lean();
     const studentIds = [...new Set(connections.map(({ userId }) => String(userId)))];
-    const enrollments = await Enrollment.find({
+    const enrollments = current.isDemo
+      ? (await User.find({ _id: { $in: studentIds }, role: "STUDENT", status: "ACTIVE", isDeleted: { $ne: true } })
+        .select("_id").session(dbSession).lean()).map(({ _id }) => ({ studentId: _id }))
+      : await Enrollment.find({
       classId: current.classId, studentId: { $in: studentIds }, enrollmentStatus: "CONFIRMED",
       ...(current.scheduleVersion > 0 && { scheduleVersion: current.scheduleVersion }),
     }).select("studentId").session(dbSession).lean();

@@ -11,6 +11,13 @@ const student = [authMiddleware, requireRole("STUDENT")];
 const classroomMember = [authMiddleware, requireRole("STUDENT", "TEACHER")];
 const anyAuthenticatedRole = [authMiddleware, requireRole("STUDENT", "TEACHER", "ADMIN")];
 
+router.get("/demo-mode", anyAuthenticatedRole, controller.getDemoMode);
+router.put("/admin/demo-mode", admin, controller.configureDemoMode);
+router.post("/admin/demo-mode/prepare", admin, controller.prepareDemoSession);
+router.get("/admin/demo-mode/sessions", admin, controller.getDemoHistory);
+router.get("/admin/demo-mode/sessions/:id/participants", admin, controller.getDemoParticipants);
+router.post("/teacher/demo-mode/start", teacher, controller.reserveDemoSession);
+
 // Teacher — subject authorizations (TEA-07)
 router.get("/teacher/subject-authorizations", teacher, controller.listMySubjectAuthorizations);
 router.post("/teacher/subject-authorizations", teacher, controller.requestSubjectAuthorization);

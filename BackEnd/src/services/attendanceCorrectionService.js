@@ -1,11 +1,12 @@
 const { Types } = require("mongoose");
-const { Enrollment, Session, SessionAttendance, SessionPresenceCheck } = require("../models");
+const { Session, SessionAttendance, SessionPresenceCheck } = require("../models");
 const { AppError } = require("../utils/errors");
 const { assertId, paged, validationError } = require("../utils/http");
 const { getVerifiedTeacher } = require("./teacherClassService");
 const { getOwnSession } = require("./sessionService");
 const { computeStudentAttendance } = require("./sessionPresenceService");
 const { notify, notifyAdmins } = require("./notificationService");
+const demoAccess = require("./demoAccess");
 
 const correctableStatuses = ["PRESENT", "LATE", "ABSENT", "EXCUSED"];
 const statusLabels = { PRESENT: "Có mặt", LATE: "Vào muộn", ABSENT: "Vắng", EXCUSED: "Vắng có phép" };
@@ -28,17 +29,13 @@ const requiredNote = (input, field) => {
 
 const requestCorrection = async (teacherId, sessionId, attendanceId, body = {}) => {
   await getVerifiedTeacher(teacherId);
-  const session = await getOwnSession(teacherId, sessionId);
+  const session = await getOwnSession(teacherId, sessionId, true);
   assertId(attendanceId, "Attendance record not found", "ATTENDANCE_NOT_FOUND");
   const reason = requiredNote(body.reason, "reason");
   if (!correctableStatuses.includes(body.requestedStatus)) throw validationError("Invalid attendance status");
 
   const attendance = await SessionAttendance.findOne({ _id: attendanceId, sessionId: session._id }).lean();
-  if (!attendance || !(await Enrollment.exists({
-    classId: session.classId,
-    studentId: attendance.studentId,
-    enrollmentStatus: { $in: ["CONFIRMED", "COMPLETED"] },
-  }))) throw notFound();
+  if (!attendance || !await demoAccess.studentEligible(session, attendance.studentId, { allowCompleted: true })) throw notFound();
   requireFinalAttendance(session, attendance);
 
   const request = {
@@ -68,7 +65,7 @@ const listCorrections = async (query, paging) => {
   const [items, total] = await Promise.all([
     SessionAttendance.find(filter)
       .select("sessionId classId studentId attendanceStatus attendancePercentage earlyEndReviewRequired correctionRequest +correctionHistory")
-      .populate("sessionId", "title startDatetime")
+      .populate("sessionId", "title startDatetime isDemo")
       .populate("classId", "className")
       .populate("studentId", "studentProfile.fullName")
       .populate("correctionRequest.requestedBy", "teacherProfile.fullName")

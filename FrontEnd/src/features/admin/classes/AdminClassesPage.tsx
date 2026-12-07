@@ -196,6 +196,7 @@ export default function AdminClassesPage() {
         description="Giám sát, theo dõi và phê duyệt mở lớp trực tuyến từ các giảng viên."
       />
 
+      <div><Button onClick={() => navigate("/admin/demo-mode")}>Quản lý lớp demo</Button></div>
       {/* Main Tabs */}
       <AdminTableCard>
         <Tabs

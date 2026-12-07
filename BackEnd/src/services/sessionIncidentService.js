@@ -284,6 +284,7 @@ const recordOrEscalateTeacherViolation = async ({
   absenceDurationSeconds = 0,
   note = null,
 }) => {
+  if (session.isDemo) return null;
   const existing = await TeacherViolation.findOne({
     sessionId: session._id,
     teacherId: session.teacherId,
@@ -506,6 +507,7 @@ const submitIncidentReport = async (teacherId, sessionId, body) => {
   const session = await Session.findById(sessionId);
   if (!session)
     throw new AppError("Session not found", "SESSION_NOT_FOUND", 404);
+  if (session.isDemo) throw FORBIDDEN("Buổi demo không tạo hồ sơ sự cố của lớp chính thức.");
   if (session.teacherId.toString() !== teacherId.toString()) {
     throw FORBIDDEN("You can only report incidents for your own sessions");
   }
@@ -744,6 +746,7 @@ const requestSessionReschedule = async (teacherId, sessionId, body) => {
   const session = await Session.findById(sessionId);
   if (!session)
     throw new AppError("Session not found", "SESSION_NOT_FOUND", 404);
+  if (session.isDemo) throw FORBIDDEN("Buổi demo không dùng quy trình học bù của lớp chính thức.");
   if (session.teacherId.toString() !== teacherId.toString()) {
     throw FORBIDDEN("You can only reschedule your own sessions");
   }

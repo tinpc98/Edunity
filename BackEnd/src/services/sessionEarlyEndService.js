@@ -31,12 +31,15 @@ const validate = (scheduledEndAt, now, input) => {
 const record = async (lesson, cls, students, policy, session) => {
   if (!policy) return;
   const { earlyByMs, reason, reasonRequired, notifyRequired, reviewRequired, scheduledEndAt, serverNow } = policy;
+  const teacher = await User.findById(lesson.teacherId).select("teacherProfile.fullName").session(session).lean();
+  const teacherName = teacher?.teacherProfile?.fullName ||
+    (String(cls.teacherId) === String(lesson.teacherId) ? cls.teacherName : undefined);
   const admins = notifyRequired ? await User.find({
     role: "ADMIN", status: "ACTIVE", isDeleted: { $ne: true },
   }).select("_id").session(session).lean() : [];
   const recipients = notifyRequired ? [...new Set(students.map(({ studentId }) => String(studentId)))] : [];
   await SessionEarlyEnd.create([{
-    sessionId: lesson._id, classId: lesson.classId, teacherId: lesson.teacherId, teacherName: cls.teacherName,
+    sessionId: lesson._id, classId: lesson.classId, teacherId: lesson.teacherId, teacherName,
     className: cls.className || lesson.className, sessionTitle: lesson.title, source: "TEACHER_MANUAL",
     scheduledEndAt, actualEndAt: serverNow, earlyByMs, reason, reasonRequired,
     notifiedAt: notifyRequired ? serverNow : undefined, notifiedStudentCount: recipients.length, notifiedAdminCount: admins.length,
@@ -51,7 +54,7 @@ const record = async (lesson, cls, students, policy, session) => {
   const actualEndLabel = serverNow.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
   for (const admin of admins) {
     await notify(admin._id, reviewRequired ? "Buổi kết thúc sớm cần xem xét" : "Giáo viên kết thúc buổi học sớm",
-      `${cls.teacherName || "Giáo viên"}. ${description} Giờ kết thúc thực tế: ${actualEndLabel}. Lý do: ${reason}`,
+      `${teacherName || "Giáo viên"}. ${description} Giờ kết thúc thực tế: ${actualEndLabel}. Lý do: ${reason}`,
       "ADMIN_SESSION_ENDED_EARLY", options("admin"));
   }
 };

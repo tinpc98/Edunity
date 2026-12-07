@@ -44,7 +44,7 @@ const runSessionLifecycleJob = async (referenceNow = new Date()) => {
       startDatetime: { $lte: now },
       $or: [
         { status: { $in: ["IN_PROGRESS", "INTERRUPTED"] } },
-        { status: { $in: ["SCHEDULED", "WAITING"] }, endDatetime: { $gte: graceStart } },
+        { isDemo: { $ne: true }, status: { $in: ["SCHEDULED", "WAITING"] }, endDatetime: { $gte: graceStart } },
       ],
     })
       .select("_id classId status")

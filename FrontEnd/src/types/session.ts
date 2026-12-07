@@ -132,7 +132,7 @@ export interface AttendanceCorrection extends AttendanceCorrectionResult {
 
 export interface AdminAttendanceCorrection {
   _id: string;
-  sessionId?: { title: string; startDatetime: string } | null;
+  sessionId?: { title: string; startDatetime: string; isDemo?: boolean } | null;
   classId?: { className: string } | null;
   studentId?: { studentProfile?: { fullName?: string } } | null;
   attendanceStatus: AttendanceStatus;
@@ -220,6 +220,7 @@ export interface JoinSessionResponse {
 }
 
 export interface SessionLiveStatusResponse {
+  isDemo?: boolean;
   sessionId: string;
   title: string;
   className: string;

@@ -44,7 +44,7 @@ const getVerifiedTeacher = async (teacherId) => {
 // BR-15: Teacher chỉ được quản lý Class do mình phụ trách
 const getOwnClass = async (teacherId, classId) => {
   if (!mongoose.isValidObjectId(classId)) throw CLASS_NOT_FOUND();
-  const cls = await Class.findOne({ _id: classId, ...NOT_DELETED });
+  const cls = await Class.findOne({ _id: classId, isDemo: { $ne: true }, ...NOT_DELETED });
   if (!cls) throw CLASS_NOT_FOUND();
   if (cls.teacherId.toString() !== teacherId.toString()) {
     throw FORBIDDEN("You can only manage your own classes");
@@ -520,7 +520,7 @@ const submitClass = async (teacherId, classId, options = {}) => {
 };
 
 const listMyClasses = async (teacherId, query, paging) => {
-  const filter = { teacherId, ...NOT_DELETED };
+  const filter = { teacherId, isDemo: { $ne: true }, ...NOT_DELETED };
   if (query.status) filter.status = { $in: String(query.status).split(",") };
   const [items, total] = await Promise.all([
     Class.find(filter).sort({ createdAt: -1 }).skip(paging.skip).limit(paging.pageSize).lean(),

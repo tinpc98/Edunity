@@ -108,6 +108,7 @@ class StudentService {
     const mongoose = require("mongoose");
     const { AppError, FORBIDDEN } = require("../utils/errors");
     const storageService = require("./storageService");
+    const demoAccess = require("./demoAccess");
 
     if (!mongoose.isValidObjectId(sessionId)) throw new AppError("Session not found", "SESSION_NOT_FOUND", 404);
     const session = await Session.findById(sessionId).lean();
@@ -115,8 +116,12 @@ class StudentService {
     
     if (user.role === "TEACHER") {
       if (session.teacherId.toString() !== user.id.toString()) throw FORBIDDEN("Not the teacher of this session");
+      if (session.isDemo) await demoAccess.assertController(session, user.id, true);
     } else if (user.role !== "ADMIN") {
-      const enrollment = await Enrollment.exists({
+      const enrollment = session.isDemo
+        ? user.role === "STUDENT" && await demoAccess.studentEligible(session, user.id) &&
+          await require("../models").SessionAttendance.exists({ sessionId, studentId: user.id, hasVerifiedConnection: true })
+        : await Enrollment.exists({
         studentId: user.id,
         classId: session.classId,
         enrollmentStatus: { $in: ["CONFIRMED", "COMPLETED"] },

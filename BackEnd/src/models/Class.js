@@ -49,6 +49,7 @@ const pricingPolicySnapshotSchema = new Schema(
 const classSchema = new Schema(
   {
     courseId: { type: Schema.Types.ObjectId, ref: "Course", required: true },
+    isDemo: { type: Boolean, default: false },
     courseTitle: { type: String, required: true }, // denormalized
     teacherId: { type: Schema.Types.ObjectId, ref: "User", required: true }, // = createdBy, không cần field riêng
     teacherName: { type: String, required: true }, // denormalized
@@ -124,6 +125,7 @@ classSchema.plugin(reviewablePlugin); // Admin duyệt Class ở trạng thái P
 classSchema.plugin(softDeletePlugin);
 
 classSchema.index({ courseId: 1 });
+classSchema.index({ isDemo: 1 }, { unique: true, partialFilterExpression: { isDemo: true } });
 classSchema.index({ teacherId: 1, status: 1 });
 classSchema.index({ status: 1, enrollmentEnd: 1 });
 classSchema.index({ categoryId: 1, subjectId: 1, gradeLevel: 1, classType: 1, status: 1 });

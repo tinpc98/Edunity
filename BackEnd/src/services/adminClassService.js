@@ -10,7 +10,7 @@ const { evaluateClass, getReadiness, runInTransaction } = require("./teacherClas
 const { captureClassSnapshots, throwFailedChecks } = require("./classCreationGateService");
 const { DEFAULT_ENROLLMENT_POLICY } = require("../utils/classEnrollmentPolicy");
 
-const NOT_DELETED = { isDeleted: { $ne: true } };
+const NOT_DELETED = { isDeleted: { $ne: true }, isDemo: { $ne: true } };
 
 const listClasses = async (query, paging) => {
   const filter = { ...NOT_DELETED };
@@ -425,7 +425,7 @@ const getClassRestoreConflict = async (cls) => {
 
 const restoreClass = async (adminId, classId) => {
   if (!mongoose.isValidObjectId(classId)) throw CLASS_NOT_FOUND();
-  const cls = await Class.findById(classId);
+  const cls = await Class.findOne({ _id: classId, isDemo: { $ne: true } });
   if (!cls) throw CLASS_NOT_FOUND();
   if (!cls.isDeleted) return cls.toObject();
 
