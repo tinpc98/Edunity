@@ -13,6 +13,8 @@ const SponsorContribution = require("../models/SponsorContribution");
 const ScholarshipCampaign = require("../models/ScholarshipCampaign");
 const { getFinancialOutboxWorkerStatus } = require("../jobs/financialOutboxWorker");
 const { serializeDecimal128 } = require("../utils/serialize");
+const { escapeRegex } = require("../utils/http");
+const { getParentDisplayName } = require("../utils/userProfile");
 const { AppError } = require("../utils/errors");
 
 function getUserDisplayName(user) {
@@ -21,6 +23,7 @@ function getUserDisplayName(user) {
   if (user.teacherProfile?.fullName) return user.teacherProfile.fullName;
   if (user.sponsorProfile?.representativeName) return user.sponsorProfile.representativeName;
   if (user.sponsorProfile?.organizationName) return user.sponsorProfile.organizationName;
+  if (user.parentProfile) return getParentDisplayName(user) || user.email || "";
   return user.email || "";
 }
 
@@ -162,6 +165,7 @@ exports.getAdminPayments = async function (pageOrParams = 1, limitArg = 20, stat
   // Search filter
   if (search && typeof search === "string" && search.trim()) {
     const term = search.trim();
+    const match = { $regex: escapeRegex(term), $options: "i" };
     const orConditions = [];
 
     const num = Number(term);
@@ -169,36 +173,30 @@ exports.getAdminPayments = async function (pageOrParams = 1, limitArg = 20, stat
       orConditions.push({ orderCode: num });
     }
 
-    orConditions.push({ gatewayReference: { $regex: term, $options: "i" } });
+    orConditions.push({ gatewayReference: match });
 
     const matchedUsers = await User.find({
       $or: [
-        { email: { $regex: term, $options: "i" } },
-        { "studentProfile.fullName": { $regex: term, $options: "i" } },
-        { fullName: { $regex: term, $options: "i" } },
+        { email: match }, { "studentProfile.fullName": match }, { "parentProfile.fullName": match },
+        { "parentProfile.displayName": match }, { fullName: match },
       ],
     })
       .select("_id")
       .limit(100)
       .lean();
 
-    if (matchedUsers.length > 0) {
-      const userIds = matchedUsers.map((u) => u._id);
-      orConditions.push({ payerUserId: { $in: userIds } });
-    }
-
     const matchedClasses = await Class.find({
-      className: { $regex: term, $options: "i" },
+      className: match,
     })
       .select("_id")
       .limit(50)
       .lean();
 
-    if (matchedClasses.length > 0) {
-      const classIds = matchedClasses.map((c) => c._id);
-      const matchedEnrollments = await Enrollment.find({
-        classId: { $in: classIds },
-      })
+    const userIds = matchedUsers.map((user) => user._id);
+    if (userIds.length) orConditions.push({ payerUserId: { $in: userIds } });
+    if (matchedClasses.length || userIds.length) {
+      const matchedEnrollments = await Enrollment.find({ $or: [{ classId: { $in: matchedClasses.map((cls) => cls._id) } },
+        { studentId: { $in: userIds } }] })
         .select("_id")
         .limit(100)
         .lean();
@@ -219,7 +217,7 @@ exports.getAdminPayments = async function (pageOrParams = 1, limitArg = 20, stat
     .sort({ createdAt: -1 })
     .skip(skip)
     .limit(limit)
-    .populate("payerUserId", "email studentProfile teacherProfile sponsorProfile fullName")
+    .populate("payerUserId", "email studentProfile teacherProfile sponsorProfile parentProfile.fullName parentProfile.displayName fullName")
     .populate({
       path: "enrollmentId",
       populate: [
@@ -1783,8 +1781,8 @@ exports.resolveReconciliation = async (id, adminUser, body = {}) => {
   } else if (outcome === "RESOLVED_REFUNDED") {
     // Check if RefundCase already exists
     let refundCase = await RefundCase.findOne({ relatedReconciliationId: recon._id });
-    if (!refundCase && recon.paymentId) {
-      refundCase = await RefundCase.findOne({ sourcePaymentId: recon.paymentId });
+    if (!refundCase && recon.paymentId && recon.eventId) {
+      refundCase = await RefundCase.findOne({ sourcePaymentId: recon.paymentId, relatedBankEventId: recon.eventId });
     }
 
     if (!refundCase) {
@@ -1810,23 +1808,13 @@ exports.resolveReconciliation = async (id, adminUser, body = {}) => {
         );
       }
 
-      let bankInfo = body.beneficiaryBankAccount;
-      if (!bankInfo || !bankInfo.bankName || !bankInfo.accountNumber || !bankInfo.accountHolderName) {
-        const event = recon.eventId ? await BankTransferEvent.findById(recon.eventId) : null;
-        if (event?.metadata?.counterAccountNumber) {
-          bankInfo = {
-            bankName: event.metadata.counterAccountBankId || "Ngân hàng thụ hưởng",
-            accountNumber: event.metadata.counterAccountNumber,
-            accountHolderName: event.metadata.counterAccountName || "Chủ tài khoản",
-          };
-        } else {
-          bankInfo = {
-            bankName: "Ngân hàng thụ hưởng",
-            accountNumber: "Chờ học viên cung cấp",
-            accountHolderName: "Chờ xác nhận",
-          };
-        }
-      }
+      const tuition = (recon.purpose || "TUITION") === "TUITION";
+      const bankInfo = body.beneficiaryBankAccount || {
+        bankName: "Ngân hàng thụ hưởng", accountNumber: "Chờ đối soát", accountHolderName: "Chờ xác nhận",
+      };
+      const sourceAccount = require("./refundSourceAccount");
+      const evidence = tuition ? await sourceAccount.resolve({ sourcePaymentId: recon.paymentId, relatedBankEventId: recon.eventId,
+        originalAmount: recon.receivedAmount }) : null;
 
       const caseNumber = `REF-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
       refundCase = await RefundCase.create({
@@ -1838,14 +1826,16 @@ exports.resolveReconciliation = async (id, adminUser, body = {}) => {
         relatedReconciliationId: recon._id,
         relatedEnrollmentId: recon.enrollmentId || (payment ? payment.enrollmentId : null),
         recipientUserId,
-        beneficiaryBankAccount: bankInfo,
+        ...(tuition ? { originKey: `tuition-reconciliation:${recon._id}`, sourceAccountRequired: true, unappliedReceipt: true,
+          ...sourceAccount.snapshot(evidence, now, adminId) } :
+          { beneficiaryBankAccount: bankInfo }),
         originalAmount: recon.receivedAmount,
         eligibleAmount: recon.receivedAmount,
         approvedAmount: null,
         currency: recon.currency || "VND",
         reason: "OVERPAYMENT",
         reasonDetails: note,
-        status: "NEEDS_REVIEW",
+        status: tuition && !evidence ? "WAITING_SOURCE_ACCOUNT" : "NEEDS_REVIEW",
         refundMethod: "MANUAL_BANK_TRANSFER",
         auditLogs: [
           {
@@ -1859,7 +1849,7 @@ exports.resolveReconciliation = async (id, adminUser, body = {}) => {
       });
     }
 
-    recon.status = "RESOLVED_REFUNDED";
+    recon.status = refundCase.status === "COMPLETED" ? "RESOLVED_REFUNDED" : "IN_REVIEW";
     recon.auditReferences.push({
       action: "REFUND_REQUIRED",
       note: `[Chuyển xử lý hoàn tiền] ${note} (Chuyển tiếp bởi ${adminName})`,
@@ -1874,8 +1864,10 @@ exports.resolveReconciliation = async (id, adminUser, body = {}) => {
     });
   }
 
-  recon.resolvedBy = adminId;
-  recon.resolvedAt = now;
+  if (recon.status !== "IN_REVIEW") {
+    recon.resolvedBy = adminId;
+    recon.resolvedAt = now;
+  }
   recon.resolutionNote = note;
   await recon.save();
 

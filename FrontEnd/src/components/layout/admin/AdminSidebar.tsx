@@ -27,6 +27,7 @@ import {
   LeftOutlined,
 } from "@ant-design/icons";
 import { ROUTES } from "../../../routes/routePaths";
+import { usePermissions } from "../../../features/family/permissions";
 
 interface AdminSidebarProps {
   collapsed: boolean;
@@ -41,6 +42,7 @@ interface NavItem {
   label: string;
   icon: ReactNode;
   path: string;
+  permission?: string;
 }
 
 interface NavGroup {
@@ -63,6 +65,14 @@ const navGroups: NavGroup[] = [
   {
     groupTitle: "QUẢN LÝ HỆ THỐNG",
     items: [
+      {
+        key: ROUTES.ADMIN.PERMISSIONS, label: "Phân quyền", icon: <SolutionOutlined className="text-[17px]" />,
+        path: ROUTES.ADMIN.PERMISSIONS, permission: "admin.permissions",
+      },
+      {
+        key: ROUTES.ADMIN.FAMILY, label: "Xác minh phụ huynh", icon: <TeamOutlined className="text-[17px]" />,
+        path: ROUTES.ADMIN.FAMILY, permission: "admin.family",
+      },
       {
         key: ROUTES.ADMIN.USERS,
         label: "Người dùng",
@@ -180,6 +190,7 @@ const navGroups: NavGroup[] = [
         label: "Quản lý hoàn tiền",
         icon: <AuditOutlined className="text-[17px]" />,
         path: ROUTES.ADMIN.REFUNDS,
+        permission: "admin.refund",
       },
     ],
   },
@@ -211,6 +222,12 @@ const navGroups: NavGroup[] = [
         path: ROUTES.ADMIN.NOTIFICATIONS,
       },
       {
+        key: ROUTES.ADMIN.MESSAGES,
+        label: "Hộp thư",
+        icon: <CommentOutlined className="text-[17px]" />,
+        path: ROUTES.ADMIN.MESSAGES,
+      },
+      {
         key: ROUTES.ADMIN.TRASH,
         label: "Thùng rác",
         icon: <DeleteOutlined className="text-[17px]" />,
@@ -228,6 +245,7 @@ export default function AdminSidebar({
   isMobile,
 }: AdminSidebarProps) {
   const location = useLocation();
+  const { can } = usePermissions();
 
   const isItemActive = (path: string) => {
     if (path === ROUTES.ADMIN.HOME) {
@@ -301,7 +319,7 @@ export default function AdminSidebar({
                 {group.groupTitle}
               </span>
             )}
-            {group.items.map((item) => {
+            {group.items.filter((item) => !item.permission || can(item.permission)).map((item) => {
               const active = isItemActive(item.path);
 
               const content = (

@@ -35,7 +35,7 @@ export default function StudentLayout() {
   useEffect(() => {
     if (isLoggingOut.current) return;
     if (!isAuthenticated || !user) {
-      navigate(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
+      navigate(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}${location.hash}`, { replace: true });
       return;
     }
 
@@ -47,7 +47,7 @@ export default function StudentLayout() {
       });
       navigate(ROUTES.HOME, { replace: true });
     }
-  }, [isAuthenticated, user, navigate, notification, location.pathname, location.search]);
+  }, [isAuthenticated, user, navigate, notification, location.pathname, location.search, location.hash]);
 
   if (!isAuthenticated || !user || user.role !== "STUDENT") {
     return null;
@@ -146,6 +146,10 @@ export default function StudentLayout() {
               <span>Lịch học</span>
             </Link>
 
+            <Link to={ROUTES.STUDENT.FAMILY} className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold ${
+              location.pathname === ROUTES.STUDENT.FAMILY ? "bg-teal-50 text-teal-600" : "text-slate-600 hover:text-teal-600 hover:bg-slate-50"}`}>
+              <UserOutlined className="text-sm" /><span>Phụ huynh</span>
+            </Link>
             <Link
               to={ROUTES.STUDENT.MESSAGES}
               className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
@@ -267,6 +271,7 @@ export default function StudentLayout() {
             <div className="absolute left-0 top-11 w-64 rounded-2xl bg-white border border-[#D6E5E2] shadow-xl p-2 z-50 space-y-1 text-xs font-semibold text-[#163B40]">
               <Link to={ROUTES.STUDENT.HOME} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tổng quan học tập</Link>
               <Link to={ROUTES.STUDENT.SCHEDULE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Lịch học</Link>
+              <Link to={ROUTES.STUDENT.FAMILY} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Phụ huynh</Link>
               <Link to={ROUTES.STUDENT.ENROLLMENTS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Đăng ký & Thanh toán lớp</Link>
               <Link to={ROUTES.STUDENT.SCHOLARSHIP_EXPLORE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tìm học bổng</Link>
               <Link to={ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Hồ sơ học bổng</Link>

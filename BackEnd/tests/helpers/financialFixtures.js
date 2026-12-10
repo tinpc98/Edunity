@@ -3,6 +3,7 @@ const {
   PaymentReconciliation, RefundCase, TeacherEarning, Transaction, Payout,
 } = require("../../src/models");
 const { requireTestConnection } = require("./db");
+const { encode } = require("../../src/services/refundSourceAccount");
 
 const studentEmail = "tuition-student@example.test";
 const studentName = "Học viên kiểm thử";
@@ -105,7 +106,39 @@ async function seedTestPayouts(teacher) {
   return approved;
 }
 
+async function attachOriginalAccount(payment, receipt, accountNumber = bankSnapshot.accountNumber) {
+  requireTestConnection();
+  const orderCode = payment.orderCode || 120_000_000 + Number.parseInt(payment.id.slice(-6), 16);
+  const paymentLinkId = payment.paymentLinkId || `original-account-${payment.id}`;
+  await Payment.updateOne({ _id: payment._id }, { $set: { provider: "PAYOS", gateway: "PAYOS", orderCode, paymentLinkId } });
+  const providerReference = `ORIGINAL-${payment.id}`;
+  const event = await BankTransferEvent.create({ provider: "PAYOS", purpose: "TUITION", channelKey: "TUITION", orderCode, paymentLinkId,
+    amount: receipt?.amount || payment.amount, fingerprint: providerReference, providerReference, linkedPaymentId: payment._id,
+    eventStatus: "DISPATCHED", dispatchStatus: "DISPATCHED", sourceAccountCipher: encode({ counterAccountNumber: accountNumber,
+      counterAccountBankId: "970422", counterAccountName: bankSnapshot.accountHolderName }) });
+  if (receipt) await Transaction.updateOne({ _id: receipt._id }, { $set: { relatedBankEventId: event._id } });
+  else await Transaction.create({ transactionType: "ENROLLMENT_PAYMENT", relatedPaymentId: payment._id, relatedEnrollmentId: payment.enrollmentId,
+    sourceUserId: payment.payerUserId, relatedBankEventId: event._id, amount: payment.amount, status: "COMPLETED" });
+  return event;
+}
+
+async function prepareMockRefundProof(adminId, refundId, proof) {
+  requireTestConnection();
+  const { transferAction } = require("../../src/services/refundPortalService");
+  const { savePrivateFile } = require("../../src/services/storageService");
+  const current = await RefundCase.findById(refundId);
+  const attempt = current.status === "PENDING_BANK_TRANSFER" ? await transferAction(adminId, refundId, { action: "START" }) : current;
+  const image = await savePrivateFile(adminId, "REFUND_PROOF", { originalname: "refund-test.pdf", mimetype: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4\n%%EOF\n") });
+  return { ...proof, transferAttemptId: attempt.transferAttemptId, transferProofImage: image.storageKey };
+}
+
+async function submitMockRefundProof(adminId, refundId, proof, options) {
+  const { submitRefundProof } = require("../../src/services/refundService");
+  return submitRefundProof(adminId, refundId, await prepareMockRefundProof(adminId, refundId, proof), options);
+}
+
 module.exports = {
-  seedActorsAndCatalog, seedTuitionIncident, seedTestPayouts,
+  seedActorsAndCatalog, seedTuitionIncident, seedTestPayouts, attachOriginalAccount, prepareMockRefundProof, submitMockRefundProof,
   studentEmail, studentName, teacherName, className, caseNumber, bankSnapshot,
 };

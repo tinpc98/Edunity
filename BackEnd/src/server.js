@@ -14,6 +14,7 @@ require("./config/env").assertEnv();
 
 const app = require("./app");
 const connectDB = require("./config/db");
+const { initializeFamilyIndexes } = require("./config/familyIndexes");
 const { startJob } = require("./jobs/expireEnrollmentsJob");
 const { startSessionLifecycleJob } = require("./jobs/sessionLifecycleJob");
 const { startMaintenanceJob, stopFinancialOutboxWorker } = require("./jobs/maintenanceJob");
@@ -27,6 +28,12 @@ const startServer = async () => {
     await connectDB();
   } catch (error) {
     console.error("Failed to connect to MongoDB:", error.message);
+    process.exit(1);
+  }
+  try {
+    await initializeFamilyIndexes();
+  } catch (error) {
+    console.error("Failed to initialize MongoDB indexes:", error.message);
     process.exit(1);
   }
 

@@ -3,7 +3,6 @@ const Class = require("../models/Class");
 const Enrollment = require("../models/Enrollment");
 const User = require("../models/User");
 const Course = require("../models/Course");
-const { getSetting } = require("../utils/settings");
 const {
   AppError,
   CLASS_FULL,
@@ -17,7 +16,7 @@ const {
 } = require("../utils/errors");
 const { releaseReservation } = require("./reservationService");
 const { notify, notifyTeacherOfEnrollment } = require("./notificationService");
-const { hasEnrollmentPolicy, isEnrollmentClosed } = require("../utils/classEnrollmentPolicy");
+const { isEnrollmentClosed } = require("../utils/classEnrollmentPolicy");
 
 /**
  * CUR-09 integration point (owner of the snapshot shape: Châu — coursePricingPolicyService).
@@ -71,6 +70,7 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
       await releaseReservation(activeEnrollment._id, "EXPIRED");
       return await createEnrollment(studentId, classId, true, scheduleVersion);
     }
+    if (activeEnrollment.enrollmentStatus === "PENDING_PAYMENT" && activeEnrollment.holdExpiresAt > new Date()) return activeEnrollment;
     const err = DUPLICATE_ENROLLMENT();
     err.details = {
       existingEnrollmentId: activeEnrollment._id.toString(),
@@ -133,12 +133,7 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
         enrollmentStatus = "CONFIRMED";
         paymentSource = "FREE";
       } else {
-        // BR-38: keep seat for 10 mins (updated from 15 mins)
-        const seatHoldDuration = getSetting("SEAT_HOLD_DURATION") || 10 * 60 * 1000;
-        holdExpiresAt = new Date(now.getTime() + seatHoldDuration);
-        if (hasEnrollmentPolicy(targetClass) && targetClass.enrollmentEnd < holdExpiresAt) {
-          holdExpiresAt = targetClass.enrollmentEnd;
-        }
+        holdExpiresAt = new Date(now.getTime() + 10 * 60 * 1000);
       }
 
       // 4. Update capacity - atomic operation
@@ -201,13 +196,14 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
     // Concurrent request lost the race at the DB unique-index level (both passed the
     // pre-check above before either had saved yet) — apply the same expired-hold
     // recovery here as a second line of defense.
-    if (err.code === "DUPLICATE_ENROLLMENT" && !retried) {
+    if (["DUPLICATE_ENROLLMENT", "CLASS_FULL"].includes(err.code) && !retried) {
       const existing = await Enrollment.findOne({ studentId, classId, enrollmentStatus: "PENDING_PAYMENT" });
       if (existing && existing.holdExpiresAt && existing.holdExpiresAt <= new Date()) {
         await releaseReservation(existing._id, "EXPIRED");
         // Try creating again after expiring the old one (only once)
         return await createEnrollment(studentId, classId, true, scheduleVersion);
       }
+      if (existing?.holdExpiresAt > new Date()) return existing;
       if (existing) {
         const err = DUPLICATE_ENROLLMENT();
         err.details = {

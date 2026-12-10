@@ -75,6 +75,7 @@ describe("TIN-FIN-AUTO-ENROLLMENT-AFTER-REAL-PAYMENT: End-to-End Automated Acces
       email: "student_auto@test.com",
       passwordHash: "x",
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
       studentProfile: { fullName: "Học Sinh Tự Động" },
     });
@@ -83,6 +84,7 @@ describe("TIN-FIN-AUTO-ENROLLMENT-AFTER-REAL-PAYMENT: End-to-End Automated Acces
       email: "other_student@test.com",
       passwordHash: "x",
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
       studentProfile: { fullName: "Học Sinh Chưa Mua" },
     });

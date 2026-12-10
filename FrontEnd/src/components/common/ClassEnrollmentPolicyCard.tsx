@@ -6,6 +6,7 @@ import { classKeys, classService } from "../../services/class.service";
 import type { ClassModel, EnrollmentPlanAction } from "../../types/class";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import { useNow } from "../../hooks/useNow";
+import { usePermissions } from "../../features/family/permissions";
 
 const actionLabels = {
   CONTINUE: "Tiếp tục dạy với sĩ số hiện tại",
@@ -22,6 +23,8 @@ const statusLabels = {
 const formatTime = (value: string | dayjs.Dayjs) => dayjs(value).format("HH:mm DD/MM/YYYY");
 
 export default function ClassEnrollmentPolicyCard({ cls, admin = false }: { cls: ClassModel; admin?: boolean }) {
+  const { can } = usePermissions();
+  const canReschedule = can(admin ? "admin.schedule" : "teacher.schedule");
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [action, setAction] = useState<EnrollmentPlanAction | "APPROVE" | "REJECT" | null>(null);
@@ -107,12 +110,12 @@ export default function ClassEnrollmentPolicyCard({ cls, admin = false }: { cls:
           <p className="mt-3 text-slate-600">Nếu thiếu sĩ số khi chốt, lớp cần quyết định tiếp tục dạy với ít nhất một học viên hoặc lịch dời đã được duyệt trước hạn.</p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => open("CONTINUE")} disabled={!policy.canContinue}>Tiếp tục dạy</Button>
-            <Button onClick={() => open("RESCHEDULE")} disabled={!policy.canReschedule || cutoffReached || plan?.status === "PENDING"}>Đề nghị dời lịch và gia hạn</Button>
+            {canReschedule && <Button onClick={() => open("RESCHEDULE")} disabled={!policy.canReschedule || cutoffReached || plan?.status === "PENDING"}>Đề nghị dời lịch và gia hạn</Button>}
             <Button danger onClick={() => open("CANCEL")}>{cutoffReached ? "Hủy lớp" : "Hủy nếu thiếu sĩ số lúc chốt"}</Button>
           </div>
         </>
       )}
-      {admin && cls.status === "OPEN" && plan?.status === "PENDING" && !cutoffReached && (
+      {admin && canReschedule && cls.status === "OPEN" && plan?.status === "PENDING" && !cutoffReached && (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button danger onClick={() => open("REJECT")}>Từ chối dời lịch</Button>
           <Button type="primary" onClick={() => open("APPROVE")}>Duyệt dời lịch</Button>
@@ -127,7 +130,8 @@ export default function ClassEnrollmentPolicyCard({ cls, admin = false }: { cls:
         cancelText="Đóng"
         confirmLoading={mutation.isPending}
         okButtonProps={{ danger: action === "CANCEL" || action === "REJECT", disabled:
-          (action === "RESCHEDULE" && !completeRequest) || (action === "REJECT" && !note.trim()) }}
+          (action === "RESCHEDULE" && (!completeRequest || !canReschedule)) ||
+          (action === "APPROVE" && !canReschedule) || (action === "REJECT" && (!note.trim() || !canReschedule)) }}
       >
         {action === "RESCHEDULE" && (
           <div className="mb-3 grid gap-2">

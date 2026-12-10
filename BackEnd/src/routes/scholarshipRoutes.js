@@ -3,6 +3,7 @@ const controller = require("../controllers/scholarshipController");
 const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
 const rateLimit = require("../middlewares/rateLimit");
+const { requirePermission } = require("../services/rolePermissionService");
 
 const router = express.Router();
 const optionalAuth = authMiddleware.optionalAuth;
@@ -54,15 +55,7 @@ router.post("/admin/contributions/:id/sync", admin, controller.adminSyncContribu
 router.post("/campaigns/:id/contributions", rateLimit.publicDonationCreate, optionalAuth, controller.createPublicContribution);
 router.get("/campaigns/:id/contributions", controller.getPublicDonationFeed);
 
-// Legacy sponsor endpoints (retired under Prompt 03.1 — all roles receive 403)
-router.get("/sponsor/contributions", authMiddleware, (req, res) => {
-  return res.status(403).json({
-    success: false,
-    error: "SPONSOR_PORTAL_RETIRED",
-    message: "Phân hệ Nhà tài trợ đã được tích hợp công khai. Vui lòng truy cập trang Từ thiện & Học bổng.",
-    redirectUrl: "/charity",
-  });
-});
+router.get("/sponsor/contributions", authMiddleware, requireRole("SPONSOR"), requirePermission("sponsor.contributions"), controller.getMyContributions);
 router.get("/sponsor/campaigns/:id/impact", authMiddleware, (req, res) => {
   return res.status(403).json({
     success: false,

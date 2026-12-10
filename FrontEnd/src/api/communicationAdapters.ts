@@ -22,7 +22,7 @@ export function adaptNotification(api: ApiNotification): NotificationItem {
     isRead: Boolean(api.isRead),
     readAt: api.readAt || null,
     sessionId: api.sessionId || null,
-    data: api.data || null,
+    data: api.targetId ? { ...api.data, targetId: api.targetId } : api.data || null,
     createdAt: api.createdAt,
   };
 }
@@ -32,6 +32,7 @@ export function adaptConversation(api: ApiConversation): ConversationItem {
     id: api.id,
     classId: api.classId || null,
     className: api.className || null,
+    studentName: api.studentName || null,
     participant: api.participant
       ? {
           id: api.participant.id,

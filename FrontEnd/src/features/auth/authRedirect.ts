@@ -5,14 +5,15 @@ import type { UserRole } from "../../types/auth";
 export function getRoleHome(role: UserRole): string {
   if (role === "TEACHER") return ROUTES.TEACHER.HOME;
   if (role === "ADMIN") return ROUTES.ADMIN.HOME;
-  if (role === "SPONSOR") return ROUTES.CAMPAIGNS;
+  if (role === "SPONSOR") return ROUTES.SPONSOR.CONTRIBUTIONS;
+  if (role === "PARENT") return ROUTES.PARENT.HOME;
   if (role === "VERIFIER") return ROUTES.VERIFIER.HOME;
   return ROUTES.STUDENT.HOME;
 }
 
 /** Only same-origin relative paths are accepted, so `?redirect=` cannot send users to another site. */
 export function getSafeRedirect(redirect: string | null): string | null {
-  if (!redirect || !redirect.startsWith("/") || redirect.startsWith("//")) return null;
+  if (!redirect || !redirect.startsWith("/") || redirect.startsWith("//") || redirect.includes("\\")) return null;
   return redirect;
 }
 
@@ -21,13 +22,15 @@ const ROLE_PREFIXES: Record<UserRole, string> = {
   STUDENT: "/student",
   TEACHER: "/teacher",
   ADMIN: "/admin",
-  SPONSOR: "/campaigns",
+  SPONSOR: "/sponsor",
   VERIFIER: "/verifier",
+  PARENT: "/parent",
 };
 
-function isRedirectAllowed(path: string, role: UserRole): boolean {
+export function isRedirectAllowed(path: string, role: UserRole): boolean {
+  const pathname = new URL(path, window.location.origin).pathname;
   const otherAreas = Object.entries(ROLE_PREFIXES).filter(([r]) => r !== role).map(([, prefix]) => prefix);
-  return !otherAreas.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+  return !otherAreas.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
 /**

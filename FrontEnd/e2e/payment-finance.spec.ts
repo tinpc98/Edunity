@@ -215,37 +215,46 @@ test.describe('E2E Browser Test Suite: Payment, Finance & PayOS Gates', () => {
 
   // Flow 5: Admin Refunds Management
   test('Flow 5: Admin Refunds page displays refund lifecycle cases', async ({ page }) => {
-    await setupAuth(page, {
+    const admin = {
       id: 'admin-pr10',
+      userId: 'admin-pr10',
       email: 'admin.finance@edunity.test',
       fullName: 'Finance Lead Admin',
       role: 'ADMIN',
       status: 'ACTIVE',
-    });
+    };
+    await setupAuth(page, admin);
+    await page.route('**/api/auth/me', (route) => route.fulfill({ json: { success: true, data: admin } }));
+    await page.route('**/api/me/permissions', (route) => route.fulfill({ json: { success: true, data: { version: 0, permissions: ['admin.refund'] } } }));
+    await page.route('**/api/admin/schedule-refunds**', (route) => route.fulfill({ json: { success: true, data: { items: [], total: 0 } } }));
 
-    await page.route('**/api/finance/admin/refunds**', async (route) => {
+    await page.route('**/api/admin/finance/refunds**', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
-          data: [
+          data: { items: [
             {
               _id: 'ref-1',
               caseNumber: 'REF-202611-001',
               studentName: 'Nguyen Van A',
               requestedAmount: 2000000,
+              eligibleAmount: 2000000,
+              originalAmount: 2000000,
+              purpose: 'TUITION',
+              createdAt: '2026-11-27T02:00:00Z',
               reason: 'CLASS_CANCELLED',
               status: 'APPROVED',
             },
-          ],
-          total: 1,
+          ], pagination: { total: 1 } },
         }),
       });
     });
 
     await page.goto('/admin/refunds');
     await expect(page).toHaveURL(/.*refunds.*/);
+    await expect(page.getByText('REF-202611-001', { exact: true })).toBeVisible();
   });
 
   test('Teacher overview and revenue show the recorded fee when the API omits the total', async ({ page }) => {

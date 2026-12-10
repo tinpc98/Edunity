@@ -12,9 +12,11 @@ const { isBlank } = require("../utils/http");
 const authTokenService = require("../services/authTokenService");
 const passwordReset = require("../services/passwordResetService");
 const { getAccessTtl } = require("../utils/jwt");
+const { parentName } = require("../utils/parentName");
+const { getParentDisplayName } = require("../utils/userProfile");
 
 // FR-STU-01, FR-TEA-01. Role SPONSOR retired from registration. ADMIN accounts are never self-registered.
-const REGISTRABLE_ROLES = ["STUDENT", "TEACHER"];
+const REGISTRABLE_ROLES = ["STUDENT", "TEACHER", "PARENT"];
 const SPONSOR_TYPES = ["INDIVIDUAL", "ORGANIZATION"];
 
 const buildProfile = (role, body) => {
@@ -35,7 +37,8 @@ const buildProfile = (role, body) => {
       },
     };
   }
-  return { studentProfile: { fullName: body.fullName } };
+  const key = role === "PARENT" ? "parentProfile" : "studentProfile";
+  return { [key]: { fullName: role === "PARENT" ? parentName(body.fullName) : body.fullName } };
 };
 
 const getProfile = (user) => {
@@ -55,6 +58,9 @@ const getProfile = (user) => {
   } else if (role === "VERIFIER" && user.verifierProfile) {
     fullName = user.verifierProfile.fullName || user.email;
     avatarUrl = user.verifierProfile.avatarUrl || null;
+  } else if (role === "PARENT") {
+    fullName = getParentDisplayName(user) || "Chưa cập nhật họ tên";
+    avatarUrl = user.parentProfile?.avatarUrl || null;
   }
 
   return { fullName, avatarUrl };
@@ -103,6 +109,9 @@ exports.register = async (req, res, next) => {
       throw new AppError("Invalid input", "VALIDATION_ERROR", 400);
     }
 
+    if (role === "PARENT" && !parentName(fullName)) {
+      throw new AppError("Nhập họ tên thật của phụ huynh.", "VALIDATION_ERROR", 400);
+    }
     const lowerEmail = email.trim().toLowerCase();
     if (!validateEmail(lowerEmail)) {
       throw new AppError("Invalid email format", "VALIDATION_ERROR", 400);
@@ -164,17 +173,6 @@ exports.loginWithRefreshToken = async (req, res, next) => {
       return unauthorized();
     }
     authTokenService.assertAccountUsable(user);
-
-    // Prompt 03.1: Retire Sponsor login session
-    if (user.role === "SPONSOR") {
-      return res.status(403).json({
-        success: false,
-        code: "SPONSOR_PORTAL_RETIRED",
-        error: "SPONSOR_PORTAL_RETIRED",
-        message: "Phân hệ Nhà tài trợ đã được chuyển sang trang Từ thiện & Học bổng công khai. Bạn có thể quyên góp trực tiếp mà không cần đăng nhập.",
-        redirectUrl: "/charity",
-      });
-    }
 
     const { token } = await authTokenService.issueRefreshToken(user._id, requestMeta(req), user.tokenVersion || 0);
     const profile = getProfile(user);

@@ -192,7 +192,7 @@ async function refreshAfterUnauthorized(endpoint: string, isRetry: boolean): Pro
 
 export async function apiClient<T>(
   endpoint: string,
-  options: RequestInit = {},
+  options: RequestInit & { responseType?: "blob" } = {},
   isRetry = false
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
@@ -224,6 +224,8 @@ export async function apiClient<T>(
         return apiClient<T>(endpoint, { ...options, headers: retryHeaders }, true);
       }
     }
+
+    if (response.ok && options.responseType === "blob") return await response.blob() as T;
 
     // Parse JSON safely
     let data;

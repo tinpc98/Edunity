@@ -1,3 +1,4 @@
+const { attachOriginalAccount, submitMockRefundProof } = require("./helpers/financialFixtures");
 const request = require("supertest");
 const mongoose = require("mongoose");
 const app = require("../src/app");
@@ -220,6 +221,7 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
       paymentStatus: options.paymentStatus || "COMPLETED",
       paidAt: options.paidAt || new Date(Date.now() - 20 * 86400000),
     });
+    if (payment.paymentStatus === "COMPLETED" && tuitionAmount && options.paymentSource !== "SCHOLARSHIP") await attachOriginalAccount(payment);
 
     let earning = null;
     if (options.createEarning !== false) {
@@ -552,7 +554,7 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
       await refundService.approveRefundCase(adminUser._id, refundCase._id);
 
       await expect(
-        refundService.submitRefundProof(adminUser._id, refundCase._id, { bankReference: "" })
+        submitMockRefundProof(adminUser._id, refundCase._id, { bankReference: "" })
       ).rejects.toThrow("BANK_TRANSFER_PROOF_REQUIRED");
     });
 
@@ -565,7 +567,7 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
       });
       await refundService.approveRefundCase(adminUser._id, refundCase._id);
 
-      const submitted = await refundService.submitRefundProof(adminUser._id, refundCase._id, {
+      const submitted = await submitMockRefundProof(adminUser._id, refundCase._id, {
         bankReference: "FT_REFUND_PROOF_01",
         transferProofImage: "https://proofs.edunity.test/ref01.jpg",
       });
@@ -601,7 +603,7 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
         beneficiaryBankAccount: sampleBeneficiary,
       });
       await refundService.approveRefundCase(adminUser._id, refundCase._id);
-      await refundService.submitRefundProof(adminUser._id, refundCase._id, {
+      await submitMockRefundProof(adminUser._id, refundCase._id, {
         bankReference: "FT_REFUND_COMPLETED_88",
       });
 
@@ -625,10 +627,11 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
         beneficiaryBankAccount: sampleBeneficiary,
       });
       await refundService.approveRefundCase(adminUser._id, refundCase._id);
-      await refundService.submitRefundProof(adminUser._id, refundCase._id, {
+      await submitMockRefundProof(adminUser._id, refundCase._id, {
         bankReference: "FT_FULL_REFUND_1",
         autoVerify: true,
       });
+      await refundService.verifyAndCompleteRefund(secondAdminUser._id, refundCase._id, { bankReference: "FT_FULL_REFUND_1" });
 
       // Try creating second refund case for same payment: eligible amount is now 0
       await expect(
@@ -1102,21 +1105,11 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
 
     test("D35: PaymentReconciliation audit logs ghi nhận đầy đủ phân công và giải quyết (RESOLVED_REFUNDED)", async () => {
       const { payment } = await seedTuitionPaymentFixture();
-      const event = await BankTransferEvent.create({
-        provider: "PAYOS",
-        channelKey: "TUITION",
-        purpose: "TUITION",
-        orderCode: payment.orderCode,
-        providerReference: `FT_RECON_RESOLVE_${Date.now()}`,
-        fingerprint: `FP_RECON_RESOLVE_${Date.now()}`,
-        amount: toDec(1000000),
-        currency: "VND",
-        eventStatus: "NEEDS_REVIEW",
-        dispatchStatus: "RECONCILIATION_REQUIRED",
-      });
+      const event = await BankTransferEvent.findOne({ linkedPaymentId: payment._id });
 
       const recon = await PaymentReconciliation.create({
         eventId: event._id,
+        paymentId: payment._id,
         purpose: "TUITION",
         channelKey: "TUITION",
         orderCode: payment.orderCode,
@@ -1132,10 +1125,11 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
         beneficiaryBankAccount: { bankName: "VCB", accountNumber: "123", accountHolderName: "STUDENT" },
       });
       await refundService.approveRefundCase(adminUser._id, refundCase._id);
-      await refundService.submitRefundProof(adminUser._id, refundCase._id, {
+      await submitMockRefundProof(adminUser._id, refundCase._id, {
         bankReference: "FT_RESOLVE_RECON_88",
         autoVerify: true,
       });
+      await refundService.verifyAndCompleteRefund(secondAdminUser._id, refundCase._id, { bankReference: "FT_RESOLVE_RECON_88" });
 
       const reloadedRecon = await PaymentReconciliation.findById(recon._id);
       expect(reloadedRecon.status).toBe("RESOLVED_REFUNDED");
@@ -1165,16 +1159,11 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
       expect(resUnauth.status).toBe(401);
     });
 
-    test("E38: Server-side validation: Thiếu beneficiaryBankAccount bị từ chối 400", async () => {
+    test("E38: Hoàn học phí lấy ngân hàng từ giao dịch gốc khi không có tài khoản do client gửi", async () => {
       const { payment } = await seedTuitionPaymentFixture();
 
-      await expect(
-        refundService.createRefundCase({
-          sourcePaymentId: payment._id,
-          reason: "OVERPAYMENT",
-          beneficiaryBankAccount: null,
-        })
-      ).rejects.toThrow("BENEFICIARY_ACCOUNT_REQUIRED");
+      const refund = await refundService.createRefundCase({ sourcePaymentId: payment._id, reason: "OVERPAYMENT", beneficiaryBankAccount: null });
+      expect(refund.beneficiaryBankAccount.accountNumber).toBe("0000000123");
     });
 
     test("E39: Client amount tampering: Không thể duyệt hoàn số tiền vượt quá eligibleAmount", async () => {
@@ -1209,7 +1198,7 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
       await refundService.approveRefundCase(adminUser._id, refundCase._id);
 
       await expect(
-        refundService.submitRefundProof(adminUser._id, refundCase._id, { bankReference: "FT_CROSS_COLLISION_1" })
+        submitMockRefundProof(adminUser._id, refundCase._id, { bankReference: "FT_CROSS_COLLISION_1" })
       ).rejects.toThrow("DUPLICATE_BANK_REFERENCE");
     });
 
@@ -1248,7 +1237,7 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
         beneficiaryBankAccount: { bankName: "VCB", accountNumber: "123", accountHolderName: "STUDENT" },
       });
       await refundService.approveRefundCase(adminUser._id, refundCase._id);
-      await refundService.submitRefundProof(adminUser._id, refundCase._id, {
+      await submitMockRefundProof(adminUser._id, refundCase._id, {
         bankReference: "FT_FOUR_EYES_FAIL",
       });
 
@@ -1715,10 +1704,11 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
         beneficiaryBankAccount: { bankName: "VCB", accountNumber: "123", accountHolderName: "STUDENT" },
       });
       await refundService.approveRefundCase(adminUser._id, refundCase._id);
-      await refundService.submitRefundProof(adminUser._id, refundCase._id, {
+      await submitMockRefundProof(adminUser._id, refundCase._id, {
         bankReference: "FT_INTEGRITY_01",
         autoVerify: true,
       });
+      await refundService.verifyAndCompleteRefund(secondAdminUser._id, refundCase._id, { bankReference: "FT_INTEGRITY_01" });
 
       const completedRefundTxs = await Transaction.find({ transactionType: "REFUND", status: "COMPLETED" });
       expect(completedRefundTxs.length).toBe(1);

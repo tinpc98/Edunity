@@ -28,6 +28,7 @@ import {
 import { adminThemeConfig } from "./admin/adminTheme";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
+import { usePermissions } from "../../features/family/permissions";
 import { LOGO_URL } from "../../data/homeData";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -64,6 +65,8 @@ function resolveSelectedMenuKey(pathname: string): string {
 }
 
 export default function VerifierLayout() {
+  const { can } = usePermissions();
+  const canUseDossiers = can("verifier.dossiers");
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 1024 : false
   );
@@ -141,7 +144,7 @@ export default function VerifierLayout() {
         icon: <DashboardOutlined className="text-[17px]" />,
         label: <Link to={ROUTES.VERIFIER.HOME}>Tổng quan</Link>,
       },
-      {
+      ...(canUseDossiers ? [{
         type: "group" as const,
         label: collapsed ? "" : "QUẢN LÝ HỒ SƠ",
         children: [
@@ -155,7 +158,7 @@ export default function VerifierLayout() {
             ),
           },
         ],
-      },
+      }] : []),
       {
         type: "group" as const,
         label: collapsed ? "" : "QUẢN LÝ ĐƠN VỊ",
@@ -173,7 +176,7 @@ export default function VerifierLayout() {
         ],
       },
     ];
-  }, [isManager, collapsed]);
+  }, [isManager, collapsed, canUseDossiers]);
 
   if (!isAuthenticated || !user || (user.role !== "VERIFIER" && user.role !== "ADMIN")) {
     return null;

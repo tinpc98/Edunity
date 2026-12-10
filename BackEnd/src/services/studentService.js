@@ -70,7 +70,8 @@ class StudentService {
   }
 
   async getMyPayments(studentId, paging) {
-    const filter = { payerUserId: studentId, purpose: { $ne: "DONATION" } };
+    const relatedIds = await Enrollment.distinct("_id", { studentId, tuitionPayerParentId: { $type: "objectId" } });
+    const filter = { purpose: { $ne: "DONATION" }, $or: [{ payerUserId: studentId }, { enrollmentId: { $in: relatedIds } }] };
     const query = Payment.find(filter).sort({ createdAt: -1, _id: -1 });
     if (paging) query.skip(paging.skip).limit(paging.pageSize);
     const [payments, total] = await Promise.all([
@@ -90,8 +91,12 @@ class StudentService {
     
     const items = payments.map(p => {
       const e = enrollmentMap[String(p.enrollmentId)];
+      const byParent = Boolean(e && String(p.payerUserId) !== String(studentId));
+      const { qrCode, checkoutUrl, providerMetadata, paymentLinkId, ...summary } = p;
+      const payment = byParent ? summary : p;
       return {
-        ...p,
+        ...payment,
+        paidByParent: byParent,
         id: p._id.toString(),
         classId: e?.classId?._id || null,
         className: e && e.classId ? e.classId.className : "Unknown Class",

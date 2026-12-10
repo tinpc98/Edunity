@@ -743,6 +743,7 @@ const joinSession = async (user, sessionId) => {
     // BR-12: Enrollment phải tồn tại (CONFIRMED) trước khi Join Session
     const enrollment = await demoAccess.studentEligible(session, user.id, { schedule: true });
     if (!enrollment) throw new AppError("Not enrolled in this class", "NOT_ENROLLED", 403);
+    if (await require("./scheduleRefundService").hasApprovedLeave(session, user.id)) throw FORBIDDEN("Bạn đã được duyệt nghỉ riêng buổi này.");
     role = "PARTICIPANT";
   }
 

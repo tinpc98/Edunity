@@ -2,6 +2,8 @@ const mongoose = require("mongoose");
 const { Schema } = mongoose;
 
 const REFUND_STATUSES = [
+  "WAITING_PARENT",
+  "WAITING_SOURCE_ACCOUNT",
   "NEEDS_REVIEW",
   "IN_REVIEW",
   "APPROVED",
@@ -21,6 +23,7 @@ const REFUND_REASONS = [
   "CLASS_CANCELLED_LOW_ENROLLMENT",
   "SCHEDULE_CHANGE_DECLINED",
   "SCHEDULE_CHANGE_EXPIRED",
+  "RESCHEDULE_DECLINED_BY_STUDENT",
   "LATE_PAYMENT_AFTER_CANCELLATION",
   "STUDENT_DROPPED",
   "TEACHER_NO_SHOW",
@@ -101,8 +104,23 @@ const refundCaseSchema = new Schema(
       default: null,
     },
     originKey: String,
+    studentRequested: Boolean,
+    confirmingFamilyLinkId: { type: Schema.Types.ObjectId, ref: "FamilyLink" },
+    confirmingParentId: { type: Schema.Types.ObjectId, ref: "User" },
+    sourceAccountRequired: Boolean,
+    sourceAccountReference: String,
+    sourceAccountVerifiedAt: Date,
+    sourceAccountVerifiedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    sourceAccountProvenance: String,
+    unappliedReceipt: Boolean,
+    scheduleRefundRequestId: { type: Schema.Types.ObjectId, ref: "ScheduleRefundRequest" },
+    scheduleStudentId: { type: Schema.Types.ObjectId, ref: "User" },
+    scheduleScope: { type: String, enum: ["CLASS", "SESSION"] },
+    parentConfirmation: new Schema({ parentId: { type: Schema.Types.ObjectId, ref: "User" }, at: Date }, { _id: false }),
     sourceReceiptId: { type: Schema.Types.ObjectId, ref: "Transaction" },
     sendFailureNote: String,
+    sendFailureReference: String,
+    transferAttemptId: String,
     failureRecordedBy: { type: Schema.Types.ObjectId, ref: "User" },
     transferStartedBy: { type: Schema.Types.ObjectId, ref: "User" },
     transferStartedAt: Date,
@@ -117,8 +135,9 @@ const refundCaseSchema = new Schema(
     beneficiaryBankAccount: {
       type: new Schema({
         bankName: { type: String, required: true, trim: true },
+        bankId: String,
         accountNumber: { type: String, required: true, trim: true },
-        accountHolderName: { type: String, required: true, trim: true },
+        accountHolderName: { type: String, required() { return !this.bankId; }, trim: true },
       }, { _id: false }),
       required() { return !this.originKey && this.reason !== "CLASS_CANCELLED_LOW_ENROLLMENT"; },
     },
@@ -225,6 +244,8 @@ refundCaseSchema.index({ sourcePaymentId: 1, status: 1 });
 refundCaseSchema.index({ recipientUserId: 1, status: 1 });
 refundCaseSchema.index({ relatedEnrollmentId: 1 });
 refundCaseSchema.index({ originKey: 1 }, { unique: true, sparse: true });
+refundCaseSchema.index({ scheduleRefundRequestId: 1 }, { unique: true, sparse: true });
+refundCaseSchema.index({ scheduleStudentId: 1, createdAt: -1 }, { sparse: true });
 refundCaseSchema.index({ "bankTransferProof.referenceNumber": 1 }, { sparse: true });
 
 refundCaseSchema.set("toJSON", {

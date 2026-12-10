@@ -642,6 +642,7 @@ const dispatchTuitionWithinTransaction = async (eventDoc, session, options = {})
     paymentId: updatedPayment._id,
     enrollmentId: updatedEnrollment._id,
     studentId: updatedEnrollment.studentId,
+    payerUserId: updatedPayment.payerUserId,
     teacherEarningId: earning._id,
     transactionIds: createdTxIds,
   };
@@ -1255,6 +1256,10 @@ const dispatchBankTransferEvent = async (eventId, options = {}) => {
             "ENROLLMENT_CONFIRMED"
           );
           await notifyTeacherOfEnrollment(txResult.enrollmentId);
+          if (txResult.payerUserId && String(txResult.studentId) !== String(txResult.payerUserId)) {
+            await notify(txResult.payerUserId, "Thanh toán học phí thành công", "Học viên đã được ghi danh vào lớp.", "FAMILY_TUITION_RESULT",
+              { targetId: txResult.enrollmentId });
+          }
         } else if (txResult.purpose === "DONATION" && txResult.sponsorId) {
           await notify(
             txResult.sponsorId,

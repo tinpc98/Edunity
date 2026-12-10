@@ -90,7 +90,7 @@ export const NotificationsPage: React.FC = () => {
       void invalidateTeacherVerificationState(queryClient, user?.userId);
     }
 
-    const target = getNotificationRoute(item.type, user?.role);
+    const target = getNotificationRoute(item.type, user?.role, item.data);
     // Already on the notifications page: nothing to navigate to
     if (target !== ROUTES.NOTIFICATIONS && target !== ROUTES.STUDENT.NOTIFICATIONS) navigate(target);
   };

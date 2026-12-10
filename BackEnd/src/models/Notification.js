@@ -8,6 +8,7 @@ const notificationSchema = new Schema(
     content: String,
     type: String,
     sessionId: { type: Schema.Types.ObjectId, ref: "Session", default: null },
+    targetId: Schema.Types.ObjectId,
     dedupeKey: { type: String, default: null },
     deliveryStatus: {
       type: String,

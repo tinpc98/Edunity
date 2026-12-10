@@ -9,6 +9,17 @@ import CheckoutPage from "../features/enrollment/CheckoutPage";
 import PaymentSuccessPage from "../features/enrollment/PaymentSuccessPage";
 import EnrollmentPage from "../features/enrollment/EnrollmentPage";
 import StudentLayout from "../components/layout/StudentLayout";
+import SponsorLayout from "../components/layout/SponsorLayout";
+import SponsorContributionsPage from "../features/sponsor/contributions/SponsorContributionsPage";
+import StudentFamilyPage from "../features/family/StudentFamilyPage";
+import { ParentLayout, ParentRefundCasePage, ParentRefundPage } from "../features/family/ParentPortal";
+import ParentPaymentsPage from "../features/family/ParentPaymentsPage";
+import { ParentChildrenPage, ParentChildProgressPage, ParentChildSchedulePage, ParentRefundHistoryPage } from "../features/family/ParentChildrenPage";
+import ParentRefundVerificationPage from "../features/family/ParentRefundVerificationPage";
+import AdminFamilyPage, { AdminFamilyDetailPage } from "../features/family/AdminFamilyPage";
+import AdminPermissionsPage from "../features/family/AdminPermissionsPage";
+import PermissionGate from "../features/family/PermissionGate";
+import SponsorProfilePage from "../features/sponsor/profile/SponsorProfilePage";
 
 // Jade/teal Ant Design tokens (same as Admin/Public) for the Student learning + classroom screens.
 // Student pages get it from StudentLayout; used here for screens outside that layout.
@@ -178,6 +189,7 @@ const router = createBrowserRouter([
         path: ROUTES.AUTH.REGISTER,
         element: <RegisterPage />,
       },
+      { path: ROUTES.AUTH.PARENT_REGISTER, element: <RegisterPage role="PARENT" /> },
       {
         path: ROUTES.AUTH.LOGIN,
         element: <LoginPage />,
@@ -269,6 +281,7 @@ const router = createBrowserRouter([
         path: "enrollments",
         element: <StudentEnrollmentsPage />,
       },
+      { path: "parents", element: <StudentFamilyPage /> },
       {
         path: "profile",
         element: <StudentProfilePage />,
@@ -490,8 +503,11 @@ const router = createBrowserRouter([
       },
       {
         path: "refunds",
-        element: <AdminRefundsPage />,
+        element: <PermissionGate permission="admin.refund"><AdminRefundsPage /></PermissionGate>,
       },
+      { path: "permissions", element: <PermissionGate permission="admin.permissions"><AdminPermissionsPage /></PermissionGate> },
+      { path: "family/:linkId", element: <PermissionGate permission="admin.family"><AdminFamilyDetailPage /></PermissionGate> },
+      { path: "family", element: <PermissionGate permission="admin.family"><AdminFamilyPage /></PermissionGate> },
       {
         path: "reports",
         element: <AdminReportsPage />,
@@ -512,17 +528,34 @@ const router = createBrowserRouter([
         path: "notifications",
         element: <AdminNotificationsPage />,
       },
+      { path: "messages", element: <MessagesPage /> },
     ],
   },
-  {
-    path: "sponsor/*",
-    element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
-    errorElement: <RouteErrorBoundary />,
-  },
+  { path: ROUTES.PARENT.HOME, element: <Jade><ParentLayout /></Jade>, errorElement: <RouteErrorBoundary />, children: [
+    { index: true, element: <ParentChildrenPage /> },
+    { path: "children/:studentId", element: <PermissionGate permission="parent.children"><ParentChildrenPage /></PermissionGate> },
+    { path: "children/:studentId/schedule", element: <PermissionGate permission="parent.children"><ParentChildSchedulePage /></PermissionGate> },
+    { path: "children/:studentId/progress", element: <PermissionGate permission="parent.children"><ParentChildProgressPage /></PermissionGate> },
+    { path: "children/:studentId/payments", element: <PermissionGate permission="parent.payment"><ParentPaymentsPage /></PermissionGate> },
+    { path: "children/:studentId/refund-history", element: <PermissionGate permission="parent.children"><ParentRefundHistoryPage /></PermissionGate> },
+    { path: "children/:studentId/refund-verification", element: <PermissionGate permission="parent.children"><ParentRefundVerificationPage /></PermissionGate> },
+    { path: "refunds/:requestId", element: <PermissionGate permission="parent.children"><ParentRefundPage /></PermissionGate> },
+    { path: "refund-cases/:refundId", element: <PermissionGate permission="parent.refund"><ParentRefundCasePage /></PermissionGate> },
+    { path: "notifications", element: <NotificationsPage /> },
+    { path: "messages", element: <PermissionGate permission="parent.messaging"><MessagesPage /></PermissionGate> },
+    { path: "payments", element: <PermissionGate permission="parent.payment"><ParentPaymentsPage /></PermissionGate> },
+    { path: "checkout/:enrollmentId", element: <PermissionGate permission="parent.payment"><CheckoutPage /></PermissionGate> },
+  ] },
   {
     path: ROUTES.SPONSOR.HOME,
-    element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
+    element: <SponsorLayout />,
     errorElement: <RouteErrorBoundary />,
+    children: [
+      { index: true, element: <Navigate to={ROUTES.SPONSOR.CONTRIBUTIONS} replace /> },
+      { path: "contributions", element: <PermissionGate permission="sponsor.contributions"><SponsorContributionsPage /></PermissionGate> },
+      { path: "profile", element: <SponsorProfilePage /> },
+      { path: "*", element: <Navigate to={ROUTES.CAMPAIGNS} replace /> },
+    ],
   },
   {
     path: ROUTES.VERIFIER.ACCEPT_INVITATION,
@@ -557,7 +590,7 @@ const router = createBrowserRouter([
       },
       {
         path: "scholarship-applications",
-        element: <VerifierScholarshipApplicationsPage />,
+        element: <PermissionGate permission="verifier.dossiers"><VerifierScholarshipApplicationsPage /></PermissionGate>,
       },
       {
         path: "reviews",
@@ -565,7 +598,7 @@ const router = createBrowserRouter([
       },
       {
         path: "reviews/:reportId",
-        element: <VerifierReviewDetailPage />,
+        element: <PermissionGate permission="verifier.dossiers"><VerifierReviewDetailPage /></PermissionGate>,
       },
       {
         path: "verification-batches",
@@ -573,15 +606,15 @@ const router = createBrowserRouter([
       },
       {
         path: "verification-batches/:batchId",
-        element: <VerifierBatchDetailPage />,
+        element: <PermissionGate permission="verifier.dossiers"><VerifierBatchDetailPage /></PermissionGate>,
       },
       {
         path: "scholarship-applications/:assignmentId",
-        element: <VerifierDossierDetailPage />,
+        element: <PermissionGate permission="verifier.dossiers"><VerifierDossierDetailPage /></PermissionGate>,
       },
       {
         path: "applications/:assignmentId",
-        element: <VerifierDossierDetailPage />,
+        element: <PermissionGate permission="verifier.dossiers"><VerifierDossierDetailPage /></PermissionGate>,
       },
       {
         path: "profile",

@@ -1147,10 +1147,11 @@ const finalizeSessionAttendance = async (sessionId, options = {}) => {
 
   await closeAllOpenIntervalsForSession(session, now, "SESSION_FINALIZED");
 
-  const [enrollments, intervalCount, existingAttendances] = await Promise.all([
+  const [enrollments, intervalCount, existingAttendances, approvedLeaves] = await Promise.all([
     demoAccess.attendanceRoster(session),
     SessionPresenceInterval.countDocuments({ sessionId: session._id }),
     SessionAttendance.find({ sessionId: session._id }).lean(),
+    require("./scheduleRefundService").approvedStudentLeaves(session),
   ]);
 
   const existingMap = new Map(existingAttendances.map((a) => [a.studentId.toString(), a]));
@@ -1166,6 +1167,13 @@ const finalizeSessionAttendance = async (sessionId, options = {}) => {
     const existing = existingMap.get(studentIdStr);
     if (existing?.correctionAppliedAt) {
       results.push(existing);
+      continue;
+    }
+    if (approvedLeaves.has(studentIdStr)) {
+      results.push(await writeAutomaticAttendance({ sessionId: session._id, studentId: enrollment.studentId }, {
+        $set: { classId: session.classId, scheduledDurationSeconds, attendanceStatus: "EXCUSED", evaluationStatus: "EXCUSED",
+          evaluationReason: "Đã duyệt nghỉ theo yêu cầu đổi lịch", finalizedAt: now, isCurrentlyConnected: false },
+      }));
       continue;
     }
 
@@ -1519,6 +1527,15 @@ const evaluateSessionLifecycleAt = async (sessionId, now = new Date()) => {
   if (session.status === "INTERRUPTED" && session.roomState === "ENDED") {
     return session.toObject();
   }
+  // Demo classes stay in DRAFT. Close started demos after the grace period using the standard finalizer.
+  if (session.isDemo) {
+    const graceEndsAt = session.endDatetime.getTime() + POST_END_GRACE_PERIOD_MS;
+    if (session.actualStartAt && ["IN_PROGRESS", "INTERRUPTED"].includes(session.status) && now.getTime() > graceEndsAt) {
+      await demoAccess.assertDemoSession(session);
+      return autoEndStartedSession(session, now);
+    }
+    return session.toObject();
+  }
   // A class that was never opened has nobody to teach, and its teacher is not allowed to start the session (B-1)
   if (await mongoose.model("Class").exists({ _id: session.classId, status: { $in: ["DRAFT", "PENDING_APPROVAL", "NEED_CHANGES", "REJECTED"] } })) {
     return session.toObject();
@@ -1768,7 +1785,7 @@ const evaluateSessionLifecycleAt = async (sessionId, now = new Date()) => {
             note: violationNote,
           });
 
-          if (!session.isDemo && !effectivelyCompletedClass) {
+          if (!effectivelyCompletedClass) {
             await incidentService.createSafeRefundReviewsForSession(session, "TEACHER_LEFT_EARLY");
           }
 

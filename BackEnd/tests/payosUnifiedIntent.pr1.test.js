@@ -70,6 +70,7 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
       email: "student_pr1@test.com",
       passwordHash: "x",
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
       studentProfile: { fullName: "Student PR1" },
     });
@@ -77,6 +78,7 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
       email: "student2_pr1@test.com",
       passwordHash: "x",
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
       studentProfile: { fullName: "Student 2 PR1" },
     });

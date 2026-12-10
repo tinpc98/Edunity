@@ -1,10 +1,10 @@
-export type UserRole = "STUDENT" | "TEACHER" | "SPONSOR" | "ADMIN" | "VERIFIER";
+export type UserRole = "STUDENT" | "TEACHER" | "SPONSOR" | "ADMIN" | "VERIFIER" | "PARENT";
 
 export interface RegisterPayload {
   fullName: string;
   email: string;
   password: string;
-  role: "STUDENT";
+  role: "STUDENT" | "PARENT";
 }
 
 export type SponsorType = "INDIVIDUAL" | "ORGANIZATION";

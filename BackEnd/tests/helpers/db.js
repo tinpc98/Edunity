@@ -1,7 +1,8 @@
 const mongoose = require("mongoose");
 const fs = require("fs");
 const path = require("path");
-if (process.platform === "win32" && fs.existsSync("D:\\")) {
+const configuredTemp = process.env.EDUNITY_TEST_MONGO_TMP;
+if (!configuredTemp && process.platform === "win32" && fs.existsSync("D:\\")) {
   if (!fs.existsSync("D:\\temp")) {
     try { fs.mkdirSync("D:\\temp", { recursive: true }); } catch {}
   }
@@ -29,7 +30,7 @@ const connectDB = async () => {
     requireTestConnection();
     return;
   }
-  const tmpDir = process.platform === "win32" && fs.existsSync("D:\\temp") ? "D:\\temp" : undefined;
+  const tmpDir = configuredTemp || (process.platform === "win32" && fs.existsSync("D:\\temp") ? "D:\\temp" : undefined);
   let dbPath;
   if (tmpDir) {
     dbPath = path.join(tmpDir, `mongo-mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);

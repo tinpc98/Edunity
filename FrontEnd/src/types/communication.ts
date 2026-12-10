@@ -26,6 +26,7 @@ export interface ApiNotification {
   isRead: boolean;
   readAt?: string | null;
   sessionId?: string | null;
+  targetId?: string | null;
   message?: string;
   data?: Record<string, any> | null;
   createdAt: string;
@@ -62,7 +63,7 @@ export interface ApiConversationParticipant {
   id: string;
   fullName: string;
   avatarUrl: string | null;
-  role: "STUDENT" | "TEACHER";
+  role: "STUDENT" | "TEACHER" | "PARENT" | "ADMIN";
   email?: string;
 }
 
@@ -70,6 +71,7 @@ export interface ApiConversation {
   id: string;
   classId: string | null;
   className: string | null;
+  studentName?: string | null;
   participant: ApiConversationParticipant | null;
   lastMessagePreview: string | null;
   lastMessageAt: string | null;
@@ -80,6 +82,7 @@ export interface ConversationItem {
   id: string;
   classId: string | null;
   className: string | null;
+  studentName: string | null;
   participant: ApiConversationParticipant | null;
   lastMessagePreview: string | null;
   lastMessageAt: string | null;
@@ -113,6 +116,7 @@ export interface MessageListResponse {
 export interface OpenConversationPayload {
   participantId: string;
   classId?: string;
+  studentId?: string;
 }
 
 export interface SendMessagePayload {

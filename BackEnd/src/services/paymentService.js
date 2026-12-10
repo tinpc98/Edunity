@@ -14,6 +14,9 @@ const { toNum, toDec, parseAmount } = require("../utils/money");
 const { getPendingScholarshipUsages, confirmScholarshipUsage } = require("./settlementService");
 const { notify, notifyTeacherOfEnrollment } = require("./notificationService");
 const payosService = require("./payosService");
+const family = require("./familyLinkService");
+const { assertPermission } = require("./rolePermissionService");
+const { paged } = require("../utils/http");
 const {
   AppError,
   ENROLLMENT_NOT_FOUND,
@@ -238,7 +241,7 @@ const withInflightCoalescing = async (lockKey, fn) => {
  * - Reuses active PENDING intent idempotently; expires stale PENDING intents.
  * - Calls payOS outside any MongoDB transaction.
  */
-const createTuitionPaymentIntent = async (studentId, enrollmentId) => {
+const createTuitionPaymentIntent = async (studentId, enrollmentId, payerUserId = studentId) => {
   const purpose = payosService.PAYMENT_PURPOSES.TUITION;
   const channelKey = payosService.resolveChannelForPurpose(purpose);
 
@@ -252,11 +255,9 @@ const createTuitionPaymentIntent = async (studentId, enrollmentId) => {
   }
 
   const lockKey = `TUITION:${String(enrollmentId)}`;
+  const enrollment = await Enrollment.findOne({ _id: enrollmentId, studentId });
+  if (!enrollment) throw ENROLLMENT_NOT_FOUND();
   return withInflightCoalescing(lockKey, async () => {
-    const enrollment = await Enrollment.findOne({ _id: enrollmentId, studentId });
-    if (!enrollment) {
-      throw ENROLLMENT_NOT_FOUND();
-    }
 
     // Reject FREE classes explicitly if paymentSource is FREE or classType is FREE
     if (enrollment.paymentSource === "FREE") {
@@ -328,7 +329,7 @@ const createTuitionPaymentIntent = async (studentId, enrollmentId) => {
       purpose,
       channelKey,
       enrollmentId: enrollment._id,
-      payerUserId: studentId,
+      payerUserId,
       gateway: providerResult.gateway,
       provider: providerResult.provider,
       gatewayReference,
@@ -584,6 +585,7 @@ const processWebhook = async (gatewayReference, status) => {
   const session = await mongoose.startSession();
   let result = {};
   let successfulPayerId = null;
+  let successfulStudentId = null;
   let failedPayerId = null;
   let affectedEnrollmentId = null;
 
@@ -738,6 +740,7 @@ const processWebhook = async (gatewayReference, status) => {
           await earning.save({ session });
 
           successfulPayerId = updatedPayment.payerUserId;
+          successfulStudentId = enrollment.studentId;
           affectedEnrollmentId = updatedPayment.enrollmentId;
           result = {
             paymentStatus: "COMPLETED",
@@ -790,11 +793,15 @@ const processWebhook = async (gatewayReference, status) => {
 
   if (result.result === "PAYMENT_SUCCESS" && successfulPayerId) {
     await notify(
-      successfulPayerId,
+      successfulStudentId || successfulPayerId,
       "Thanh toán thành công",
       "Học phí đã được thanh toán, bạn đã được ghi danh vào lớp.",
       "ENROLLMENT_CONFIRMED"
     );
+    if (successfulStudentId && String(successfulStudentId) !== String(successfulPayerId)) {
+      await notify(successfulPayerId, "Thanh toán học phí thành công", "Học viên đã được ghi danh vào lớp.", "FAMILY_TUITION_RESULT",
+        { targetId: affectedEnrollmentId });
+    }
     await notifyTeacherOfEnrollment(affectedEnrollmentId);
   }
   if (result.result === "PAYMENT_FAILED" && failedPayerId) {
@@ -802,20 +809,32 @@ const processWebhook = async (gatewayReference, status) => {
       failedPayerId,
       "Thanh toán chưa thành công",
       "Giao dịch học phí chưa thành công. Chỗ của bạn vẫn được giữ đến hết thời hạn, vui lòng thử thanh toán lại.",
-      "PAYMENT_FAILED"
+      "PAYMENT_FAILED", { targetId: affectedEnrollmentId }
     );
   }
 
   return result;
 };
 
-// GET /payments/:id — xem trạng thái thanh toán cho người trả (STUDENT hoặc SPONSOR sở hữu) hoặc ADMIN
+// Tuition checkout is scoped to the enrolled student or a linked parent.
 const getPaymentById = async (user, paymentId) => {
   if (!mongoose.isValidObjectId(paymentId)) throw PAYMENT_NOT_FOUND();
 
   const payment = await Payment.findById(paymentId).lean();
   if (payment) {
-    if (user.role !== "ADMIN" && payment.payerUserId.toString() !== user.id.toString()) {
+    if (payment.purpose !== "DONATION" && user.role !== "ADMIN") {
+      if (user.role === "STUDENT") {
+        const ownEnrollment = await Enrollment.exists({ _id: payment.enrollmentId, studentId: user.id });
+        if (!ownEnrollment) throw PAYMENT_NOT_FOUND();
+      } else if (user.role === "PARENT") {
+        await assertPermission("parent.payment", user.role);
+        const enrollment = await Enrollment.findById(payment.enrollmentId).select("studentId").lean();
+        if (!enrollment) throw PAYMENT_NOT_FOUND();
+        await family.assertLinkedChild(user.id, enrollment.studentId);
+      } else {
+        throw PAYMENT_NOT_FOUND();
+      }
+    } else if (user.role !== "ADMIN" && String(payment.payerUserId) !== String(user.id)) {
       throw PAYMENT_NOT_FOUND();
     }
 
@@ -899,7 +918,7 @@ const getPaymentById = async (user, paymentId) => {
       }
     }
 
-    const { providerMetadata, ...safePayment } = currentPayment;
+    const { providerMetadata, payerUserId, ...safePayment } = currentPayment;
     const expiredAt = currentPayment.expiredAt || null;
     const holdExpiresAt = currentEnrollment ? currentEnrollment.holdExpiresAt : expiredAt;
 
@@ -931,6 +950,7 @@ const getPaymentById = async (user, paymentId) => {
 
     return {
       ...safePayment,
+      ...(user.role !== "STUDENT" || String(payerUserId) === String(user.id) ? { payerUserId } : {}),
       paymentId: currentPayment._id,
       purpose: currentPayment.purpose || "TUITION",
       channelKey: currentPayment.channelKey || "TUITION",
@@ -1049,6 +1069,32 @@ const getPaymentHistory = async (studentId, enrollmentId) => {
   return payments;
 };
 
+const listChildPayments = async (parentId, studentId, paging, now = new Date()) => {
+  const link = await family.assertLinkedChild(parentId, studentId);
+  const enrollments = await Enrollment.find({ studentId })
+    .select("classId enrollmentStatus tuitionAmount holdExpiresAt")
+    .populate("classId", "className courseTitle").lean();
+  const byEnrollment = new Map(enrollments.map((enrollment) => [String(enrollment._id), enrollment]));
+  const label = (cls) => cls?.className || cls?.courseTitle || "Lớp học";
+  const filter = { purpose: { $ne: "DONATION" }, enrollmentId: { $in: enrollments.map(({ _id }) => _id) } };
+  const [rows, total] = await Promise.all([
+    Payment.find(filter).select("enrollmentId amount paymentStatus gatewayReference gateway purpose paidAt createdAt")
+      .sort({ createdAt: -1, _id: -1 }).skip(paging.skip).limit(paging.pageSize).lean(),
+    Payment.countDocuments(filter),
+  ]);
+  const items = rows.map((payment) => {
+    const enrollment = byEnrollment.get(String(payment.enrollmentId));
+    return { ...payment, paymentId: payment._id, className: label(enrollment?.classId), enrollmentStatus: enrollment?.enrollmentStatus };
+  });
+  const pending = enrollments.filter(({ enrollmentStatus, holdExpiresAt }) => enrollmentStatus === "PENDING_PAYMENT" && holdExpiresAt > now)
+    .sort((a, b) => a.holdExpiresAt - b.holdExpiresAt);
+  return {
+    student: { id: studentId, fullName: link.studentId.studentProfile?.fullName || "" },
+    holds: pending.map(({ _id, classId, holdExpiresAt }) => ({ id: _id, className: label(classId), holdExpiresAt })),
+    ...paged(items, total, paging),
+  };
+};
+
 const adminSyncProviderOrder = async (adminId, orderCodeInput) => {
   const orderCode = Number(orderCodeInput);
   if (!Number.isSafeInteger(orderCode) || orderCode <= 0) {
@@ -1103,6 +1149,7 @@ module.exports = {
   createSandboxPayment,
   processWebhook,
   getPaymentHistory,
+  listChildPayments,
   getPaymentById,
   adminSyncProviderOrder,
 };

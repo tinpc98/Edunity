@@ -10,6 +10,7 @@ const {
   PaymentReconciliation,
 } = require("../models");
 const payosService = require("./payosService");
+const refundSource = require("./refundSourceAccount");
 const campaignService = require("./campaignService");
 const { releaseReservation } = require("./reservationService");
 const financialDispatchService = require("./financialDispatchService");
@@ -377,6 +378,11 @@ const findExistingEventResponse = async (channelKey, parsed, fingerprint, option
     const collisionRecon = await ensureReferenceCollisionReconciliation(existingEvent, parsed);
     return formatWebhookProcessorResult(existingEvent, collisionRecon, true);
   }
+  if (parsed.sourceAccountCipher && existingEvent.providerEventCode === "00" && existingEvent.paymentLinkId === parsed.paymentLinkId &&
+    existingEvent.currency === parsed.currency && existingEvent.providerReference === parsed.reference && toNum(existingEvent.amount) === parsed.amountNum) {
+    await BankTransferEvent.updateOne({ _id: existingEvent._id, sourceAccountCipher: { $exists: false } },
+      { $set: { sourceAccountCipher: parsed.sourceAccountCipher, "metadata.sourceAccountProvenance": parsed.sourceAccountProvenance } });
+  }
 
   // Self-healing recovery: if the event was previously held in RECONCILIATION_REQUIRED due to
   // an account verification mismatch (e.g. before merchant physical account was added to trusted list),
@@ -480,6 +486,10 @@ const settleVerifiedTransfer = async (routeChannelKey, verifiedData, options = {
 
   // Step 4: Validate verified fields inside signed `data`
   const parsed = validateVerifiedWebhookData(verifiedData, webhookBody);
+  if (channelKey === "TUITION" && parsed.signedDataCode === "00") {
+    parsed.sourceAccountCipher = refundSource.encode(verifiedData);
+    parsed.sourceAccountProvenance = provenance;
+  }
   const fingerprint = buildEventFingerprint(channelKey, verifiedData);
   const coalesceKey = `${channelKey}:${parsed.reference}:${parsed.orderCode}`;
 
@@ -628,6 +638,7 @@ const settleVerifiedTransfer = async (routeChannelKey, verifiedData, options = {
       maskedReceiverAccount: maskAccountNumber(parsed.accountNumber),
       description: parsed.description ? String(parsed.description).slice(0, 50) : null,
       counterAccountName: parsed.counterAccountName || null,
+      ...(parsed.sourceAccountCipher && { sourceAccountProvenance: parsed.sourceAccountProvenance }),
     };
 
     const isTuitionMatch = matchedIntent && actualIntentPurpose === "TUITION";
@@ -663,6 +674,7 @@ const settleVerifiedTransfer = async (routeChannelKey, verifiedData, options = {
               contributionId: isDonationMatch ? matchedIntent._id : null,
               fingerprint,
               metadata: safeMetadata,
+              sourceAccountCipher: parsed.sourceAccountCipher,
               normalizedError,
             },
           ],
@@ -890,12 +902,17 @@ const settleVerifiedProviderQuery = async (routeChannelKey, paymentLinkInfo, opt
   }
 
   const tx = transactions[transactions.length - 1];
+  if (transactions.length > 1 && !(Number(tx.amount) > 0 && tx.reference)) {
+    throw new AppError("Không xác định được số tiền và tham chiếu của từng giao dịch payOS.", "PROVIDER_ERROR", 502);
+  }
   const verifiedData = {
     orderCode: paymentLinkInfo.orderCode,
-    amount: paymentLinkInfo.amountPaid || paymentLinkInfo.amount,
+    amount: tx.amount ?? (paymentLinkInfo.amountPaid || paymentLinkInfo.amount),
     description: tx.description || `EDUNITY HP ${paymentLinkInfo.orderCode}`,
     accountNumber: tx.accountNumber || "",
     virtualAccountNumber: tx.virtualAccountNumber || null,
+    ...(tx.reference && Number(tx.amount) > 0 && { counterAccountBankId: tx.counterAccountBankId,
+      counterAccountBankName: tx.counterAccountBankName, counterAccountNumber: tx.counterAccountNumber, counterAccountName: tx.counterAccountName }),
     reference: tx.reference || `REF_${paymentLinkInfo.orderCode}`,
     transactionDateTime: tx.transactionDateTime || new Date().toISOString(),
     currency: "VND",

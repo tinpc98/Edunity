@@ -21,6 +21,7 @@ const PRIVATE_PURPOSES = [
   "IDENTITY",
   "QUALIFICATION",
   "SCHOLARSHIP_PROOF",
+  "FAMILY_REFUND_IDENTITY",
   "INCIDENT_EVIDENCE",
   "SESSION_MATERIAL",
   "VERIFICATION_DOCUMENT",
@@ -46,7 +47,8 @@ const OFFICE_TYPES = {
 };
 const MATERIAL_TYPES = { ...DOCUMENT_TYPES, ...OFFICE_TYPES };
 const typesFor = (purpose) =>
-  purpose === "INCIDENT_EVIDENCE" ? PRIVATE_TYPES : purpose === "SESSION_MATERIAL" ? MATERIAL_TYPES : DOCUMENT_TYPES;
+  purpose === "FAMILY_REFUND_IDENTITY" ? IMAGE_TYPES :
+    purpose === "INCIDENT_EVIDENCE" ? PRIVATE_TYPES : purpose === "SESSION_MATERIAL" ? MATERIAL_TYPES : DOCUMENT_TYPES;
 const sizeFor = (purpose) => (purpose === "SESSION_MATERIAL" ? MAX_MATERIAL_SIZE : MAX_PRIVATE_SIZE);
 const MIME_BY_EXTENSION = {
   jpg: "image/jpeg",
@@ -222,6 +224,7 @@ const resolveSignedDownload = async ({ key, expires, signature, name = "" }) => 
   const parsed = parsePrivateKey(key);
   const expiresAt = Number(expires);
   if (!parsed || !Number.isFinite(expiresAt) || typeof signature !== "string") throw denied();
+  if (parsed.purpose === "FAMILY_REFUND_IDENTITY") throw denied();
 
   if (typeof name !== "string") throw denied();
   const expected = sign(key, expiresAt, name);
@@ -243,6 +246,7 @@ module.exports = {
   saveContractPdf,
   savePublicFile,
   parsePrivateKey,
+  privateFileExists: (storageKey) => Boolean(parsePrivateKey(storageKey)) && exists(storageKey),
   assertOwnedKeys,
   readPrivateFile,
   createSignedUrl,

@@ -1,15 +1,18 @@
 const mongoose = require("mongoose");
+const { createHash } = require("node:crypto");
 const {
   Conversation,
   Message,
   User,
   Class,
   Enrollment,
+  FamilyLink,
 } = require("../models");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { assertId, paged, validationError, parseDate, isBlank } = require("../utils/http");
 const { toUserSummary, getDisplayProfile, PROFILE_SELECT } = require("../utils/userProfile");
 const { notify } = require("./notificationService");
+const { assertPermission } = require("./rolePermissionService");
 
 const MAX_MESSAGE_LENGTH = 2000;
 const PREVIEW_LENGTH = 100;
@@ -17,6 +20,8 @@ const RECALLED_PREVIEW = "Tin nhắn đã được thu hồi";
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const LIVE_ENROLLMENT_STATUSES = ["CONFIRMED", "COMPLETED"];
+const FAMILY_CLASS_STATUSES = ["OPEN", "IN_PROGRESS", "COMPLETED"];
+const activeUser = { status: "ACTIVE", ...NOT_DELETED };
 
 const toId = (val) => (val && val._id ? val._id.toString() : val ? String(val) : null);
 const isValidIdValue = (val) =>
@@ -47,6 +52,45 @@ const runInTx = async (work) => {
 
 const conversationNotFound = () => new AppError("Conversation not found", "CONVERSATION_NOT_FOUND", 404);
 const messageNotFound = () => new AppError("Message not found", "MESSAGE_NOT_FOUND", 404);
+const familyContactUnavailable = () => new AppError(
+  "Bạn chỉ có thể nhắn cho giáo viên của lớp con đã liên kết hoặc quản trị Edunity.", "MESSAGING_NOT_ALLOWED", 403
+);
+
+const assertParentTeacher = async (parentId, teacherId, studentId, classId, dbSession = null) => {
+  const linkQuery = { parentId, studentId, status: "LINKED" };
+  const link = dbSession
+    ? await FamilyLink.findOneAndUpdate(linkQuery, { $inc: { revision: 1 } }, { session: dbSession }).select("_id")
+    : await FamilyLink.exists(linkQuery);
+  if (!link ||
+    !await User.exists({ _id: studentId, role: "STUDENT", ...activeUser }).session(dbSession) ||
+    !await Class.exists({ _id: classId, teacherId, status: { $in: FAMILY_CLASS_STATUSES }, ...NOT_DELETED }).session(dbSession) ||
+    !await Enrollment.exists({ classId, studentId, enrollmentStatus: { $in: LIVE_ENROLLMENT_STATUSES } }).session(dbSession)) {
+    throw familyContactUnavailable();
+  }
+};
+
+const listParentContacts = async (parentId) => {
+  const [links, admin] = await Promise.all([
+    FamilyLink.find({ parentId, status: "LINKED" }).select("studentId")
+      .populate({ path: "studentId", select: "studentProfile.fullName", match: { role: "STUDENT", ...activeUser } }).lean(),
+    User.findOne({ role: "ADMIN", ...activeUser }).sort({ _id: 1 }).select("_id").lean(),
+  ]);
+  const children = new Map(links.filter(({ studentId }) => studentId)
+    .map(({ studentId }) => [String(studentId._id), studentId]));
+  const enrollments = await Enrollment.find({ studentId: { $in: [...children.keys()] },
+    enrollmentStatus: { $in: LIVE_ENROLLMENT_STATUSES } }).select("classId studentId").lean();
+  const classes = await Class.find({ _id: { $in: enrollments.map(({ classId }) => classId) },
+    status: { $in: FAMILY_CLASS_STATUSES }, ...NOT_DELETED }).select("teacherId className")
+    .populate({ path: "teacherId", select: "teacherProfile.fullName", match: { role: "TEACHER", ...activeUser } }).lean();
+  const byClass = new Map(classes.filter(({ teacherId }) => teacherId).map((cls) => [String(cls._id), cls]));
+  const teachers = enrollments.flatMap(({ classId, studentId }) => {
+    const cls = byClass.get(String(classId));
+    return cls ? [{ classId, studentId, participantId: cls.teacherId._id, name: cls.teacherId.teacherProfile?.fullName || "Giáo viên",
+      className: cls.className, studentName: children.get(String(studentId)).studentProfile?.fullName || "Học viên" }] : [];
+  });
+  teachers.sort((a, b) => a.studentName.localeCompare(b.studentName, "vi") || a.className.localeCompare(b.className, "vi"));
+  return { teachers, admin: admin ? { participantId: admin._id, name: "Quản trị Edunity" } : null };
+};
 
 // A Teacher writes to their own students, or answers one who wrote first
 const assertTeacherMayContact = async (teacherId, studentId) => {
@@ -91,18 +135,23 @@ const present = async (conversations, userId) => {
   const directParticipantIds = conversations
     .flatMap((c) => c.participantIds.filter((id) => toId(id) !== toId(userId)));
   const classIds = conversations.map((c) => c.classId).filter(Boolean);
+  const familyStudentIds = conversations.map((c) => c.familyStudentId).filter(Boolean);
 
-  const [users, classes] = await Promise.all([
+  const [users, classes, students] = await Promise.all([
     directParticipantIds.length
       ? User.find({ _id: { $in: directParticipantIds } }).select(PROFILE_SELECT).lean()
       : [],
     classIds.length
       ? Class.find({ _id: { $in: classIds } }).select("className status").lean()
       : [],
+    familyStudentIds.length
+      ? User.find({ _id: { $in: familyStudentIds } }).select("studentProfile.fullName").lean()
+      : [],
   ]);
 
   const userMap = new Map(users.map((user) => [toId(user._id), user]));
   const classMap = new Map(classes.map((cls) => [toId(cls._id), cls]));
+  const studentNames = new Map(students.map((student) => [toId(student._id), student.studentProfile?.fullName]));
 
   return conversations.map((conversation) => {
     const cls = conversation.classId ? classMap.get(toId(conversation.classId)) || null : null;
@@ -113,6 +162,7 @@ const present = async (conversations, userId) => {
       channelType: conversation.channelType || "DIRECT",
       classId: conversation.classId || null,
       className: cls ? cls.className : null,
+      studentName: studentNames.get(toId(conversation.familyStudentId)) || null,
       classStatus: cls ? cls.status : null,
       title: conversation.title || null,
       status: conversation.status || "ACTIVE",
@@ -136,10 +186,23 @@ const presentMessage = (message) => {
   };
 };
 
-/**
- * FR-STU-20 / FR-TEA-20: opens (or returns) the 1-1 DIRECT conversation between a Student and a Teacher,
- * optionally about one of that Teacher's classes.
- */
+const openFamilyConversation = async (user, other, { classId, studentId }) => {
+  await assertPermission("parent.messaging", user.role);
+  if (other.role === "TEACHER" && isValidIdValue(classId) && isValidIdValue(studentId)) {
+    await assertParentTeacher(user.id, other._id, studentId, classId);
+  } else if (other.role !== "ADMIN" || classId != null || studentId != null) {
+    throw familyContactUnavailable();
+  }
+  const ids = [user.id, other._id, classId, studentId].map((id) => toId(id)?.toLowerCase() ?? "");
+  const _id = createHash("sha256").update(`family:${ids.join(":")}`).digest("hex").slice(0, 24);
+  const conversation = await Conversation.findOneAndUpdate({ _id }, { $setOnInsert: {
+    channelType: "DIRECT", familyThread: true, participantIds: [user.id, other._id], classId: classId ?? null,
+    familyStudentId: studentId ?? null,
+  } }, { upsert: true, returnDocument: "after" }).lean();
+  const [presented] = await present([conversation], user.id);
+  return presented;
+};
+
 const openConversation = async (user, body = {}) => {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw validationError("Request body must be an object");
@@ -150,6 +213,7 @@ const openConversation = async (user, body = {}) => {
 
   const other = await User.findOne({ _id: participantId, status: "ACTIVE", ...NOT_DELETED }).select("role").lean();
   if (!other) throw new AppError("User not found", "USER_NOT_FOUND", 404);
+  if (user.role === "PARENT") return openFamilyConversation(user, other, body);
 
   const roles = [user.role, other.role].sort().join("-");
   if (roles !== "STUDENT-TEACHER") {
@@ -200,6 +264,13 @@ const listMyConversations = async (userId, paging) => {
   return paged(await present(items, userId), total, paging);
 };
 
+const detail = async (userId, conversationId) => {
+  const conversation = await getMyConversation(userId, conversationId);
+  if (conversation.channelType === "CLASS") throw conversationNotFound();
+  const [item] = await present([conversation.toObject()], userId);
+  return item;
+};
+
 // Newest page first via `before` (ISO date cursor); items are returned in chronological order
 const listMessages = async (userId, conversationId, query = {}) => {
   const conversation = await getMyConversation(userId, conversationId);
@@ -245,8 +316,23 @@ const syncLatestConversationPreview = async (conversationId, dbSession) => {
 };
 
 const sendMessageInsideTx = async (user, conversationId, content, dbSession) => {
-  await assertActiveAccountInTx(user.id, dbSession);
+  const senderAccount = await assertActiveAccountInTx(user.id, dbSession);
   const conversation = await getMyConversation(user.id, conversationId, { dbSession });
+  const recipientId = conversation.participantIds.find((id) => toId(id) !== toId(user.id));
+  if (conversation.familyThread) {
+    const recipient = await User.findOne({ _id: recipientId, ...activeUser }).select("role").session(dbSession).lean();
+    if (!recipient) throw familyContactUnavailable();
+    const fromParent = senderAccount.role === "PARENT";
+    const parentId = fromParent ? user.id : recipient.role === "PARENT" ? recipientId : null;
+    const counterpart = fromParent ? recipient : senderAccount;
+    if (!parentId) throw familyContactUnavailable();
+    await assertPermission("parent.messaging", "PARENT", dbSession);
+    if (conversation.familyStudentId && counterpart.role === "TEACHER") {
+      await assertParentTeacher(parentId, counterpart._id, conversation.familyStudentId, conversation.classId, dbSession);
+    } else if (conversation.familyStudentId || counterpart.role !== "ADMIN") {
+      throw familyContactUnavailable();
+    }
+  }
 
   const [message] = await Message.create(
     [{ conversationId: conversation._id, senderId: user.id, content }],
@@ -263,7 +349,6 @@ const sendMessageInsideTx = async (user, conversationId, content, dbSession) => 
     { session: dbSession }
   );
 
-  const recipientId = conversation.participantIds.find((id) => toId(id) !== toId(user.id));
   const sender = recipientId ? await User.findById(user.id).select(PROFILE_SELECT).session(dbSession).lean() : null;
   return {
     presented: presentMessage(message.toObject()),
@@ -286,7 +371,8 @@ const sendMessage = async (user, conversationId, body = {}) => {
       txResult.postCommitNotify.recipientId,
       `Tin nhắn mới từ ${txResult.postCommitNotify.senderName}`,
       content.slice(0, PREVIEW_LENGTH),
-      "NEW_MESSAGE"
+      "NEW_MESSAGE",
+      { targetId: conversationId },
     );
   }
   return txResult.presented;
@@ -316,7 +402,9 @@ const deleteMessage = async (userId, messageId) => {
 
 module.exports = {
   openConversation,
+  listParentContacts,
   listMyConversations,
+  detail,
   listMessages,
   sendMessage,
   deleteMessage,

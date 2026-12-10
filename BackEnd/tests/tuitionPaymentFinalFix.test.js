@@ -37,6 +37,7 @@ describe("EDUNITY-TUITION-PAYMENT-FINAL-FIX Verification Suite", () => {
       email: `student_${suffix}@edunity.test`,
       passwordHash,
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
     });
 

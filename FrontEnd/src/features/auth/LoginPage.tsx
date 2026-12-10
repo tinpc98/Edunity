@@ -30,7 +30,8 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const redirectUrl = searchParams.get("redirect");
+  const redirect = searchParams.get("redirect");
+  const redirectUrl = redirect === ROUTES.STUDENT.FAMILY && location.hash.startsWith("#invite=") ? redirect + location.hash : redirect;
 
   const prefilledEmail = (location.state as { email?: string } | null)?.email;
 
@@ -148,6 +149,7 @@ export default function LoginPage() {
               <p className="mt-3 text-xs text-slate-400">
                 Bạn là giáo viên? <Link to={ROUTES.AUTH.TEACHER_REGISTER} className="font-semibold text-[#0D9488] hover:text-[#0F766E]">Đăng ký trở thành giáo viên</Link>
               </p>
+              <p className="text-sm text-slate-600">Bạn là phụ huynh? <Link to={ROUTES.AUTH.PARENT_REGISTER} className="font-semibold text-teal-700">Đăng ký phụ huynh</Link></p>
               <p className="mt-2 text-xs text-slate-400">
                 Bạn muốn chung tay vì học sinh khó khăn?{" "}
                 <Link to={ROUTES.CAMPAIGNS} className="font-semibold text-[#0D9488] hover:text-[#0F766E]">

@@ -52,6 +52,7 @@ describe("TIN-PAYOS-FINAL-RECOVERY-CHECK Security & Regression Suite", () => {
       email: `sec_student_${suffix}@edunity.test`,
       passwordHash,
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
     });
 
@@ -243,6 +244,7 @@ describe("TIN-PAYOS-FINAL-RECOVERY-CHECK Security & Regression Suite", () => {
       email: `student6_${Date.now()}@edunity.test`,
       passwordHash: hashPassword("password123"),
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
     });
 
@@ -298,6 +300,7 @@ describe("TIN-PAYOS-FINAL-RECOVERY-CHECK Security & Regression Suite", () => {
       email: `student7_${Date.now()}@edunity.test`,
       passwordHash: hashPassword("password123"),
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
     });
 
@@ -353,6 +356,7 @@ describe("TIN-PAYOS-FINAL-RECOVERY-CHECK Security & Regression Suite", () => {
       email: `student8_${Date.now()}@edunity.test`,
       passwordHash: hashPassword("password123"),
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
     });
 
@@ -427,6 +431,7 @@ describe("TIN-PAYOS-FINAL-RECOVERY-CHECK Security & Regression Suite", () => {
       email: `student9_${Date.now()}@edunity.test`,
       passwordHash: hashPassword("password123"),
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
     });
 
@@ -493,6 +498,7 @@ describe("TIN-PAYOS-FINAL-RECOVERY-CHECK Security & Regression Suite", () => {
       email: `conc_student_${Date.now()}@edunity.test`,
       passwordHash,
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
     });
 
