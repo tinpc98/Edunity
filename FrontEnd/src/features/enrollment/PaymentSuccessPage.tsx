@@ -9,12 +9,15 @@ import {
 } from "../../components/payment";
 import { FetchError } from "../../api/apiClient";
 import { ROUTES } from "../../routes/routePaths";
+import { useAuthStore } from "../../stores/auth.store";
 
 export default function PaymentSuccessPage() {
   const { paymentId: paramPaymentId } = useParams<{ paymentId?: string }>();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const isParent = useAuthStore((state) => state.user?.role === "PARENT");
+  const tuitionHome = isParent ? ROUTES.PARENT.PAYMENTS : ROUTES.STUDENT.ENROLLMENTS;
 
   // Resolve paymentId from route param OR returnUrl/cancelUrl query string.
   // SECURITY RULE: NEVER trust ?status=PAID or ?code=00 in the URL query string.
@@ -56,7 +59,7 @@ export default function PaymentSuccessPage() {
           }
           description="Hệ thống không xác nhận thanh toán qua tham số đường dẫn (URL). Vui lòng kiểm tra trạng thái thực tế trong danh sách đơn đăng ký hoặc lịch sử đóng góp của bạn."
           onBack={() =>
-            navigate(isSponsorRoute ? ROUTES.SPONSOR.CONTRIBUTIONS : ROUTES.STUDENT.ENROLLMENTS)
+            navigate(isSponsorRoute ? ROUTES.SPONSOR.CONTRIBUTIONS : tuitionHome)
           }
           backLabel={isSponsorRoute ? "Về lịch sử tài trợ" : "Về đơn đăng ký của tôi"}
         />
@@ -86,7 +89,7 @@ export default function PaymentSuccessPage() {
           onRetry={() => refetch()}
           retryLoading={isFetching}
           onBack={() =>
-            navigate(isSponsorRoute ? ROUTES.SPONSOR.CONTRIBUTIONS : ROUTES.STUDENT.ENROLLMENTS)
+            navigate(isSponsorRoute ? ROUTES.SPONSOR.CONTRIBUTIONS : tuitionHome)
           }
           backLabel={isSponsorRoute ? "Về lịch sử tài trợ" : "Về đơn đăng ký của tôi"}
         />
@@ -162,29 +165,30 @@ export default function PaymentSuccessPage() {
           purpose={purpose}
           onPrimaryAction={
             purpose === "TUITION" && uiState === "COMPLETED" && payment.classId
-              ? () => navigate(`/student/classes/${payment.classId}`)
+              ? () => navigate(isParent ? tuitionHome : `/student/classes/${payment.classId}`)
               : purpose === "TUITION" &&
                 (uiState === "FAILED" || uiState === "EXPIRED") &&
                 payment.enrollmentId
-              ? () => navigate(`/checkout/${payment.enrollmentId}`)
+              ? () => navigate((isParent ? ROUTES.PARENT.CHECKOUT : ROUTES.CHECKOUT)
+                .replace(":enrollmentId", encodeURIComponent(payment.enrollmentId!)))
               : purpose === "DONATION"
               ? () => navigate(ROUTES.SPONSOR.CONTRIBUTIONS)
               : undefined
           }
           primaryActionLabel={
             purpose === "TUITION" && uiState === "COMPLETED"
-              ? "Vào lớp của tôi"
+              ? (isParent ? "Về Thanh toán & Hoàn tiền" : "Vào lớp của tôi")
               : purpose === "TUITION" && (uiState === "FAILED" || uiState === "EXPIRED")
               ? "Quay lại trang thanh toán"
               : "Xem lịch sử tài trợ"
           }
           onSecondaryAction={() =>
             navigate(
-              purpose === "DONATION" ? ROUTES.CAMPAIGNS : ROUTES.STUDENT.PAYMENTS
+              purpose === "DONATION" ? ROUTES.CAMPAIGNS : tuitionHome
             )
           }
           secondaryActionLabel={
-            purpose === "DONATION" ? "Khám phá chiến dịch" : "Lịch sử thanh toán"
+            purpose === "DONATION" ? "Khám phá chiến dịch" : isParent ? "Lịch sử thanh toán" : "Đơn đăng ký của tôi"
           }
         />
       )}
@@ -197,14 +201,14 @@ export default function PaymentSuccessPage() {
             navigate(
               purpose === "DONATION"
                 ? ROUTES.SPONSOR.CONTRIBUTIONS
-                : ROUTES.STUDENT.ENROLLMENTS
+                : tuitionHome
             )
           }
           className="text-xs text-slate-500"
         >
           {purpose === "DONATION"
             ? "Quay về trang đóng góp của Nhà tài trợ"
-            : "Quay về danh sách đơn đăng ký của Học viên"}
+            : isParent ? "Quay về Thanh toán & Hoàn tiền" : "Quay về danh sách đơn đăng ký"}
         </Button>
       </div>
     </div>

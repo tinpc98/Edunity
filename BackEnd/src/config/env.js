@@ -41,6 +41,9 @@ const validateEnv = (env = process.env) => {
   if (origins.includes("*")) problems.push("CORS_ORIGIN must list explicit origins, not *");
   const invalid = origins.filter((origin) => origin !== "*" && !isOrigin(origin));
   if (invalid.length) problems.push(`CORS_ORIGIN contains an invalid origin: ${invalid.join(", ")}`);
+  if (env.FAMILY_OTP_MODE === "sandbox" && env.NODE_ENV !== "development") {
+    problems.push("FAMILY_OTP_MODE=sandbox is only available in development");
+  }
 
   if (env.NODE_ENV !== "production") return problems;
 

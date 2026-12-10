@@ -88,7 +88,7 @@ beforeEach(async () => {
   const passwordHash = hashPassword(PASSWORD);
   admin = await User.create({ email: "admin@test.com", passwordHash, role: "ADMIN", status: "ACTIVE" });
   teacher = await User.create({ email: "gv@test.com", passwordHash, role: "TEACHER", status: "ACTIVE", teacherProfile: { fullName: "GV", verificationStatus: "VERIFIED" } });
-  student = await User.create({ email: "hs@test.com", passwordHash, role: "STUDENT", status: "ACTIVE", studentProfile: { fullName: "HS" } });
+  student = await User.create({ email: "hs@test.com", passwordHash, role: "STUDENT", refundAdultVerification: { verifiedAt: new Date() }, status: "ACTIVE", studentProfile: { fullName: "HS" } });
 });
 
 describe("P0: dev bypass only exists under NODE_ENV=test", () => {

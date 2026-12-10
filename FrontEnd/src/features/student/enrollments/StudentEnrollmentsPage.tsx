@@ -26,6 +26,8 @@ import {
 } from "@ant-design/icons";
 import { CreateReviewModal } from "../../reviews/components/CreateReviewModal";
 import StudentScheduleConfirmations from "./StudentScheduleConfirmations";
+import StudentSessionChanges from "../../family/StudentSessionChanges";
+import { usePermissions } from "../../family/permissions";
 import { enrollmentService, enrollmentKeys } from "../../../services/enrollment.service";
 import { classKeys } from "../../../services/class.service";
 import { sessionKeys } from "../../../services/session.service";
@@ -71,6 +73,7 @@ function HoldCountdownBadge({
 }
 
 export default function StudentEnrollmentsPage() {
+  const { can } = usePermissions();
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<StatusTab>("ALL");
@@ -139,7 +142,7 @@ export default function StudentEnrollmentsPage() {
         </Title>
       </div>
 
-      <StudentScheduleConfirmations />
+      {can("student.schedule") && <><StudentScheduleConfirmations /><StudentSessionChanges /></>}
       {/* Tabs */}
       <Tabs
         activeKey={activeTab}

@@ -103,6 +103,10 @@ export default function Header() {
             onClick: () => navigate(ROUTES.SPONSOR.HOME),
           },
         ]
+      : user?.role === "PARENT"
+      ? [{ key: "parent-portal", icon: <BookOutlined className="text-xs text-[#0D9488]" />,
+          label: <span className="text-xs font-semibold text-[#163B40]">Con đã liên kết</span>,
+          onClick: () => navigate(ROUTES.PARENT.HOME) }]
       : user?.role === "TEACHER"
       ? [
           {

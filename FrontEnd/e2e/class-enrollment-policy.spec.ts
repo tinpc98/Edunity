@@ -9,7 +9,7 @@ test("student reviews changed sessions, confirms decline and opens the refund ti
   const confirmation = {
     id: "consent-one", className: "Lớp Toán", version: 1, respondBy: "2026-12-11T02:00:00Z",
     reason: "Cần thêm học viên", previousFirstSessionAt: session.previousStart, firstSessionAt: session.nextStart,
-    sessions: [session], paid: 500000, eligible: 500000,
+    sessions: [session], paid: 500000, eligible: 500000, requiresParent: false,
   };
   const refund = {
     id: "refund-one", caseNumber: "REF-EXAMPLE", className: confirmation.className, status: "NEEDS_REVIEW",
@@ -31,11 +31,13 @@ test("student reviews changed sessions, confirms decline and opens the refund ti
     const { pathname } = new URL(request.url());
     switch (pathname) {
       case "/api/auth/me": data = student; break;
+      case "/api/me/permissions": data = { version: 0, permissions: ["student.schedule", "student.refund"] }; break;
       case "/api/student/schedule-confirmations": data = decision ? [] : [confirmation]; break;
       case "/api/student/schedule-confirmations/consent-one/respond":
         decision = request.postDataJSON();
-        data = { status: "DECLINED", version: 1, refundId: refund.id };
+        data = { status: "APPROVED", version: 1, refundId: refund.id };
         break;
+      case "/api/student/schedule-refunds": data = { items: [], total: 0 }; break;
       case "/api/student/refunds": data = { items: [refund], total: 1, pageSize: 10 }; break;
       case "/api/student/refunds/refund-one": data = refund; break;
       case "/api/me/enrollments": data = { items: [], total: 0 }; break;
@@ -46,9 +48,9 @@ test("student reviews changed sessions, confirms decline and opens the refund ti
   await page.getByRole("button", { name: "Xem và phản hồi" }).click();
   await page.getByText("Các buổi học thay đổi", { exact: true }).click();
   await expect(page.getByText("Buổi đầu", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Từ chối và nhận hoàn học phí" }).click();
-  await page.getByRole("button", { name: "Từ chối lịch mới", exact: true }).click();
-  await expect.poll(() => decision).toEqual({ version: 1, decision: "DECLINED" });
+  await page.getByRole("button", { name: "Yêu cầu rút lớp và hoàn học phí" }).click();
+  await page.getByRole("button", { name: "Gửi yêu cầu", exact: true }).click();
+  await expect.poll(() => decision).toEqual({ version: 1, decision: "DECLINED", note: "" });
   await page.goto("/student/payments");
   const row = page.getByRole("row").filter({ hasText: refund.caseNumber });
   await row.getByRole("button", { name: "Chi tiết" }).click();

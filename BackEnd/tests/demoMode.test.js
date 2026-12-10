@@ -4,6 +4,7 @@ const app = require("../src/app");
 const { Class, Enrollment, Payment, Session, SessionAttendance, SessionPresenceInterval, User } = require("../src/models");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 const { seedActorsAndCatalog } = require("./helpers/financialFixtures");
+const { runSessionLifecycleJob } = require("../src/jobs/sessionLifecycleJob");
 const video = require("../src/services/videoProvider");
 const presence = require("../src/services/sessionPresenceService");
 
@@ -122,4 +123,39 @@ test("demo uses the standard LIVE transition, join, presence, attendance and end
   expect(await Enrollment.countDocuments()).toBe(0);
   expect(await Payment.countDocuments()).toBe(0);
   expect((await Class.findById(setup.classId)).status).toBe("DRAFT");
+});
+
+test("the lifecycle job closes an overdue started demo so an administrator can prepare the next one", async () => {
+  const { admin, teacher, course } = await seedActorsAndCatalog();
+  await User.updateOne({ _id: teacher._id }, { $set: { "teacherProfile.verificationStatus": "VERIFIED" } });
+  const config = { courseId: course.id, controllerIds: [teacher.id], durationMinutes: 60 };
+  const setup = (await use(admin, "put", "/admin/demo-mode", config).expect(200)).body.data;
+  const lesson = (await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(201)).body.data;
+  const start = new Date(lesson.startDatetime);
+  const end = new Date(lesson.endDatetime);
+  const graceEnds = new Date(end.getTime() + presence.POST_END_GRACE_PERIOD_MS);
+  const afterGrace = new Date(graceEnds.getTime() + 1_000);
+  const room = `room_${lesson.id}`;
+  const close = jest.spyOn(video, "closeRoom").mockResolvedValue(true);
+  jest.spyOn(video, "listRoomParticipants").mockResolvedValue([]);
+
+  await runSessionLifecycleJob(afterGrace);
+  expect(await Session.findById(lesson.id).lean()).toMatchObject({ status: "WAITING" });
+
+  await Session.updateOne({ _id: lesson.id }, { $set: {
+    status: "IN_PROGRESS", roomState: "TEACHER_DISCONNECTED", actualStartAt: start, meetingRoomId: room,
+  } });
+  await runSessionLifecycleJob(graceEnds);
+  expect(await Session.findById(lesson.id).lean()).toMatchObject({ status: "IN_PROGRESS" });
+
+  expect(await runSessionLifecycleJob(afterGrace)).toMatchObject({ autoEndedSessionIds: [lesson.id], errorCount: 0 });
+  expect(await Session.findById(lesson.id).lean()).toMatchObject({
+    status: "COMPLETED", roomState: "ENDED", endReason: "AUTO_ENDED_AFTER_GRACE_PERIOD",
+    actualEndAt: afterGrace, attendanceFinalizedAt: afterGrace,
+  });
+  expect(close).toHaveBeenCalledWith(room);
+  expect((await use(admin, "get", "/demo-mode").expect(200)).body.data).toMatchObject({ state: "COMPLETED", canPrepare: true });
+  const next = (await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(201)).body.data;
+  expect(next.id).not.toBe(lesson.id);
+  expect(await Class.findById(setup.classId).lean()).toMatchObject({ status: "DRAFT" });
 });

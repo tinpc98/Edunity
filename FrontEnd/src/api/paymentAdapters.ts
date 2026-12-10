@@ -77,6 +77,7 @@ export function adaptPayment(raw: ApiPayment): Payment {
     campaignId,
     contributionId,
     payerUserId,
+    paidByParent: raw.paidByParent,
     gateway: raw.gateway || "SANDBOX",
     gatewayReference: raw.gatewayReference || raw.paymentReference || "",
     orderCode: typeof raw.orderCode === "number" ? raw.orderCode : null,

@@ -1,3 +1,4 @@
+const { attachOriginalAccount, submitMockRefundProof, prepareMockRefundProof } = require("./helpers/financialFixtures");
 const request = require("supertest");
 const mongoose = require("mongoose");
 const app = require("../src/app");
@@ -178,6 +179,7 @@ describe("PR10: Four-Eyes Hardening & Elimination of Client Bypass", () => {
       gatewayStatus: "PAID",
       paidAt: new Date(),
     });
+    await attachOriginalAccount(paymentDoc);
   });
 
   async function createReadyPayout() {
@@ -378,7 +380,7 @@ describe("PR10: Four-Eyes Hardening & Elimination of Client Bypass", () => {
   describe("Phase 1: Elimination of Client-Controlled Four-Eyes Bypass on Refunds", () => {
     it("8. Rejects Refund verification if client sends enforceDifferentAdmin: false", async () => {
       const refundCase = await createReadyRefund();
-      await refundService.submitRefundProof(
+      await submitMockRefundProof(
         admin1._id,
         refundCase._id,
         { bankReference: "REF_PR10_01" },
@@ -399,7 +401,7 @@ describe("PR10: Four-Eyes Hardening & Elimination of Client Bypass", () => {
 
     it("9. Allows Refund verification when independent Admin 2 performs verification", async () => {
       const refundCase = await createReadyRefund();
-      await refundService.submitRefundProof(
+      await submitMockRefundProof(
         admin1._id,
         refundCase._id,
         { bankReference: "REF_PR10_02" },
@@ -420,9 +422,9 @@ describe("PR10: Four-Eyes Hardening & Elimination of Client Bypass", () => {
       expect(String(res.body.data.bankTransferProof.verifiedBy)).toBe(String(admin2._id));
     });
 
-    it("10. Fails closed with MISSING_APPROVER_IDENTITY if refund case lacks approver and submitter", async () => {
+    it("10. Fails closed if the refund proof lacks the independently verifiable submitter", async () => {
       const refundCase = await createReadyRefund();
-      await refundService.submitRefundProof(
+      await submitMockRefundProof(
         admin1._id,
         refundCase._id,
         { bankReference: "REF_PR10_03" },
@@ -441,8 +443,8 @@ describe("PR10: Four-Eyes Hardening & Elimination of Client Bypass", () => {
         .set("Authorization", `Bearer ${admin2Token}`)
         .send({ bankReference: "REF_PR10_03" });
 
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe("MISSING_APPROVER_IDENTITY");
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe("BANK_TRANSFER_PROOF_REQUIRED");
     });
   });
 
@@ -462,9 +464,7 @@ describe("PR10: Four-Eyes Hardening & Elimination of Client Bypass", () => {
       const res = await request(app)
         .post(`/api/admin/refunds/${refundCase._id}/evidence`)
         .set("Authorization", `Bearer ${admin1Token}`)
-        .send({
-          bankReference: "COLLISION_REF_001",
-        });
+        .send(await prepareMockRefundProof(admin1._id, refundCase._id, { bankReference: "COLLISION_REF_001" }));
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe("DUPLICATE_BANK_REFERENCE");

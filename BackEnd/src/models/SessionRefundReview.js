@@ -51,6 +51,7 @@ const sessionRefundReviewSchema = new Schema(
     // Set when the Admin approves: the per-session refund owed to the student and its ledger entry
     refundAmount: { type: Number, default: null },
     refundTransactionId: { type: Schema.Types.ObjectId, ref: "Transaction", default: null },
+    refundCaseId: { type: Schema.Types.ObjectId, ref: "RefundCase", default: null },
     reviewedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     reviewedAt: { type: Date, default: null },
     reviewNote: { type: String, default: null },

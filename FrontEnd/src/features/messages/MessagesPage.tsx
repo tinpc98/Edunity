@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
+  Alert,
   Avatar,
   Input,
   Button,
@@ -27,9 +28,15 @@ import { useAuthStore } from "../../stores/auth.store";
 import { messageService, messageKeys } from "../../services/message.service";
 import { enrollmentService, enrollmentKeys } from "../../services/enrollment.service";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
-import type { ConversationItem, MessageItem } from "../../types/communication";
+import type { ApiConversationParticipant, ConversationItem, MessageItem, OpenConversationPayload } from "../../types/communication";
+import { familyApi, familyKeys } from "../family/familyApi";
 
 const { TextArea } = Input;
+const participantRoles: Record<ApiConversationParticipant["role"], string> = {
+  STUDENT: "Học viên", TEACHER: "Giáo viên", PARENT: "Phụ huynh", ADMIN: "Quản trị",
+};
+
+type MessageContact = OpenConversationPayload & { key: string; name: string; description: string };
 
 export const MessagesPage: React.FC = () => {
   const { user } = useAuthStore();
@@ -42,7 +49,8 @@ export const MessagesPage: React.FC = () => {
 
   // Old /messages links: Students and Teachers read messages inside their own layout (with sidebar)
   const ownMessagesRoute =
-    user?.role === "TEACHER" ? ROUTES.TEACHER.MESSAGES : user?.role === "STUDENT" ? ROUTES.STUDENT.MESSAGES : null;
+    user?.role === "TEACHER" ? ROUTES.TEACHER.MESSAGES : user?.role === "STUDENT" ? ROUTES.STUDENT.MESSAGES
+      : user?.role === "PARENT" ? ROUTES.PARENT.MESSAGES : user?.role === "ADMIN" ? ROUTES.ADMIN.MESSAGES : null;
   useEffect(() => {
     if (ownMessagesRoute && location.pathname === ROUTES.MESSAGES) {
       navigate(`${ownMessagesRoute}${location.search}`, { replace: true });
@@ -58,8 +66,8 @@ export const MessagesPage: React.FC = () => {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   // 1. Fetch Conversations list (poll every 10 seconds for new messages)
-  const { data: convData, isLoading: isLoadingConvs } = useQuery({
-    queryKey: messageKeys.conversations(),
+  const { data: convData, isLoading: isLoadingConvs, isError: conversationsFailed, refetch: retryConversations } = useQuery({
+    queryKey: [...messageKeys.conversations(), currentUserId],
     queryFn: () => messageService.listMyConversations({ page: 1, pageSize: 50 }),
     refetchInterval: 10000,
   });
@@ -72,58 +80,78 @@ export const MessagesPage: React.FC = () => {
     const query = searchQuery.toLowerCase();
     const nameMatch = c.participant?.fullName?.toLowerCase().includes(query);
     const classMatch = c.className?.toLowerCase().includes(query);
-    return Boolean(nameMatch || classMatch);
+    return Boolean(nameMatch || classMatch || c.studentName?.toLowerCase().includes(query));
   });
 
   // Student: teachers of the classes being studied (CONFIRMED enrollments), one entry per class
   const isStudent = user?.role === "STUDENT";
-  const inStudentLayout = location.pathname.startsWith("/student");
-  const inTeacherLayout = location.pathname.startsWith("/teacher");
+  const isParent = user?.role === "PARENT";
+  const inPortal = ownMessagesRoute === location.pathname;
   const [pickTeacherOpen, setPickTeacherOpen] = useState(false);
   const { data: enrollmentsData, isLoading: isLoadingTeachers } = useQuery({
     queryKey: enrollmentKeys.myList(1, 100),
     queryFn: () => enrollmentService.getMyEnrollments(1, 100, "class"),
     enabled: isStudent,
   });
-  const myTeachers = (enrollmentsData?.items || [])
+  const parentContacts = useQuery({
+    queryKey: [...familyKeys, currentUserId, "message-contacts"],
+    queryFn: familyApi.messageContacts,
+    enabled: isParent && pickTeacherOpen,
+  });
+  const studentContacts: MessageContact[] = (enrollmentsData?.items || [])
     .filter((e) => e.enrollmentStatus === "CONFIRMED" && e.teacherId)
     .map((e) => ({
       key: `${e.teacherId}_${e.classId}`,
-      teacherId: String(e.teacherId),
+      participantId: String(e.teacherId),
       classId: String(e.classId),
-      teacherName: e.class?.teacherName || "Giáo viên",
-      className: e.class?.className || "Lớp học",
+      name: e.class?.teacherName || "Giáo viên",
+      description: e.class?.className || "Lớp học",
     }));
+  const adminContact = parentContacts.data?.admin;
+  const familyContacts: MessageContact[] = [
+    ...(adminContact ? [{ ...adminContact, key: adminContact.participantId, description: "Hỗ trợ tài khoản, lớp học và học phí" }] : []),
+    ...(parentContacts.data?.teachers ?? []).map((contact) => ({
+      ...contact, key: `${contact.studentId}:${contact.classId}`, description: `${contact.studentName} · ${contact.className}`,
+    })),
+  ];
+  const contacts = isParent ? familyContacts : studentContacts;
 
   const openMutation = useMutation({
-    mutationFn: (t: { teacherId: string; classId: string }) =>
-      messageService.openConversation({ participantId: t.teacherId, classId: t.classId }),
+    mutationFn: ({ participantId, classId, studentId }: MessageContact) =>
+      messageService.openConversation({ participantId, classId, studentId }),
     onSuccess: async (conv) => {
       await queryClient.invalidateQueries({ queryKey: messageKeys.conversations() });
       setPickTeacherOpen(false);
       setSearchParams({ id: conv.id });
     },
     onError: (err: unknown) => {
-      antMessage.error(getFriendlyErrorMessage(err, "Không thể mở cuộc trò chuyện với giáo viên."));
+      antMessage.error(getFriendlyErrorMessage(err, "Không thể mở cuộc trò chuyện."));
     },
   });
 
   // Current active conversation
-  const activeConversation = conversations.find(
+  const listedConversation = conversations.find(
     (c) => c.id === selectedConversationId
   );
+  const conversationDetail = useQuery({
+    queryKey: [...messageKeys.all, "detail", currentUserId, selectedConversationId],
+    queryFn: () => messageService.getConversation(selectedConversationId!),
+    enabled: Boolean(selectedConversationId && !listedConversation && !isLoadingConvs),
+    retry: false,
+  });
+  const activeConversation = listedConversation ?? conversationDetail.data;
 
   // 2. Fetch Messages for active conversation (poll every 5 seconds)
   const {
     data: messagesData,
     isLoading: isLoadingMessages,
   } = useQuery({
-    queryKey: messageKeys.messages(selectedConversationId || ""),
+    queryKey: [...messageKeys.messages(selectedConversationId || ""), currentUserId],
     queryFn: () =>
       selectedConversationId
         ? messageService.listMessages(selectedConversationId, { limit: 50 })
         : Promise.resolve({ items: [], hasMore: false, nextBefore: null }),
-    enabled: Boolean(selectedConversationId),
+    enabled: Boolean(activeConversation),
     refetchInterval: selectedConversationId ? 5000 : false,
   });
 
@@ -213,8 +241,8 @@ export const MessagesPage: React.FC = () => {
     <div
       // Fill the viewport below the layout header (and its content padding) without page scroll
       className={
-        inStudentLayout || inTeacherLayout
-          ? "h-[calc(100vh-7rem)] sm:h-[calc(100vh-8rem)] max-w-6xl mx-auto w-full flex flex-col"
+        inPortal
+          ? `${isParent ? "h-[calc(100dvh-10rem)]" : "h-[calc(100dvh-8rem)]"} min-h-[25rem] max-w-6xl mx-auto w-full flex flex-col`
           : "h-[calc(100vh-4rem)] max-w-7xl mx-auto p-4 md:p-6 flex flex-col"
       }
     >
@@ -232,15 +260,16 @@ export const MessagesPage: React.FC = () => {
                 <MessageOutlined className="text-teal-600" />
                 Hộp thư
               </h2>
-              {isStudent ? (
+              {isStudent || isParent ? (
                 <Button
                   type="primary"
                   size="small"
                   icon={<EditOutlined />}
+                  aria-label={isParent ? "Nhắn tin" : "Nhắn giáo viên"}
                   onClick={() => setPickTeacherOpen(true)}
                   className="rounded-lg text-xs font-semibold"
                 >
-                  Nhắn giáo viên
+                  {isParent ? "Nhắn tin" : "Nhắn giáo viên"}
                 </Button>
               ) : (
                 <span className="text-xs font-semibold px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full">
@@ -264,6 +293,8 @@ export const MessagesPage: React.FC = () => {
               <div className="py-12 flex justify-center items-center">
                 <Spin size="default" />
               </div>
+            ) : conversationsFailed ? (
+              <div className="p-3"><Alert type="error" title="Không tải được hộp thư." action={<Button onClick={() => void retryConversations()}>Thử lại</Button>} /></div>
             ) : filteredConversations.length === 0 ? (
               <div className="py-12 px-4 text-center">
                 <Empty
@@ -280,10 +311,11 @@ export const MessagesPage: React.FC = () => {
                 const isSelected = c.id === selectedConversationId;
                 const isTeacher = c.participant?.role === "TEACHER";
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={c.id}
                     onClick={() => selectConversation(c)}
-                    className={`p-3.5 flex items-start gap-3 cursor-pointer transition-all ${
+                    className={`p-3.5 flex w-full items-start gap-3 text-left cursor-pointer transition-all ${
                       isSelected
                         ? "bg-teal-50/80 border-r-4 border-teal-600"
                         : "hover:bg-slate-100/70 bg-white"
@@ -318,12 +350,12 @@ export const MessagesPage: React.FC = () => {
                           color={isTeacher ? "gold" : "blue"}
                           className="text-[10px] py-0 px-1.5 leading-normal m-0 rounded"
                         >
-                          {isTeacher ? "Giáo viên" : "Học viên"}
+                          {c.participant && participantRoles[c.participant.role]}
                         </Tag>
                         {c.className && (
                           <span className="text-[11px] text-slate-500 truncate flex items-center gap-1">
                             <BookOutlined className="text-[10px]" />
-                            {c.className}
+                            {[c.studentName, c.className].filter(Boolean).join(" · ")}
                           </span>
                         )}
                       </div>
@@ -332,7 +364,7 @@ export const MessagesPage: React.FC = () => {
                         {c.lastMessagePreview || "Chưa có tin nhắn"}
                       </p>
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -380,15 +412,13 @@ export const MessagesPage: React.FC = () => {
                         }
                         className="text-[10px] py-0 px-1.5 rounded m-0"
                       >
-                        {activeConversation.participant?.role === "TEACHER"
-                          ? "Giáo viên"
-                          : "Học viên"}
+                        {activeConversation.participant && participantRoles[activeConversation.participant.role]}
                       </Tag>
                     </div>
                     {activeConversation.className && (
                       <p className="text-xs text-teal-600 font-medium flex items-center gap-1 mt-0.5">
                         <BookOutlined />
-                        Lớp: {activeConversation.className}
+                        {[activeConversation.studentName, activeConversation.className].filter(Boolean).join(" · ")}
                       </p>
                     )}
                   </div>
@@ -488,6 +518,7 @@ export const MessagesPage: React.FC = () => {
                   <Button
                     type="primary"
                     icon={<SendOutlined />}
+                    aria-label="Gửi"
                     onClick={handleSendMessage}
                     loading={sendMutation.isPending}
                     disabled={!draftContent.trim()}
@@ -508,36 +539,38 @@ export const MessagesPage: React.FC = () => {
                 <MessageOutlined className="text-2xl" />
               </div>
               <h3 className="text-base font-bold text-slate-700">
-                Chọn một cuộc trò chuyện
+                {conversationDetail.isError ? "Không mở được cuộc trò chuyện" : "Chọn một cuộc trò chuyện"}
               </h3>
               <p className="text-sm text-slate-400 max-w-sm mt-1">
-                Chọn một cuộc trò chuyện từ danh sách bên trái hoặc bắt đầu nhắn tin với giáo viên / học viên.
+                {isParent ? "Mở hộp thư để liên hệ giáo viên của con hoặc quản trị Edunity." : "Chọn một cuộc trò chuyện trong hộp thư."}
               </p>
+              {selectedConversationId && <Button className="mt-3 md:hidden" onClick={clearSelectedConversation}>Quay lại hộp thư</Button>}
             </div>
           )}
         </div>
       </div>
 
-      {/* Student: pick a teacher of a class being studied */}
       <Modal
-        title="Nhắn tin cho giáo viên"
+        title={isParent ? "Chọn người nhận" : "Nhắn tin cho giáo viên"}
         open={pickTeacherOpen}
         onCancel={() => !openMutation.isPending && setPickTeacherOpen(false)}
         footer={null}
         destroyOnHidden
       >
         <p className="text-xs text-slate-500 mb-3">
-          Bạn có thể nhắn tin cho giáo viên của các lớp đang học.
+          {isParent ? "Chọn giáo viên theo từng lớp của con hoặc liên hệ quản trị Edunity." : "Bạn có thể nhắn tin cho giáo viên của các lớp đang học."}
         </p>
-        {isLoadingTeachers ? (
+        {(isParent ? parentContacts.isPending : isLoadingTeachers) ? (
           <div className="py-8 flex justify-center">
             <Spin />
           </div>
-        ) : myTeachers.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Bạn chưa có lớp học nào đang học." />
+        ) : isParent && parentContacts.isError ? (
+          <Alert type="error" title="Không tải được danh sách liên hệ." action={<Button onClick={() => void parentContacts.refetch()}>Thử lại</Button>} />
+        ) : contacts.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={isParent ? "Chưa có liên hệ khả dụng." : "Bạn chưa có lớp học nào đang học."} />
         ) : (
           <div className="flex flex-col divide-y divide-slate-100 max-h-[360px] overflow-y-auto">
-            {myTeachers.map((t) => (
+            {contacts.map((t) => (
               <button
                 key={t.key}
                 type="button"
@@ -545,14 +578,14 @@ export const MessagesPage: React.FC = () => {
                 onClick={() => openMutation.mutate(t)}
                 className="flex items-center gap-3 py-3 px-2 text-left rounded-lg hover:bg-teal-50 transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-60"
               >
-                <Avatar className="bg-teal-600 shrink-0">{t.teacherName.charAt(0).toUpperCase()}</Avatar>
+                <Avatar className="bg-teal-600 shrink-0">{t.name.charAt(0).toUpperCase()}</Avatar>
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-slate-800 truncate">{t.teacherName}</div>
+                  <div className="text-sm font-semibold text-slate-800 truncate">{t.name}</div>
                   <div className="text-xs text-slate-500 truncate flex items-center gap-1">
-                    <BookOutlined /> {t.className}
+                    {t.description}
                   </div>
                 </div>
-                {openMutation.isPending && openMutation.variables?.classId === t.classId ? (
+                {openMutation.isPending && openMutation.variables?.key === t.key ? (
                   <Spin size="small" />
                 ) : (
                   <SendOutlined className="text-teal-600" />

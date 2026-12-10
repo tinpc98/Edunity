@@ -1,3 +1,4 @@
+const { attachOriginalAccount, submitMockRefundProof } = require("./helpers/financialFixtures");
 const request = require("supertest");
 const mongoose = require("mongoose");
 const app = require("../src/app");
@@ -182,6 +183,7 @@ describe("PR9: Staging Hardening & Two-Channel payOS Pilot Readiness", () => {
       gatewayStatus: "PAID",
       paidAt: new Date(),
     });
+    await attachOriginalAccount(paymentDoc);
   });
 
   // =========================================================================
@@ -246,7 +248,7 @@ describe("PR9: Staging Hardening & Two-Channel payOS Pilot Readiness", () => {
       await refundService.approveRefundCase(admin1._id, refundCase._id);
 
       // Admin 1 submits proof (requiring separate verification)
-      await refundService.submitRefundProof(
+      await submitMockRefundProof(
         admin1._id,
         refundCase._id,
         {
@@ -318,7 +320,7 @@ describe("PR9: Staging Hardening & Two-Channel payOS Pilot Readiness", () => {
       });
 
       await refundService.approveRefundCase(admin1._id, refundCase._id);
-      await refundService.submitRefundProof(
+      await submitMockRefundProof(
         admin1._id,
         refundCase._id,
         { bankReference: "FT_SECOND_ADMIN_REF_01" },
@@ -388,12 +390,13 @@ describe("PR9: Staging Hardening & Two-Channel payOS Pilot Readiness", () => {
       });
 
       await refundService.approveRefundCase(admin1._id, refundCase._id);
-      await refundService.submitRefundProof(
+      await submitMockRefundProof(
         admin1._id,
         refundCase._id,
         { bankReference: "FT_REGISTRY_TEST_REF" },
         { autoVerify: true }
       );
+      await refundService.verifyAndCompleteRefund(admin2._id, refundCase._id, { bankReference: "FT_REGISTRY_TEST_REF" });
 
       const registryDoc = await BankProofRegistry.findOne({ bankReference: "FT_REGISTRY_TEST_REF" });
       expect(registryDoc).toBeDefined();
@@ -443,7 +446,7 @@ describe("PR9: Staging Hardening & Two-Channel payOS Pilot Readiness", () => {
       await refundService.approveRefundCase(admin1._id, refundCase._id);
 
       await expect(
-        refundService.submitRefundProof(
+        submitMockRefundProof(
           admin1._id,
           refundCase._id,
           { bankReference: "FT_CROSS_COLLISION_01" }
@@ -466,7 +469,7 @@ describe("PR9: Staging Hardening & Two-Channel payOS Pilot Readiness", () => {
         },
       });
       await refundService.approveRefundCase(admin1._id, refundCase._id);
-      await refundService.submitRefundProof(
+      await submitMockRefundProof(
         admin1._id,
         refundCase._id,
         { bankReference: "FT_CROSS_COLLISION_02" }
@@ -549,7 +552,7 @@ describe("PR9: Staging Hardening & Two-Channel payOS Pilot Readiness", () => {
       });
 
       await refundService.approveRefundCase(admin1._id, refundCase._id);
-      await refundService.submitRefundProof(
+      await submitMockRefundProof(
         admin1._id,
         refundCase._id,
         { bankReference: "FT_AUDIT_VERIFY_01" },

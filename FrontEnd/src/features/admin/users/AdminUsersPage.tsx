@@ -53,8 +53,9 @@ const USER_ROLE_LABELS: Record<string, string> = {
   ADMIN: "Quản trị viên",
   TEACHER: "Giáo viên",
   STUDENT: "Học sinh",
-  VERIFIER: "Đối tác xác minh",
   SPONSOR: "Nhà tài trợ",
+  PARENT: "Phụ huynh",
+  VERIFIER: "Đơn vị xác minh",
 };
 
 const USER_STATUS_LABELS: Record<string, string> = {
@@ -114,6 +115,7 @@ export default function AdminUsersPage() {
 
   // Fetch users list
   const { data, isLoading, isFetching, isError, refetch } = useQuery({
+    refetchOnWindowFocus: "always",
     queryKey: adminUserKeys.list({
       search: appliedSearch || undefined,
       role: roleFilter,
@@ -258,6 +260,9 @@ export default function AdminUsersPage() {
         } else if (roleKey === "VERIFIER") {
           roleType = "teal";
           label = "Đối tác xác minh";
+        } else if (roleKey === "PARENT") {
+          roleType = "teal";
+          label = USER_ROLE_LABELS.PARENT;
         } else if (roleKey === "SPONSOR") {
           roleType = "warning";
           label = "Nhà tài trợ";
@@ -430,6 +435,8 @@ export default function AdminUsersPage() {
                 <Option value="STUDENT">Học viên</Option>
                 <Option value="TEACHER">Giáo viên</Option>
                 <Option value="SPONSOR">Nhà tài trợ</Option>
+                <Option value="PARENT">Phụ huynh</Option>
+                <Option value="VERIFIER">Đơn vị xác minh</Option>
                 <Option value="ADMIN">Quản trị viên</Option>
               </Select>
             </AdminFilterField>
@@ -678,7 +685,7 @@ export default function AdminUsersPage() {
                           ? "Giáo viên giảng dạy"
                           : userDetail.role === "SPONSOR"
                           ? "Nhà tài trợ quỹ"
-                          : "Học viên nền tảng"}
+                          : USER_ROLE_LABELS[userDetail.role] || userDetail.role}
                       </span>
                     </div>
                   </div>

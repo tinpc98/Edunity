@@ -16,6 +16,43 @@ export function getNotificationRoute(
 
   // Exact types first
   switch (t) {
+    case "FAMILY_LINK_REQUEST":
+      if (role === "PARENT") return data?.targetId ? `${ROUTES.PARENT.HOME}?request=${encodeURIComponent(data.targetId)}` : ROUTES.PARENT.HOME;
+      break;
+    case "FAMILY_LINK_RESPONSE":
+    case "FAMILY_LINK_REMOVED":
+      return role === "PARENT" ? ROUTES.PARENT.HOME : ROUTES.STUDENT.FAMILY;
+    case "STUDENT_TUITION_REFUND_DECIDED":
+      return ROUTES.STUDENT.ENROLLMENTS;
+    case "FAMILY_TUITION_PAYMENT_REQUIRED":
+      return data?.targetId ? ROUTES.PARENT.CHECKOUT.replace(":enrollmentId", encodeURIComponent(data.targetId)) : ROUTES.PARENT.PAYMENTS;
+    case "FAMILY_TUITION_RESULT":
+      return ROUTES.PARENT.PAYMENTS;
+    case "FAMILY_TUITION_REFUND_CONFIRM":
+    case "FAMILY_REFUND_CASE":
+      if (role === "PARENT") return data?.targetId ? ROUTES.PARENT.REFUND_CASE.replace(":refundId", encodeURIComponent(data.targetId)) : ROUTES.PARENT.HOME;
+      break;
+    case "FAMILY_REFUND_REQUEST":
+    case "FAMILY_REFUND_BENEFICIARY":
+      if (role === "PARENT") return data?.targetId ? `/parent/refunds/${encodeURIComponent(data.targetId)}` : ROUTES.PARENT.HOME;
+      break;
+    case "FAMILY_REFUND_VERIFICATION_RESULT":
+      if (role === "PARENT") return ROUTES.PARENT.HOME;
+      break;
+    case "FAMILY_REFUND_DOSSIER_DECISION":
+      if (role === "PARENT") return data?.targetId ?
+        ROUTES.PARENT.REFUND_VERIFICATION.replace(":studentId", encodeURIComponent(data.targetId)) : ROUTES.PARENT.HOME;
+      break;
+    case "FAMILY_CLASS_CANCELLED":
+      return data?.targetId ? ROUTES.PARENT.REFUND_HISTORY.replace(":studentId", encodeURIComponent(data.targetId)) : ROUTES.PARENT.HOME;
+    case "FAMILY_CLASS_RESCHEDULED":
+      return data?.targetId ? ROUTES.PARENT.CHILD_SCHEDULE.replace(":studentId", encodeURIComponent(data.targetId)) : ROUTES.PARENT.HOME;
+    case "FAMILY_REFUND_RESPONSE":
+    case "FAMILY_REFUND_WAITING":
+      return role === "STUDENT" ? ROUTES.STUDENT.PAYMENTS : ROUTES.NOTIFICATIONS;
+    case "SESSION_RESCHEDULED":
+      if (role === "STUDENT") return ROUTES.STUDENT.ENROLLMENTS;
+      break;
     case "ATTENDANCE_CORRECTION_REQUESTED":
       return role === "ADMIN" ? ROUTES.ADMIN.ATTENDANCE_CORRECTIONS : ROUTES.NOTIFICATIONS;
     case "ADMIN_SESSION_ENDED_EARLY":
@@ -25,9 +62,11 @@ export function getNotificationRoute(
     case "ATTENDANCE_CORRECTION_REVIEWED":
       if (role === "STUDENT") return ROUTES.STUDENT.CLASSES;
       return role === "TEACHER" ? ROUTES.TEACHER.CLASSES : ROUTES.NOTIFICATIONS;
-    case "NEW_MESSAGE":
-      if (role === "STUDENT") return ROUTES.STUDENT.MESSAGES;
-      return role === "TEACHER" ? ROUTES.TEACHER.MESSAGES : ROUTES.MESSAGES;
+    case "NEW_MESSAGE": {
+      const messages = role === "PARENT" ? ROUTES.PARENT.MESSAGES : role === "ADMIN" ? ROUTES.ADMIN.MESSAGES
+        : role === "STUDENT" ? ROUTES.STUDENT.MESSAGES : role === "TEACHER" ? ROUTES.TEACHER.MESSAGES : ROUTES.MESSAGES;
+      return data?.targetId ? `${messages}?id=${encodeURIComponent(data.targetId)}` : messages;
+    }
     case "TEACHER_VERIFIED":
     case "TEACHER_VERIFICATION_REJECTED":
       if (role === "TEACHER") return ROUTES.TEACHER.PROFILE;
@@ -57,6 +96,8 @@ export function getNotificationRoute(
     case "NEW_ENROLLMENT":
       return role === "TEACHER" ? ROUTES.TEACHER.CLASSES : ROUTES.NOTIFICATIONS;
     case "PAYMENT_FAILED":
+      if (role === "PARENT") return ROUTES.PARENT.HOME;
+      return role === "STUDENT" ? ROUTES.STUDENT.PAYMENTS : ROUTES.NOTIFICATIONS;
     case "SESSION_REFUND_APPROVED":
       return role === "STUDENT" ? ROUTES.STUDENT.PAYMENTS : ROUTES.NOTIFICATIONS;
     case "REFUND_REQUIRED":
@@ -64,6 +105,7 @@ export function getNotificationRoute(
     case "REFUND_APPROVED":
     case "REFUND_REJECTED":
     case "REFUND_COMPLETED":
+      if (role === "PARENT") return data?.targetId ? ROUTES.PARENT.REFUND_CASE.replace(":refundId", encodeURIComponent(data.targetId)) : ROUTES.PARENT.HOME;
       return role === "ADMIN" ? ROUTES.ADMIN.REFUNDS : ROUTES.STUDENT.PAYMENTS;
   }
   if (t.startsWith("PAYOUT_")) {
@@ -142,12 +184,16 @@ export function getNotificationRoute(
     return ROUTES.STUDENT.NOTIFICATIONS; // stays inside the My learning layout
   }
 
+  if (role === "PARENT") return ROUTES.PARENT.NOTIFICATIONS;
   if (t.startsWith("REPORT_")) return ROUTES.REPORTS;
   return ROUTES.NOTIFICATIONS;
 }
 
 /** Short Vietnamese category shown next to a notification instead of its raw type code */
 export function getNotificationLabel(type: string | undefined): string {
+  if (type === "FAMILY_CLASS_CANCELLED" || type === "FAMILY_CLASS_RESCHEDULED") return "Lịch học";
+  if (type === "FAMILY_TUITION_REFUND_CONFIRM" || type === "FAMILY_REFUND_CASE") return "Hoàn học phí";
+  if (type?.startsWith("FAMILY_")) return "Gia đình";
   const t = type || "";
   if (t.startsWith("ATTENDANCE_CORRECTION_")) return "Điểm danh";
   if (t === "NEW_MESSAGE") return "Tin nhắn";

@@ -56,6 +56,10 @@ exports.uploadPrivate = handle(async (req) => {
     }
   }
 
+  if (purpose === "FAMILY_REFUND_IDENTITY" && req.user.role !== "PARENT") {
+    throw FORBIDDEN("Only PARENT can upload family refund identity evidence");
+  }
+
   if (purpose === "SESSION_MATERIAL" && req.user.role !== "TEACHER") {
     throw FORBIDDEN("Only TEACHER can upload session materials");
   }
@@ -91,7 +95,7 @@ exports.uploadPublic = handle(async (req) => {
 exports.createSignedUrl = handle(async (req) => {
   const { storageKey } = req.body || {};
   const parsed = storage.parsePrivateKey(storageKey);
-  if (!parsed) {
+  if (!parsed || parsed.purpose === "FAMILY_REFUND_IDENTITY") {
     throw new AppError("File not found", "FILE_NOT_FOUND", 404);
   }
 
@@ -99,6 +103,7 @@ exports.createSignedUrl = handle(async (req) => {
   if (req.user.role === "ADMIN" || parsed.ownerId === req.user.id.toString()) {
     isAllowed = true;
   } else if (req.user.role === "VERIFIER" && parsed.purpose === "SCHOLARSHIP_PROOF") {
+    await require("../services/rolePermissionService").assertPermission("verifier.dossiers", req.user.role);
     // If verifier belongs to an organization, check that membership and organization are ACTIVE
     const member = await VerificationOrganizationMember.findOne({
       userId: req.user.id,

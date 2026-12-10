@@ -66,6 +66,16 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
       return err.message || "Phân hệ Nhà tài trợ đã chuyển đổi sang quyên góp mở trực tiếp tại trang Chiến dịch. Mọi người đều có thể ủng hộ mà không cần đăng nhập.";
     }
 
+    const familyVerificationErrors = new Set([
+      "SMS_CONFIGURATION_MISSING", "SMS_DELIVERY_FAILED", "FAMILY_VERIFIED_CONTACT_REQUIRED", "FAMILY_GUARDIAN_NAME_MISMATCH",
+      "FAMILY_IDENTITY_NOT_MATCHED", "FAMILY_IDENTITY_EVIDENCE_MISSING", "FAMILY_OTP_REQUIRED", "OTP_RESEND_TOO_SOON",
+      "OTP_SEND_LIMIT", "OTP_EXPIRED", "OTP_ATTEMPTS_EXCEEDED", "OTP_INVALID", "FAMILY_REFUND_VERIFICATION_CONFLICT",
+      "FAMILY_PHONE_MISMATCH", "FAMILY_AUTHORITY_EXISTS",
+      "TUITION_REFUND_PARENT_REQUIRED", "TUITION_REFUND_PARENT_VERIFICATION_REQUIRED", "TUITION_REFUND_IN_PROGRESS",
+      "TUITION_REFUND_SOURCE_REQUIRED", "TUITION_REFUND_DECIDED", "REFUND_TRANSFER_CHECK_REQUIRED", "NO_ELIGIBLE_REFUND_AMOUNT",
+    ]);
+    if (err.code && familyVerificationErrors.has(err.code) && err.message) return err.message;
+
     if (err.code === "MESSAGING_NOT_ALLOWED") {
       return "Bạn chỉ có thể nhắn tin cho học viên thuộc lớp của mình.";
     }

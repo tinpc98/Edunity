@@ -10,6 +10,7 @@ import {
   LeftOutlined,
 } from "@ant-design/icons";
 import { ROUTES } from "../../../routes/routePaths";
+import { usePermissions } from "../../../features/family/permissions";
 
 interface SponsorSidebarProps {
   collapsed: boolean;
@@ -81,6 +82,7 @@ export default function SponsorSidebar({
   isMobile,
 }: SponsorSidebarProps) {
   const location = useLocation();
+  const { can } = usePermissions();
 
   const isItemActive = (path: string) => {
     if (path === ROUTES.SPONSOR.HOME) {
@@ -154,7 +156,7 @@ export default function SponsorSidebar({
                 {group.groupTitle}
               </span>
             )}
-            {group.items.map((item) => {
+            {group.items.filter((item) => item.path !== ROUTES.SPONSOR.CONTRIBUTIONS || can("sponsor.contributions")).map((item) => {
               const active = isItemActive(item.path);
 
               const content = (

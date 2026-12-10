@@ -80,8 +80,8 @@ beforeEach(async () => {
     role: "TEACHER",
     teacherProfile: { fullName: "Teacher Two", verificationStatus: "VERIFIED" },
   });
-  student = await User.create({ email: "s1@test.com", passwordHash: "x", role: "STUDENT", studentProfile: { fullName: "Student One" } });
-  student2 = await User.create({ email: "s2@test.com", passwordHash: "x", role: "STUDENT", studentProfile: { fullName: "Student Two" } });
+  student = await User.create({ email: "s1@test.com", passwordHash: "x", role: "STUDENT", refundAdultVerification: { verifiedAt: new Date() }, studentProfile: { fullName: "Student One" } });
+  student2 = await User.create({ email: "s2@test.com", passwordHash: "x", role: "STUDENT", refundAdultVerification: { verifiedAt: new Date() }, studentProfile: { fullName: "Student Two" } });
   sponsor = await User.create({
     email: "sponsor@test.com",
     passwordHash: "x",
@@ -750,9 +750,9 @@ describe("Scholarship campaign, contribution, application and usage", () => {
     expect(detail.body.data.scopeDetail.courses[0].title).toBe("Toán 6");
     expect(await Transaction.countDocuments({ transactionType: "SPONSOR_CONTRIBUTION" })).toBe(1);
 
-    const retiredHistory = await request(app).get("/api/sponsor/contributions").set(as(sponsor));
-    expect(retiredHistory.statusCode).toBe(403);
-    expect(retiredHistory.body.error).toBe("SPONSOR_PORTAL_RETIRED");
+    const history = await request(app).get("/api/sponsor/contributions").set(as(sponsor));
+    expect(history.statusCode).toBe(200);
+    expect(history.body.data.items.every((row) => row.sponsorId === sponsor.id)).toBe(true);
     const publicFeed = await request(app).get(`/api/campaigns/${campaignId}/contributions`);
     expect(publicFeed.statusCode).toBe(200);
     expect(publicFeed.body.data.total).toBe(1);

@@ -6,6 +6,7 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "test": "jest",
+    "demo:otp": "node scripts/familyOtpDemo.js",
     "verify:locations": "node src/scripts/verifyAdministrativeDivisions.js",
     "seed": "node scripts/seedAcademicIdempotent.js",
     "seed:demo": "node scripts/seedDemo.js",

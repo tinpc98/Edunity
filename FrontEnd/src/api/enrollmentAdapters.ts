@@ -54,6 +54,8 @@ export function adaptEnrollment(api: ApiEnrollment): Enrollment {
     studentId,
     enrollmentStatus: api.enrollmentStatus,
     scheduleVersion: api.scheduleVersion,
+    tuitionPayerParentId: resolveId(api.tuitionPayerParentId) || undefined,
+    pendingScholarshipAmount: api.pendingScholarshipAmount,
     paymentSource: api.paymentSource,
     tuitionAmount: parseDecimal(api.tuitionAmount),
     amountPaidViaPayment: parseDecimal(api.amountPaidViaPayment),

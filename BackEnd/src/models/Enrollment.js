@@ -44,6 +44,9 @@ const enrollmentSchema = new Schema(
 
     enrolledAt: { type: Date, default: Date.now },
     scheduleVersion: { type: Number, default: 0 },
+    refundDecisionRevision: { type: Number, default: 0 },
+    tuitionPayerParentId: { type: Schema.Types.ObjectId, ref: "User" },
+    tuitionSelfPaymentStartedAt: Date,
     cancellationReason: String,
     holdExpiresAt: {
       type: Date,

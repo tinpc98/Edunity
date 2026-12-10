@@ -164,7 +164,7 @@ const userSchema = new Schema(
     passwordResetExpiresAt: { type: Date, select: false },
     role: {
       type: String,
-      enum: ["STUDENT", "TEACHER", "SPONSOR", "ADMIN", "VERIFIER"],
+      enum: ["STUDENT", "TEACHER", "SPONSOR", "ADMIN", "VERIFIER", "PARENT"],
       required: true,
     },
     status: {
@@ -181,6 +181,11 @@ const userSchema = new Schema(
     },
 
     studentProfile: studentProfileSchema,
+    parentProfile: new Schema({ fullName: String, displayName: String, avatarUrl: String }, { _id: false }),
+    familyRefundRevision: { type: Number, default: 0 },
+    refundAdultVerification: new Schema({ requestedAt: Date, declaredDateOfBirth: String, reviewedAt: Date,
+      verifiedAt: Date, verifiedBy: { type: Schema.Types.ObjectId, ref: "User" },
+      revision: { type: Number, default: 0 } }, { _id: false }),
     teacherProfile: teacherProfileSchema,
     sponsorProfile: sponsorProfileSchema,
     adminProfile: adminProfileSchema,

@@ -63,14 +63,13 @@ describe("EDUNITY-ADMIN-REFUND-UI-FIX-V2 Backend Verification Suite", () => {
     expect(payment100000009.paymentStatus).toBe("COMPLETED");
   });
 
-  test("4. Four-Eyes principle and state guard in approveRefundCase are intact", async () => {
+  test("4. A legacy tuition refund without verified destination remains blocked", async () => {
     const existing = await RefundCase.findOne({ caseNumber: caseNumber });
     expect(existing).not.toBeNull();
-    // Trying to approve an amount exceeding eligibleAmount must be rejected
     const fakeAdminId = new mongoose.Types.ObjectId();
     await expect(
       refundService.approveRefundCase(fakeAdminId, existing._id, { approvedAmount: 999999 })
-    ).rejects.toThrow("INVALID_APPROVED_AMOUNT");
+    ).rejects.toThrow("TUITION_REFUND_SOURCE_REQUIRED");
   });
 
   test("5. Payout rejection guards distinguish COMPLETED vs non-PENDING", async () => {

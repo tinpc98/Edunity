@@ -8,7 +8,7 @@ const schema = new Schema({
   version: { type: Number, required: true },
   respondBy: { type: Date, required: true },
   respondedAt: Date,
-  status: { type: String, enum: ["PENDING", "ACCEPTED", "DECLINED", "EXPIRED", "CANCELLED"], default: "PENDING" },
+  status: { type: String, enum: ["PENDING", "PARENT_PENDING", "RETAINED", "ACCEPTED", "DECLINED", "EXPIRED", "CANCELLED"], default: "PENDING" },
 }, { timestamps: true });
 
 schema.index({ enrollmentId: 1, version: 1 }, { unique: true });

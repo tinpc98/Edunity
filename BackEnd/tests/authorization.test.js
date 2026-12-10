@@ -363,7 +363,9 @@ describe("Another sponsor's data", () => {
   it("impact and contributions", async () => {
     expect((await call("sponsorB", "get", `/api/sponsor/campaigns/${data.campaign._id}/impact`)).statusCode).toBe(403);
     expect((await call("sponsorA", "get", `/api/sponsor/campaigns/${data.campaign._id}/impact`)).statusCode).toBe(403);
-    expect((await call("sponsorB", "get", "/api/sponsor/contributions")).statusCode).toBe(403);
+    const history = await call("sponsorB", "get", `/api/sponsor/contributions?sponsorId=${users.sponsorA.id}`);
+    expect(history.statusCode).toBe(200);
+    expect(history.body.data.items.every((row) => row.sponsorId === users.sponsorB.id)).toBe(true);
   });
 });
 

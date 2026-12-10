@@ -23,7 +23,7 @@ const benefits = [
   "Khám phá lớp học và cơ hội học bổng",
 ];
 
-export default function RegisterPage() {
+export default function RegisterPage({ role = "STUDENT" }: { role?: RegisterPayload["role"] }) {
   const [form] = Form.useForm<RegisterFormValues>();
   const { notification: notificationApi } = AntdApp.useApp();
   const navigate = useNavigate();
@@ -49,7 +49,7 @@ export default function RegisterPage() {
           : "Tài khoản đã được tạo. Vui lòng đăng nhập để tiếp tục.",
         placement: "topRight",
       });
-      if (loggedIn) navigate(ROUTES.STUDENT.HOME, { replace: true });
+      if (loggedIn) navigate(payload.role === "PARENT" ? ROUTES.PARENT.HOME : ROUTES.STUDENT.HOME, { replace: true });
       else navigate(ROUTES.AUTH.LOGIN, { state: { email: payload.email } });
     },
     onError: (error: unknown) => {
@@ -70,7 +70,7 @@ export default function RegisterPage() {
       fullName: values.fullName.trim(),
       email: values.email.trim(),
       password: values.password,
-      role: "STUDENT",
+      role,
     });
   };
 
@@ -81,25 +81,26 @@ export default function RegisterPage() {
           <section className="max-w-[570px] pb-4">
             <p className="mb-4 text-sm font-bold uppercase tracking-[0.16em] text-[#0D9488]">Cùng học, cùng tiến bộ</p>
             <h1 className="max-w-[520px] text-4xl font-black leading-tight tracking-tight text-[#163B40] lg:text-[46px]">
-              Bắt đầu hành trình học tập của bạn
+              {role === "PARENT" ? "Theo dõi việc học của con" : "Bắt đầu hành trình học tập của bạn"}
             </h1>
             <p className="mt-5 max-w-[510px] text-base leading-7 text-[#64748B]">
-              Kết nối với giáo viên phù hợp, tham gia các lớp học trực tuyến và quản lý hành trình học tập ngay trên Edunity.
+              {role === "PARENT" ? "Liên kết với tài khoản học sinh để xem lớp, lịch học và phản hồi yêu cầu hoàn tiền trên Edunity." :
+                "Kết nối với giáo viên phù hợp, tham gia các lớp học trực tuyến và quản lý hành trình học tập ngay trên Edunity."}
             </p>
 
-            <ul className="mt-8 space-y-4">
+            {role === "STUDENT" && <ul className="mt-8 space-y-4">
               {benefits.map((benefit) => (
                 <li key={benefit} className="flex items-center gap-3 text-sm font-medium text-[#334155]">
                   <CheckCircleFilled className="text-[#0D9488]" />
                   {benefit}
                 </li>
               ))}
-            </ul>
+            </ul>}
           </section>
 
           <section className="rounded-2xl border border-[#D6E5E2] bg-white p-7 shadow-[0_18px_50px_rgba(13,148,136,0.08)] lg:p-9">
             <div className="mb-7">
-              <h2 className="text-2xl font-extrabold tracking-tight text-[#163B40]">Tạo tài khoản</h2>
+              <h2 className="text-2xl font-extrabold tracking-tight text-[#163B40]">{role === "PARENT" ? "Tạo tài khoản phụ huynh" : "Tạo tài khoản học sinh"}</h2>
               <p className="mt-2 text-sm leading-6 text-[#64748B]">Tham gia Edunity và bắt đầu hành trình học tập của bạn.</p>
             </div>
 
@@ -183,7 +184,10 @@ export default function RegisterPage() {
                 Đã có tài khoản? <Link to={ROUTES.AUTH.LOGIN} className="font-bold text-[#0D9488] hover:text-[#0F766E]">Đăng nhập</Link>
               </p>
               <p className="mt-3 text-xs text-slate-400">
-                Bạn là giáo viên? <Link to={ROUTES.AUTH.TEACHER_REGISTER} className="font-semibold text-[#0D9488] hover:text-[#0F766E]">Đăng ký trở thành giáo viên</Link>
+                {role === "PARENT" ? <Link to={ROUTES.AUTH.REGISTER} className="font-semibold text-teal-700">Đăng ký học sinh</Link> : <>
+                  <Link to={ROUTES.AUTH.PARENT_REGISTER} className="font-semibold text-teal-700">Đăng ký phụ huynh</Link>{" · "}
+                  <Link to={ROUTES.AUTH.TEACHER_REGISTER} className="font-semibold text-teal-700">Đăng ký giáo viên</Link>
+                </>}
               </p>
               <p className="mt-2 text-xs text-slate-400">
                 Bạn muốn chung tay vì học sinh khó khăn?{" "}

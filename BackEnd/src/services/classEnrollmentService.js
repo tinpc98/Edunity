@@ -7,6 +7,7 @@ const { getZonedParts, parseDateTimeInZone } = require("../utils/timezone");
 const { runInTeacherScheduleTx } = require("../utils/teacherScheduleLock");
 const { audit } = require("./auditService");
 const { notify, notifyAdmins } = require("./notificationService");
+const { notifyLinkedParents } = require("./familyLinkService");
 const { releaseReservation } = require("./reservationService");
 const { queueClassCancellationRefund, restoreConsumedScholarship, holdCancelledEnrollmentEarning } = require("./refundService");
 
@@ -79,7 +80,7 @@ const notifyClassMember = (userId, cls, kind, title, content, key, session) => n
   { session, dedupeKey: `${kind}:${cls._id}:${key}`, throwOnError: true }
 );
 
-const cancelManagedEnrollment = async (enrollment, cls, reason, now, session) => {
+const cancelManagedEnrollment = async (enrollment, cls, reason, now, session, scheduleRequest, skipRefund = false) => {
   if (enrollment.enrollmentStatus === "PENDING_PAYMENT") {
     if (await releaseReservation(enrollment._id, "CANCELLED", { session })) {
       await Enrollment.updateOne({ _id: enrollment._id }, { $set: { cancellationReason: reason } }, { session });
@@ -91,9 +92,9 @@ const cancelManagedEnrollment = async (enrollment, cls, reason, now, session) =>
   }, { session });
   if (updated.modifiedCount !== 1) return null;
   await Class.updateOne({ _id: cls._id, enrolledCount: { $gt: 0 } }, { $inc: { enrolledCount: -1 } }, { session });
-  const refund = await queueClassCancellationRefund(enrollment, cls.className, now, session, reason);
+  const refund = skipRefund ? null : await queueClassCancellationRefund(enrollment, cls.className, now, session, reason, scheduleRequest);
   await restoreConsumedScholarship(enrollment._id, now, session);
-  await holdCancelledEnrollmentEarning(enrollment, reason, now, session);
+  await holdCancelledEnrollmentEarning(enrollment, skipRefund ? "ENROLLMENT_REFUNDED" : reason, now, session);
   return refund;
 };
 
@@ -111,6 +112,7 @@ const cancelClass = async (cls, confirmedCount, now, session, requestedBy = null
   await ClassScheduleConsent.updateMany(
     { classId: cls._id, status: "PENDING" }, { $set: { status: "CANCELLED", respondedAt: now } }, { session }
   );
+  await require("./scheduleRefundService").supersede({ classId: cls._id }, session);
 
   const enrollments = await Enrollment.find({
     classId: cls._id, enrollmentStatus: { $in: ["CONFIRMED", "PENDING_PAYMENT"] },
@@ -124,6 +126,11 @@ const cancelClass = async (cls, confirmedCount, now, session, requestedBy = null
       `Lớp "${cls.className}" đã hủy trước khai giảng.${refund ? " Hồ sơ hoàn học phí đã được chuyển xử lý." : ""}`,
       "student", session
     );
+    if (enrollment.enrollmentStatus === "CONFIRMED") {
+      await notifyLinkedParents(enrollment.studentId, "Lớp học của con đã hủy",
+        `Lớp "${cls.className}" đã hủy do thiếu sĩ số.${refund ? " Hồ sơ hoàn học phí đã được chuyển xử lý." : ""}`,
+        "FAMILY_CLASS_CANCELLED", cls._id, { session });
+    }
   }
   if (queuedRefund) {
     const admins = await User.find({ role: "ADMIN", status: "ACTIVE", ...notDeleted }).select("_id").session(session).lean();
@@ -286,6 +293,9 @@ const reviewEnrollmentPlan = async (adminId, classId, planId, body, now = new Da
         } },
       },
     })), { session });
+    await require("./scheduleRefundService").supersede({ classId: cls._id, $or: [
+      { scope: "CLASS" }, { effectiveSessionId: { $in: moved.map(({ _id }) => _id) } },
+    ] }, session);
     await record(cls, "CLASS_ENROLLMENT_PLAN_APPROVED", { ...enrollmentPlan, enrollmentEnd }, session, adminId);
     const [change] = await ClassScheduleChange.create([{
       classId: cls._id, version, planId, reason: plan.reason, previousFirstSessionAt: first, firstSessionAt: proposedFirstSessionAt,
@@ -303,6 +313,9 @@ const reviewEnrollmentPlan = async (adminId, classId, planId, body, now = new Da
       if (enrollment.enrollmentStatus === "CONFIRMED") {
         consents.push({ classId: cls._id, enrollmentId: enrollment._id, studentId: enrollment.studentId,
           scheduleChangeId: change._id, version, respondBy });
+        await notifyLinkedParents(enrollment.studentId, "Lịch khai giảng của con đã thay đổi",
+          `Lớp "${cls.className}" có lịch mới. Học viên cần phản hồi trong trang đăng ký của mình.`,
+          "FAMILY_CLASS_RESCHEDULED", change._id, { session });
       } else {
         await cancelManagedEnrollment(enrollment, cls, "SCHEDULE_CHANGE_SUPERSEDED", now, session);
       }

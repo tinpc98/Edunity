@@ -17,6 +17,7 @@ exports.changeMyPassword = handle((req) =>
 // Messaging (1-1 Direct)
 exports.openConversation = handle((req) => messaging.openConversation(req.user, body(req)));
 exports.listMyConversations = handle((req) => messaging.listMyConversations(req.user.id, parsePaging(req.query)));
+exports.getConversation = handle((req) => messaging.detail(req.user.id, req.params.id));
 exports.listMessages = handle((req) => messaging.listMessages(req.user.id, req.params.id, req.query));
 exports.sendMessage = handle((req) => messaging.sendMessage(req.user, req.params.id, body(req)), 201);
 exports.deleteMessage = handle((req) => messaging.deleteMessage(req.user.id, req.params.id));

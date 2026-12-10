@@ -223,6 +223,7 @@ export const NotificationPopover: React.FC = () => {
                 ? ROUTES.ADMIN.NOTIFICATIONS
                 : user?.role === "STUDENT"
                   ? ROUTES.STUDENT.NOTIFICATIONS
+                  : user?.role === "PARENT" ? ROUTES.PARENT.NOTIFICATIONS
                   : ROUTES.NOTIFICATIONS
             );
           }}
@@ -247,6 +248,7 @@ export const NotificationPopover: React.FC = () => {
         <Button
           type="text"
           shape="circle"
+          aria-label="Mở thông báo"
           icon={<BellOutlined className="text-base text-slate-600" />}
           className="hover:bg-slate-100 flex items-center justify-center h-9 w-9"
         />

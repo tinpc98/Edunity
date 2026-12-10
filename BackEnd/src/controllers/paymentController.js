@@ -4,7 +4,10 @@ const payosService = require("../services/payosService");
 const payosWebhookService = require("../services/payosWebhookService");
 const { serializeDecimal128 } = require("../utils/serialize");
 const contributionService = require("../services/contributionService");
-const { AppError, PAYMENT_NOT_FOUND } = require("../utils/errors");
+const { AppError, PAYMENT_NOT_FOUND, ENROLLMENT_NOT_FOUND } = require("../utils/errors");
+const Enrollment = require("../models/Enrollment");
+const { isObjectIdOrHexString } = require("mongoose");
+const family = require("../services/familyLinkService");
 
 const ALLOWED_SANDBOX_ENVS = ["development", "test"];
 
@@ -42,16 +45,18 @@ const createSandboxPayment = async (req, res, next) => {
         503
       );
     }
-    if (!req.user || req.user.role !== "STUDENT") {
-      throw require("../utils/errors").FORBIDDEN("Only STUDENT can perform this action");
+    if (!isObjectIdOrHexString(req.params.id)) throw ENROLLMENT_NOT_FOUND();
+    const isParent = req.user.role === "PARENT";
+    let studentId = req.user.id;
+    if (isParent) {
+      const seat = await Enrollment.findById(req.params.id).select("studentId").lean();
+      if (!seat) throw ENROLLMENT_NOT_FOUND();
+      await family.assertLinkedChild(req.user.id, seat.studentId);
+      studentId = seat.studentId;
     }
-    const studentId = req.user.id;
-    const enrollmentId = req.params.id;
-
-    const payment = await paymentService.createSandboxPayment(studentId, enrollmentId);
-    const enrollment = payment.enrollmentId
-      ? await require("../models/Enrollment").findById(payment.enrollmentId)
-      : null;
+    const payment = await paymentService.createTuitionPaymentIntent(studentId, req.params.id, req.user.id);
+    if (isParent) await family.assertLinkedChild(req.user.id, studentId);
+    const enrollment = await Enrollment.findById(payment.enrollmentId);
     const holdExpiresAt = enrollment ? enrollment.holdExpiresAt : payment.expiredAt || null;
     const tuitionAmountNum =
       enrollment && enrollment.tuitionAmount != null
@@ -165,17 +170,22 @@ const getPaymentById = async (req, res, next) => {
 
 const getPaymentHistory = async (req, res, next) => {
   try {
-    if (req.user.role !== "STUDENT") {
-      throw require("../utils/errors").FORBIDDEN("Only STUDENT can perform this action");
-    }
-    const studentId = req.user.id;
     const enrollmentId = req.params.id;
 
-    const payments = await paymentService.getPaymentHistory(studentId, enrollmentId);
+    if (!isObjectIdOrHexString(enrollmentId)) throw ENROLLMENT_NOT_FOUND();
+    const enrollment = await Enrollment.findById(enrollmentId).select("studentId").lean();
+    if (!enrollment) throw ENROLLMENT_NOT_FOUND();
+    await family.assertLinkedChild(req.user.id, enrollment.studentId);
+    const payments = await paymentService.getPaymentHistory(enrollment.studentId, enrollmentId);
+    const safePayments = payments.map((payment) => {
+      const item = payment.toObject();
+      const { qrCode, checkoutUrl, providerMetadata, paymentLinkId, ...summary } = item;
+      return summary;
+    });
 
     res.status(200).json({
       success: true,
-      data: serializeDecimal128(payments)
+      data: serializeDecimal128(safePayments)
     });
   } catch (err) {
     next(err);

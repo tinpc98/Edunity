@@ -1,35 +1,39 @@
 const mongoose = require("mongoose");
+const { randomUUID } = require("node:crypto");
 const { Class, Enrollment, Payment, RefundCase, Transaction } = require("../models");
 const { AppError } = require("../utils/errors");
 const { escapeRegex, paged } = require("../utils/http");
 const { toNum } = require("../utils/money");
 const { notify } = require("./notificationService");
-const { readBeneficiaryAccount, refundCapacity } = require("./refundService");
+const { refundCapacity } = require("./refundService");
+const family = require("./familyLinkService");
+const { confirmer } = require("./studentTuitionRefundService");
 
 const missing = () => new AppError("Không tìm thấy hồ sơ hoàn tiền.", "REFUND_CASE_NOT_FOUND", 404);
 const idOf = (id) => {
   if (!mongoose.isObjectIdOrHexString(id)) throw missing();
   return id;
 };
-const editable = ["NEEDS_REVIEW", "IN_REVIEW"];
 const portalTimeline = new Set(["CREATED", "IN_REVIEW", "APPROVED", "PROOF_SUBMITTED", "VERIFIED_COMPLETED",
-  "PROOF_VERIFIED_COMPLETED", "REJECTED", "BENEFICIARY_REQUESTED", "BENEFICIARY_SUPPLIED", "TRANSFER_STARTED", "TRANSFER_FAILED", "TRANSFER_RETRY"]);
-const masked = (accountNumber) => accountNumber ? `•••• ${accountNumber.slice(-4)}` : null;
+  "PROOF_VERIFIED_COMPLETED", "REJECTED", "BENEFICIARY_REQUESTED", "BENEFICIARY_SUPPLIED", "TRANSFER_STARTED", "TRANSFER_FAILED", "TRANSFER_RETRY",
+  "PARENT_APPROVED", "PARENT_DECLINED", "SOURCE_ACCOUNT_RECONCILED"]);
+const masked = (accountNumber) => `•••• ${accountNumber.length > 4 ? accountNumber.slice(-4) : ""}`;
 
-const presentStudentRefund = (refund) => ({
+const same = (a, b) => a != null && b != null && String(a) === String(b);
+const summarizeRefund = (refund) => ({
   id: refund._id,
   caseNumber: refund.caseNumber,
   className: refund.relatedClassId?.className || refund.relatedEnrollmentId?.classId?.className || null,
   reason: refund.reason,
+  reasonDetails: refund.reasonDetails,
+  paymentId: refund.sourcePaymentId,
   status: refund.status,
   originalAmount: toNum(refund.originalAmount),
   eligibleAmount: toNum(refund.eligibleAmount),
   approvedAmount: refund.approvedAmount == null ? null : toNum(refund.approvedAmount),
-  beneficiary: refund.beneficiaryBankAccount?.accountNumber ? {
+  beneficiary: refund.beneficiaryBankAccount?.accountNumber && (refund.sourceAccountVerifiedAt || !refund.sourceAccountRequired) ? {
     bankName: refund.beneficiaryBankAccount.bankName, accountNumberMasked: masked(refund.beneficiaryBankAccount.accountNumber),
   } : null,
-  canSupplyBeneficiary: editable.includes(refund.status) && Boolean(refund.originKey || refund.beneficiaryRequestedAt),
-  beneficiaryRequested: Boolean(refund.beneficiaryRequestedAt),
   refundMethod: refund.refundMethod,
   createdAt: refund.createdAt,
   updatedAt: refund.updatedAt,
@@ -37,86 +41,100 @@ const presentStudentRefund = (refund) => ({
   timeline: (refund.auditLogs || []).filter(({ action }) => portalTimeline.has(action)).map(({ action, timestamp }) => ({ action, timestamp })),
 });
 const withClass = (query) => query.populate("relatedClassId", "className").populate({
-  path: "relatedEnrollmentId", select: "classId", populate: { path: "classId", select: "className" },
+  path: "relatedEnrollmentId", select: "classId studentId", populate: { path: "classId", select: "className" },
 });
+const forStudent = async (studentId) => ({ purpose: "TUITION", $or: [{ recipientUserId: studentId }, { scheduleStudentId: studentId },
+  { relatedEnrollmentId: { $in: await Enrollment.distinct("_id", { studentId }) } }] });
+const enrolledStudent = async (refund, session) => refund.scheduleStudentId || refund.relatedEnrollmentId?.studentId ||
+  (refund.relatedEnrollmentId && (await Enrollment.findById(refund.relatedEnrollmentId).select("studentId").session(session || null).lean())?.studentId);
 
 const listForStudent = async (studentId, query, paging) => {
-  const filter = { recipientUserId: studentId, purpose: "TUITION" };
+  const filter = await forStudent(studentId);
   if (typeof query.search === "string" && query.search.trim()) filter.caseNumber = { $regex: escapeRegex(query.search.trim().slice(0, 100)), $options: "i" };
   const [rows, total] = await Promise.all([
     withClass(RefundCase.find(filter).sort({ createdAt: -1 }).skip(paging.skip).limit(paging.pageSize)).lean(),
     RefundCase.countDocuments(filter),
   ]);
-  return paged(rows.map(presentStudentRefund), total, paging);
+  return paged(rows.map(summarizeRefund), total, paging);
 };
 const detailForStudent = async (studentId, refundId) => {
-  const refund = await withClass(RefundCase.findOne({ _id: idOf(refundId), recipientUserId: studentId, purpose: "TUITION" })).lean();
+  const refund = await withClass(RefundCase.findOne({ _id: idOf(refundId), ...await forStudent(studentId) })).lean();
   if (!refund) throw missing();
-  return presentStudentRefund(refund);
+  return summarizeRefund(refund);
 };
-const supplyBeneficiary = async (studentId, refundId, body) => {
-  const account = readBeneficiaryAccount(body);
-  if (Object.values(account).some((value) => value.length > 120)) {
-    throw new AppError("Thông tin nhận tiền vượt quá độ dài cho phép.", "VALIDATION_ERROR", 400);
-  }
-  const refund = await RefundCase.findOneAndUpdate({
-    _id: idOf(refundId), recipientUserId: studentId, purpose: "TUITION", status: { $in: editable },
-    $or: [{ originKey: { $exists: true } }, { beneficiaryRequestedAt: { $ne: null } }],
-  }, {
-    $set: { beneficiaryBankAccount: account, beneficiaryUpdatedAt: new Date() },
-    $unset: { beneficiaryRequestedAt: "" },
-    $push: { auditLogs: { action: "BENEFICIARY_SUPPLIED", actorId: studentId, actorRole: "STUDENT", timestamp: new Date() } },
-  }, { returnDocument: "after" });
-  if (!refund) throw missing();
-  return detailForStudent(studentId, refundId);
+const historyForParent = async (parentId, studentId, paging) => {
+  await family.assertLinkedChild(parentId, studentId);
+  const filter = await forStudent(studentId);
+  const [rows, total] = await Promise.all([
+    withClass(RefundCase.find(filter).sort({ createdAt: -1 }).skip(paging.skip).limit(paging.pageSize)).lean(), RefundCase.countDocuments(filter),
+  ]);
+  return paged(rows.map(summarizeRefund), total, paging);
 };
 
-const requestBeneficiary = async (adminId, refundId) => {
-  return mongoose.connection.transaction(async (session) => {
-    const refund = await RefundCase.findOneAndUpdate({
-      _id: idOf(refundId), status: { $in: editable }, purpose: "TUITION",
-    }, {
-      $set: { beneficiaryRequestedAt: new Date(), status: "IN_REVIEW", assignedTo: adminId },
-      $unset: { beneficiaryBankAccount: "", beneficiaryUpdatedAt: "" },
-      $push: { auditLogs: { action: "BENEFICIARY_REQUESTED", actorId: adminId, actorRole: "ADMIN", timestamp: new Date() } },
-    }, { session, returnDocument: "after" });
-    if (!refund) throw missing();
-    await notify(refund.recipientUserId, "Cần bổ sung tài khoản nhận tiền",
-      `Hãy bổ sung thông tin nhận tiền cho hồ sơ #${refund.caseNumber} trong Thanh toán & Hoàn tiền.`,
-      "REFUND_BENEFICIARY_REQUIRED", { session, throwOnError: true, dedupeKey: `beneficiary-requested:${refund._id}:${refund.beneficiaryRequestedAt.getTime()}` });
-    return { id: refund._id, status: refund.status };
-  });
+const pendingForParent = async (parentId, studentId, paging) => {
+  const linked = await family.assertLinkedChild(parentId, studentId);
+  const current = (await confirmer(studentId)).link;
+  if (!current || !same(current.parentId, parentId)) return paged([], 0, paging);
+  const filter = { purpose: "TUITION", confirmingFamilyLinkId: linked._id, status: "WAITING_PARENT", studentRequested: true };
+  const [rows, total] = await Promise.all([
+    withClass(RefundCase.find(filter).sort({ createdAt: -1, _id: -1 }).skip(paging.skip).limit(paging.pageSize)).lean(),
+    RefundCase.countDocuments(filter),
+  ]);
+  return paged(rows.map(summarizeRefund), total, paging);
+};
+
+const detailForParent = async (parentId, refundId) => {
+  const refund = await withClass(RefundCase.findOne({ _id: idOf(refundId), purpose: "TUITION" })).lean();
+  if (!refund) throw missing();
+  const studentId = await enrolledStudent(refund) || refund.recipientUserId;
+  const linked = await family.assertLinkedChild(parentId, studentId);
+  const current = refund.status === "WAITING_PARENT" && (await confirmer(studentId)).link;
+  return { ...summarizeRefund(refund), studentId, studentName: linked.studentId.studentProfile?.fullName,
+    canDecide: Boolean(current && same(refund.confirmingFamilyLinkId, current._id) && same(current.parentId, parentId)) };
 };
 
 const transferAction = async (adminId, refundId, body) => {
   const start = body.action === "START";
   const failed = body.action === "CONFIRMED_NOT_SENT";
   const note = typeof body.note === "string" ? body.note.trim() : "";
+  const checkReference = typeof body.checkReference === "string" ? body.checkReference.trim() : "";
   if ((!start && !failed && body.action !== "RETRY") || (!start && !note) || note.length > 1000) {
     throw new AppError("Nhập căn cứ đối soát để xử lý giao dịch.", "VALIDATION_ERROR", 400);
   }
   return mongoose.connection.transaction(async (session) => {
+    const current = await RefundCase.findById(idOf(refundId)).session(session).lean();
+    if (!current) throw missing();
+    if (current.purpose === "TUITION" && start && (!current.sourceAccountVerifiedAt || !current.beneficiaryBankAccount?.bankId ||
+      !current.beneficiaryBankAccount.accountNumber)) {
+      throw new AppError("Cần xác minh tài khoản chuyển tiền gốc.", "TUITION_REFUND_SOURCE_REQUIRED", 409);
+    }
+    if (current.sourceAccountRequired && !start && (body.transferAttemptId !== current.transferAttemptId || !current.transferAttemptId ||
+      !checkReference || checkReference.length > 120 ||
+      (!failed && checkReference !== current.sendFailureReference))) {
+      throw new AppError("Đối soát lệnh chi cũ trên ngân hàng và ghi đúng tham chiếu tra soát trước khi thử lại.", "REFUND_TRANSFER_CHECK_REQUIRED", 409);
+    }
     const refund = await RefundCase.findOneAndUpdate({
-      _id: idOf(refundId), originKey: { $exists: true },
+      _id: current._id, $or: [{ originKey: { $exists: true } }, { sourceAccountRequired: true }],
       status: start ? "PENDING_BANK_TRANSFER" : failed ? "TRANSFER_IN_PROGRESS" : "TRANSFER_FAILED",
       "bankTransferProof.referenceNumber": null,
+      ...(!start && current.sourceAccountRequired && { transferAttemptId: body.transferAttemptId }),
       ...(failed && { transferStartedBy: adminId }),
       ...(!start && !failed && { failureRecordedBy: { $ne: adminId } }),
     }, {
       $set: {
         status: start ? "TRANSFER_IN_PROGRESS" : failed ? "TRANSFER_FAILED" : "PENDING_BANK_TRANSFER",
         sendFailureNote: failed ? note : null,
-        ...(start && { transferStartedBy: adminId, transferStartedAt: new Date() }),
-        ...(failed && { failureRecordedBy: adminId }),
+        ...(start && { transferStartedBy: adminId, transferStartedAt: new Date(), transferAttemptId: randomUUID(), sendFailureReference: null }),
+        ...(failed && { failureRecordedBy: adminId, sendFailureReference: checkReference || null }),
       },
       $push: { auditLogs: { action: start ? "TRANSFER_STARTED" : failed ? "TRANSFER_FAILED" : "TRANSFER_RETRY",
-        actorId: adminId, actorRole: "ADMIN", note, timestamp: new Date() } },
+        actorId: adminId, actorRole: "ADMIN", note: checkReference ? `${checkReference} · ${note}` : note, timestamp: new Date() } },
     }, { session, returnDocument: "after" });
     if (!refund) throw new AppError("Hồ sơ đang đối soát hoặc cần một Admin khác xác nhận xử lý lại.", "INVALID_STATUS", 409);
     if (failed) await notify(refund.recipientUserId, "Chuyển khoản hoàn tiền cần xử lý lại",
       `Hồ sơ #${refund.caseNumber} vẫn đang được xử lý. Bạn có thể theo dõi trạng thái trong Thanh toán & Hoàn tiền.`,
       "REFUND_TRANSFER_FAILED", { session, throwOnError: true, dedupeKey: `transfer-failed:${refund._id}:${refund.updatedAt.getTime()}` });
-    return { id: refund._id, status: refund.status };
+    return { id: refund._id, status: refund.status, transferAttemptId: refund.transferAttemptId };
   });
 };
 
@@ -125,8 +143,8 @@ const adminRefundTotals = async (refund) => {
   const payment = await Payment.findById(refund.sourcePaymentId._id ?? refund.sourcePaymentId).lean();
   if (!payment) return null;
   const receipt = refund.sourceReceiptId ? await Transaction.findById(refund.sourceReceiptId).lean() : null;
-  return refundCapacity(payment, toNum(receipt?.amount || payment.amount), null,
-    refund.reason === "LATE_PAYMENT_AFTER_CANCELLATION" ? refund.relatedBankEventId : null);
+  return refundCapacity(payment, toNum(receipt?.amount ?? (refund.unappliedReceipt ? refund.originalAmount : payment.amount)), null,
+    refund.reason === "LATE_PAYMENT_AFTER_CANCELLATION" || refund.unappliedReceipt ? refund.relatedBankEventId : null);
 };
 
 const tuitionForTeacher = async (teacherId, classId) => {
@@ -154,4 +172,4 @@ const tuitionForTeacher = async (teacherId, classId) => {
   return { paid, refunded, pending, remaining: Math.max(0, paid - refunded - pending) };
 };
 
-module.exports = { listForStudent, detailForStudent, supplyBeneficiary, requestBeneficiary, transferAction, adminRefundTotals, tuitionForTeacher };
+module.exports = { listForStudent, detailForStudent, historyForParent, pendingForParent, detailForParent, transferAction, adminRefundTotals, tuitionForTeacher };

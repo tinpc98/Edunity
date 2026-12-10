@@ -722,6 +722,22 @@ const issueSessionRefund = async (review, session) => {
   if (!enrollment)
     return { refundAmount: 0, transaction: null, earningAdjusted: false };
 
+  if (await Payment.exists({ enrollmentId: enrollment._id, purpose: "TUITION", paymentStatus: "COMPLETED" }).session(session || null)) {
+    const { scheduleRefundQuote, queueTuitionRefund } = require("./refundService");
+    const { refundSlot } = require("./scheduleRefundService");
+    const lesson = await Session.findById(review.sessionId).session(session).lean();
+    if (!lesson) throw new AppError("Không tìm thấy buổi học cần hoàn tiền.", "SESSION_NOT_FOUND", 404);
+    const slotId = await refundSlot(lesson, session);
+    const quote = await scheduleRefundQuote(enrollment, "SESSION", session);
+    if (quote.eligible === null) throw new AppError("Chưa đối soát được khoản học phí cần hoàn.", "REFUND_RECEIPT_REQUIRED", 409);
+    if (!quote.payment) return { refundAmount: 0, transaction: null, earningAdjusted: false };
+    const cls = await Class.findById(enrollment.classId).select("className").session(session).lean();
+    const refundCase = await queueTuitionRefund({ ...quote, enrollment, cls: cls || { className: "Lớp học" },
+      reason: review.triggerReason === "TEACHER_NO_SHOW" ? "TEACHER_NO_SHOW" : "SESSION_CANCELLED", now: new Date(),
+      incidentSession: { id: lesson._id, slotId } }, session);
+    return { refundCase, refundAmount: refundCase ? toNum(refundCase.approvedAmount || refundCase.eligibleAmount) : 0, transaction: null, earningAdjusted: false };
+  }
+
   const paid =
     toNum(enrollment.amountPaidViaPayment) +
     toNum(enrollment.amountPaidViaScholarship);
@@ -753,10 +769,21 @@ const issueSessionRefund = async (review, session) => {
     { session },
   );
 
-  let earningAdjusted = false;
+  const earningAdjusted = await adjustSessionRefundEarning(enrollment._id, refundAmount, session);
+  return { refundAmount, transaction, earningAdjusted };
+};
+
+const adjustSessionRefundEarning = async (enrollmentId, refundAmount, session, refundCase = null) => {
   const earning = await TeacherEarning.findOne({
-    enrollmentId: enrollment._id,
+    enrollmentId,
   }).session(session || null);
+  if (refundCase && earning && (earning.payoutId || earning.status === "PAID_OUT")) {
+    const note = `Hồ sơ hoàn phí một buổi #${refundCase.caseNumber} cần đối soát với khoản chi trả đã lập.`;
+    const log = { action: "RECOVERY_REQUIRED", note, timestamp: refundCase.approvedAt };
+    await TeacherEarning.updateOne({ _id: earning._id }, { $push: { settlementAuditTrail: log } }, { session });
+    await TeacherSettlement.updateOne({ earningId: earning._id }, { $push: { auditLogs: log } }, { session });
+    return false;
+  }
   if (earning && earning.status !== "PAID_OUT") {
     const gross = Math.max(0, toNum(earning.grossAmount) - refundAmount);
     const commissionRate =
@@ -768,10 +795,12 @@ const issueSessionRefund = async (review, session) => {
     earning.commissionAmount = toDec(commission);
     earning.netAmount = toDec(gross - commission);
     await earning.save({ session });
-    earningAdjusted = true;
+    if (refundCase) await TeacherSettlement.updateOne({ earningId: earning._id }, { $set: {
+      grossAmount: earning.grossAmount, commissionAmount: earning.commissionAmount, netAmount: earning.netAmount,
+    } }, { session });
+    return true;
   }
-
-  return { refundAmount, transaction, earningAdjusted };
+  return false;
 };
 
 module.exports = {
@@ -779,6 +808,7 @@ module.exports = {
   confirmScholarshipUsage,
   createTeacherEarning,
   issueSessionRefund,
+  adjustSessionRefundEarning,
   isMondayWithdrawalWindow,
   isFridayPayoutWindow,
   getVietnamTimeParts,

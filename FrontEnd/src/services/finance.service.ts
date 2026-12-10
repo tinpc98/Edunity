@@ -474,12 +474,12 @@ export const financeService = {
     });
   },
 
-  async requestRefundBeneficiary(id: string) {
-    return apiClient(`/admin/refunds/${id}/request-beneficiary`, { method: "POST" });
+  async reconcileRefundSource(id: string) {
+    return apiClient(`/admin/refunds/${id}/source-account`, { method: "POST" });
   },
 
-  async refundTransferAction(id: string, action: "START" | "CONFIRMED_NOT_SENT" | "RETRY", note?: string) {
-    return apiClient(`/admin/refunds/${id}/transfer-action`, { method: "POST", body: JSON.stringify({ action, note }) });
+  async refundTransferAction(id: string, action: "START" | "CONFIRMED_NOT_SENT" | "RETRY", note?: string, checkReference?: string, transferAttemptId?: string) {
+    return apiClient(`/admin/refunds/${id}/transfer-action`, { method: "POST", body: JSON.stringify({ action, note, checkReference, transferAttemptId }) });
   },
 
   async uploadRefundProof(file: File) {
@@ -502,7 +502,8 @@ export const financeService = {
   },
 
   /** Admin: Submit bank transfer evidence for refund. POST /api/admin/finance/refunds/:id/evidence */
-  async submitRefundProof(id: string, payload: { bankReference: string; transferProofImage?: string; notes?: string; autoVerify?: boolean }): Promise<any> {
+  async submitRefundProof(id: string, payload: { bankReference: string; transferProofImage?: string; notes?: string;
+    autoVerify?: boolean; transferAttemptId?: string }): Promise<any> {
     return apiClient(`/admin/finance/refunds/${id}/evidence`, {
       method: "POST",
       body: JSON.stringify(payload),

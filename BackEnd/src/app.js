@@ -65,6 +65,7 @@ app.use(
 app.use("/api/auth", authRoutes);
 app.use("/api", catalogRoutes);
 app.use("/api", enrollmentRoutes);
+app.use("/api", require("./routes/familyRoutes"));
 app.use("/api", require("./routes/paymentRoutes"));
 app.use("/api", financeRoutes);
 app.use("/api", require("./routes/studentRoutes"));

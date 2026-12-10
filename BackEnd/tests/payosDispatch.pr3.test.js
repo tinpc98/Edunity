@@ -97,6 +97,7 @@ describe("TIN-FIN-PR3: Atomic Financial Dispatch (TUITION & DONATION), Late Paym
       email: "student_pr3@test.com",
       passwordHash: "x",
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
       studentProfile: { fullName: "Student PR3" },
     });

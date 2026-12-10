@@ -69,6 +69,10 @@ export const messageService = {
     return adaptConversation(data);
   },
 
+  async getConversation(id: string): Promise<ConversationItem> {
+    return adaptConversation(await apiClient<ApiConversation>(`/conversations/${encodeURIComponent(id)}`));
+  },
+
   /**
    * GET /api/conversations/:id/messages
    * Returns paginated messages ordered chronologically for display.

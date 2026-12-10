@@ -4,9 +4,10 @@ const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
 const { handle } = require("../utils/http");
 const scheduleConsent = require("../services/classScheduleConsentService");
+const { requirePermission } = require("../services/rolePermissionService");
 
 const router = express.Router();
-const student = [authMiddleware, requireRole("STUDENT")];
+const student = [authMiddleware, requireRole("STUDENT"), requirePermission("student.schedule")];
 router.get("/student/schedule-confirmations", student, handle((req) => scheduleConsent.listPending(req.user.id)));
 router.post("/student/schedule-confirmations/:id/respond", student,
   handle((req) => scheduleConsent.respond(req.user.id, req.params.id, req.body || {})));

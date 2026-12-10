@@ -38,6 +38,7 @@ import AdminPageHero from "../../../components/admin/AdminPageHero";
 import AdminSectionCard from "../../../components/admin/AdminSectionCard";
 import { AdminTableCard } from "../../../components/admin/AdminFilterBar";
 import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
+import { usePermissions } from "../../family/permissions";
 
 const { TextArea } = Input;
 
@@ -140,6 +141,9 @@ const REFUND_REVIEW_STATUS_CONFIG: Record<
 };
 
 export const AdminReportsPage: React.FC = () => {
+  const { can } = usePermissions();
+  const canReviewSchedule = can("admin.schedule");
+  const canReviewRefund = can("admin.refund");
   const { message } = AntdApp.useApp();
   const queryClient = useQueryClient();
 
@@ -191,7 +195,7 @@ export const AdminReportsPage: React.FC = () => {
 
   const reviewIncidentMutation = useMutation({
     mutationFn: ({ id, decision, note }: { id: string; decision: "APPROVED" | "REJECTED"; note: string }) =>
-      sessionService.reviewIncidentReport(id, { decision, note, approveReschedule: decision === "APPROVED" }),
+      sessionService.reviewIncidentReport(id, { decision, note, approveReschedule: decision === "APPROVED" && canReviewSchedule }),
     onSuccess: () => {
       message.success("Đã cập nhật quyết định xét duyệt báo cáo sự cố giáo viên!");
       queryClient.invalidateQueries({ queryKey: sessionKeys.all });
@@ -634,7 +638,7 @@ export const AdminReportsPage: React.FC = () => {
                   title: "Thao tác",
                   key: "act",
                   render: (_, r: any) =>
-                    r.status === "PENDING_ADMIN_APPROVAL" ? (
+                    r.status === "PENDING_ADMIN_APPROVAL" && canReviewSchedule ? (
                       <Space size="small">
                         <Button
                           size="small"
@@ -729,7 +733,7 @@ export const AdminReportsPage: React.FC = () => {
                   title: "Thao tác",
                   key: "act",
                   render: (_, r: any) =>
-                    r.status === "NEEDS_FINANCIAL_REVIEW" ? (
+                    r.status === "NEEDS_FINANCIAL_REVIEW" && canReviewRefund ? (
                       <Space size="small">
                         <Button
                           size="small"

@@ -115,6 +115,7 @@ const bankTransferEventSchema = new Schema(
       type: Schema.Types.Mixed,
       default: null,
     },
+    sourceAccountCipher: { type: String, select: false },
     normalizedError: {
       type: String,
       default: null,

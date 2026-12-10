@@ -174,18 +174,14 @@ describe("EDUNITY V3 — Public Donation Architecture & Sponsor Portal Retiremen
       expect(res.body.success).toBe(true);
     });
 
-    it("A3: Should reject login for SPONSOR with 403 SPONSOR_PORTAL_RETIRED and redirectUrl", async () => {
+    it("A3: existing sponsor accounts can sign in to see their contributions", async () => {
       const res = await request(app).post("/api/auth/login").send({
         email: "sponsor.legacy@test.local",
         password: "StrongPass@123",
       });
 
-      expect(res.status).toBe(403);
-      expect(res.body.code).toBe("SPONSOR_PORTAL_RETIRED");
-      expect(res.body.redirectUrl).toBe("/charity");
-      expect(res.body.message).toMatch(
-        /Phân hệ Nhà tài trợ đã được chuyển sang|Phân hệ Nhà tài trợ đã chuyển đổi/i,
-      );
+      expect(res.status).toBe(200);
+      expect(res.body.data.user.role).toBe("SPONSOR");
     });
 
     it("A4: Should allow login for STUDENT, TEACHER, and ADMIN normally", async () => {
@@ -992,12 +988,12 @@ describe("EDUNITY V3 — Public Donation Architecture & Sponsor Portal Retiremen
       expect(saved.donorMessage).not.toContain("<img");
     });
 
-    it("H7: Retired sponsor endpoints return 403 SPONSOR_PORTAL_RETIRED", async () => {
+    it("H7: contribution history is available to its sponsor and the legacy impact endpoint stays retired", async () => {
       const res1 = await request(app)
         .get("/api/sponsor/contributions")
         .set({ Authorization: `Bearer ${signAccessToken(legacySponsorUser)}` });
-      expect(res1.status).toBe(403);
-      expect(res1.body.code || res1.body.error).toBe("SPONSOR_PORTAL_RETIRED");
+      expect(res1.status).toBe(200);
+      expect(res1.body.data.items.every((row) => row.sponsorId === legacySponsorUser.id)).toBe(true);
 
       const res2 = await request(app)
         .get(`/api/sponsor/campaigns/${activeCampaign._id}/impact`)

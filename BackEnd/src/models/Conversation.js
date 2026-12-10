@@ -44,6 +44,8 @@ const conversationSchema = new Schema(
   {
     channelType: { type: String, enum: CONVERSATION_CHANNEL_TYPES, default: "DIRECT" },
     classId: { type: Schema.Types.ObjectId, ref: "Class", default: null },
+    familyStudentId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    familyThread: { type: Boolean, default: false },
     title: { type: String, trim: true, maxlength: 200, default: null },
     participantIds: [{ type: Schema.Types.ObjectId, ref: "User", required: true }],
     status: { type: String, enum: CONVERSATION_STATUSES, default: "ACTIVE" },

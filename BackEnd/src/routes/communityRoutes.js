@@ -5,6 +5,7 @@ const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
 const { singleFile } = require("../middlewares/upload");
 const rateLimit = require("../middlewares/rateLimit");
+const { requirePermission } = require("../services/rolePermissionService");
 
 const router = express.Router();
 const admin = [authMiddleware, requireRole("ADMIN")];
@@ -21,12 +22,15 @@ router.patch("/me/profile", authMiddleware, controller.updateMyProfile);
 router.post("/me/avatar", authMiddleware, rateLimit.uploads, singleFile, controller.updateMyAvatar);
 router.post("/me/password", authMiddleware, rateLimit.changePassword, controller.changeMyPassword);
 
-// Messaging (Student <-> Teacher Direct)
-router.get("/conversations", authMiddleware, controller.listMyConversations);
-router.post("/conversations", authMiddleware, controller.openConversation);
-router.get("/conversations/:id/messages", authMiddleware, controller.listMessages);
-router.post("/conversations/:id/messages", authMiddleware, rateLimit.messages, controller.sendMessage);
-router.delete("/messages/:id", authMiddleware, controller.deleteMessage);
+const parentMessaging = requirePermission("parent.messaging");
+const messaging = [authMiddleware, (req, res, next) =>
+  req.user.role === "PARENT" ? parentMessaging(req, res, next) : next()];
+router.get("/conversations", messaging, controller.listMyConversations);
+router.post("/conversations", messaging, controller.openConversation);
+router.get("/conversations/:id", messaging, controller.getConversation);
+router.get("/conversations/:id/messages", messaging, controller.listMessages);
+router.post("/conversations/:id/messages", messaging, rateLimit.messages, controller.sendMessage);
+router.delete("/messages/:id", messaging, controller.deleteMessage);
 
 // Complaints
 router.post("/reports", authMiddleware, requireRole("STUDENT", "TEACHER", "SPONSOR"), rateLimit.reports, controller.createReport);
