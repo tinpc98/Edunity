@@ -78,6 +78,7 @@ import AdminReconciliationsPage from "../features/admin/finance/AdminReconciliat
 import { AdminReportsPage } from "../features/admin/reports/AdminReportsPage";
 import AdminAttendanceCorrectionsPage from "../features/admin/attendance/AdminAttendanceCorrectionsPage";
 import AdminReviewsPage from "../features/admin/reviews/AdminReviewsPage";
+import AdminAiPage from "../features/ai-assist/AdminAiPage";
 import AdminTrashPage from "../features/admin/trash/AdminTrashPage";
 import AdminNotificationsPage from "../features/admin/notifications/AdminNotificationsPage";
 import LoginPage from "../features/auth/LoginPage";
@@ -520,6 +521,10 @@ const router = createBrowserRouter([
       {
         path: "reviews",
         element: <AdminReviewsPage />,
+      },
+      {
+        path: "ai",
+        element: <AdminAiPage />,
       },
       {
         path: "trash",

@@ -3,7 +3,7 @@ import { Alert, App as AntdApp, Button, Card, Empty, Modal, Tag } from "antd";
 import { RobotOutlined } from "@ant-design/icons";
 import { useMutation } from "@tanstack/react-query";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
-import { aiAssistApi, type ClassQualityReview, type TriagedReport } from "./aiAssistApi";
+import { aiAssistApi, type ClassQualityReview, type ProposalReview, type TriagedReport } from "./aiAssistApi";
 
 const AI_NOTE = "Kết quả do AI tạo ra để tham khảo, có thể sai. Quyết định cuối cùng thuộc về Admin.";
 
@@ -119,5 +119,104 @@ export function AiReportTriageButton() {
         </ol>
       </Modal>
     </>
+  );
+}
+
+const INCIDENT_CATEGORY: Record<string, string> = {
+  THIET_BI: "Thiết bị", MANG: "Mạng", MAT_DIEN: "Mất điện", SUC_KHOE: "Sức khỏe",
+  VIEC_KHAN_CA_NHAN: "Việc khẩn cá nhân", LOI_NEN_TANG: "Lỗi nền tảng", KHAC: "Khác",
+};
+
+/** Smart-classroom incidents: AI lines the teacher's account up with the room log. The Admin still approves or rejects. */
+export function AiIncidentReadButton({ incidentId }: { incidentId: string }) {
+  const [open, setOpen] = useState(false);
+  const read = useMutation({ mutationFn: () => aiAssistApi.incidentRead(incidentId) });
+  const result = read.data;
+  return (
+    <>
+      <Button size="small" icon={<RobotOutlined />} onClick={() => { setOpen(true); if (!result) read.mutate(); }} className="rounded-lg text-xs">
+        AI đọc
+      </Button>
+      <Modal open={open} title="AI đọc báo cáo sự cố" onCancel={() => setOpen(false)} footer={null} width={680}>
+        <p className="mb-3 text-xs text-slate-500">{AI_NOTE} Tệp minh chứng không được gửi cho AI, hãy tự mở để kiểm tra.</p>
+        {read.isPending && <p className="text-sm text-slate-500">AI đang đọc báo cáo…</p>}
+        {read.isError && <Alert type="error" showIcon message={getFriendlyErrorMessage(read.error, "AI chưa đọc được báo cáo này.")} />}
+        {result && (
+          <div className="space-y-3 text-sm">
+            <div className="flex items-center gap-2">
+              <Tag color="blue" className="font-bold">{INCIDENT_CATEGORY[result.phanLoai] ?? result.phanLoai}</Tag>
+              <span className="text-slate-700">{result.tomTat}</span>
+            </div>
+            {result.dongThoiGian.length > 0 && (
+              <ol className="space-y-1 border-l-2 border-slate-200 pl-3">
+                {result.dongThoiGian.map((item, index) => (
+                  <li key={index}>
+                    <span className="font-semibold text-slate-800">{item.thoiDiem}</span>{" "}
+                    <Tag className="text-[10px]">{item.nguon === "HE_THONG" ? "Hệ thống" : "Giáo viên kể"}</Tag>
+                    <span className="text-slate-700">{item.suKien}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {result.diemChuaKhop.length > 0 && (
+              <div>
+                <p className="font-semibold text-amber-700">Điểm chưa khớp</p>
+                <ul className="list-disc pl-5 text-slate-700">{result.diemChuaKhop.map((item, index) => <li key={index}>{item}</li>)}</ul>
+              </div>
+            )}
+            {result.canHoiThem.length > 0 && (
+              <div>
+                <p className="font-semibold text-slate-800">Có thể hỏi thêm giáo viên</p>
+                <ul className="list-disc pl-5 text-slate-700">{result.canHoiThem.map((item, index) => <li key={index}>{item}</li>)}</ul>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+const CHECK_RESULT: Record<ProposalReview["tieuChi"][number]["ketQua"], { text: string; color: string }> = {
+  DAT: { text: "Đạt", color: "green" },
+  CAN_XEM: { text: "Cần xem", color: "gold" },
+  CHUA_DAT: { text: "Chưa đạt", color: "red" },
+};
+
+/** Course proposal detail: AI checklist before the Admin approves, rejects or asks for changes. */
+export function AiProposalReviewPanel({ proposalId }: { proposalId: string }) {
+  const review = useMutation({ mutationFn: () => aiAssistApi.proposalReview(proposalId) });
+  const result = review.data;
+  return (
+    <div className="rounded-xl border border-slate-200 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-bold text-slate-800">AI rà soát đề xuất</span>
+        <Button size="small" icon={<RobotOutlined />} loading={review.isPending} onClick={() => review.mutate()} className="rounded-lg">
+          {result ? "Rà soát lại" : "Rà soát"}
+        </Button>
+      </div>
+      {review.isError && <Alert className="mt-2" type="error" showIcon message={getFriendlyErrorMessage(review.error, "AI chưa rà soát được đề xuất này.")} />}
+      {result && (
+        <div className="mt-2 space-y-2 text-sm">
+          <p className="text-slate-700">{result.tomTat}</p>
+          <ul className="space-y-1">
+            {result.tieuChi.map((item, index) => (
+              <li key={index}>
+                <Tag color={CHECK_RESULT[item.ketQua].color}>{CHECK_RESULT[item.ketQua].text}</Tag>
+                <span className="font-semibold text-slate-800">{item.tieuChi}</span>
+                {item.ghiChu && <span className="text-slate-600">: {item.ghiChu}</span>}
+              </li>
+            ))}
+          </ul>
+          {result.gopYChoGiaoVien.length > 0 && (
+            <div>
+              <p className="font-semibold text-slate-800">Góp ý có thể gửi giáo viên</p>
+              <ul className="list-disc pl-5 text-slate-700">{result.gopYChoGiaoVien.map((item, index) => <li key={index}>{item}</li>)}</ul>
+            </div>
+          )}
+          <p className="text-xs text-slate-400">{AI_NOTE}</p>
+        </div>
+      )}
+    </div>
   );
 }

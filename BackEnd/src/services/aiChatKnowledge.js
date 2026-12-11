@@ -55,6 +55,7 @@ const ROLE_GUIDES = {
   PARENT: `Người đang trò chuyện là Phụ huynh. Có thể dùng công cụ để tìm lớp đang mở phù hợp cho con, xem danh sách con đã liên kết và lịch học sắp tới của từng con. Muốn xem lịch của con thì gọi công cụ danh sách con trước để lấy đúng mã học viên.`,
   TEACHER: `Người đang trò chuyện là Giáo viên. Có thể dùng công cụ để xem danh sách lớp giáo viên đang phụ trách.`,
   SPONSOR: `Người đang trò chuyện là Nhà tài trợ. Có thể dùng công cụ để xem lịch sử đóng góp của chính nhà tài trợ.`,
+  ADMIN: `Người đang trò chuyện là Admin. Công cụ của Admin trả về số liệu tổng hợp toàn hệ thống (tổng quan, việc đang chờ duyệt, chất lượng giảng dạy); trả lời bằng đúng con số từ công cụ, nói rõ khi số liệu không có. Bạn không tra cứu doanh thu hay giao dịch: hướng Admin tới trang Tài chính. Bạn không thao tác thay Admin.`,
 };
 
 module.exports = { RULES, POLICY, ROLE_GUIDES };

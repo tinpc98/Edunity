@@ -151,4 +151,27 @@ describe("admin helpers", () => {
     reply({ mucDo: "ON_DINH" }, "max_tokens");
     expect((await post("admin", `/api/admin/classes/${cls._id}/ai/quality-review`)).status).toBe(502);
   });
+
+  test("through a compatible provider (DeepSeek) the schema goes in the prompt and fenced JSON is accepted", async () => {
+    process.env.AI_ENABLED = "true";
+    process.env.ANTHROPIC_BASE_URL = "https://api.deepseek.com/anthropic";
+    try {
+      const fenced = (text) => Anthropic.replies.push({ stop_reason: "end_turn", content: [{ type: "text", text }] });
+      fenced('```json\n{"mucDo":"ON_DINH","tomTat":"Ổn","vanDe":[]}\n```');
+      const res = await post("admin", `/api/admin/classes/${cls._id}/ai/quality-review`);
+      expect(res.status).toBe(200);
+      expect(res.body.data.mucDo).toBe("ON_DINH");
+      const sent = Anthropic.requests[0];
+      expect(sent.output_config).toEqual({ effort: "medium" });
+      expect(sent.fallbacks).toBeUndefined();
+      expect(sent.system).toContain("JSON Schema");
+
+      fenced("Xin lỗi, tôi không chắc.");
+      expect((await post("admin", `/api/admin/classes/${cls._id}/ai/quality-review`)).status).toBe(502);
+      fenced('{"tomTat":"thiếu mucDo"}');
+      expect((await post("admin", `/api/admin/classes/${cls._id}/ai/quality-review`)).status).toBe(502);
+    } finally {
+      delete process.env.ANTHROPIC_BASE_URL;
+    }
+  });
 });

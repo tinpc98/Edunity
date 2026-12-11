@@ -28,7 +28,9 @@ import {
   UserAddOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
+import { aiAssistApi } from "../ai-assist/aiAssistApi";
 import {
+  CSV_COLUMNS,
   CSV_TEMPLATE,
   nominationKeys,
   parseCsv,
@@ -115,6 +117,7 @@ export default function VerifierNominationsPage() {
   const [editing, setEditing] = useState<Nominee | "new" | null>(null);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [importResult, setImportResult] = useState<AddNomineesResult | null>(null);
+  const [columnMapping, setColumnMapping] = useState<{ rows: Record<string, string>[]; items: { header: string; column: string | null }[] } | null>(null);
   const [credentials, setCredentials] = useState<{ fullName: string; loginEmail: string; temporaryPassword: string } | null>(null);
   const [form] = Form.useForm();
   const [submitForm] = Form.useForm();
@@ -166,9 +169,32 @@ export default function VerifierNominationsPage() {
     mutationFn: async (file: File) => {
       const rows = parseCsv(await file.text());
       if (rows.length === 0) throw new Error("File CSV không có dòng dữ liệu nào");
-      return api.addNominees(campaignId!, rows);
+      const headers = Object.keys(rows[0]);
+      if (headers.every((h) => CSV_COLUMNS.includes(h))) return api.addNominees(campaignId!, rows);
+      // Headers differ from the template: AI suggests a mapping from the header names only, the user confirms it
+      const { items } = await aiAssistApi.csvMapping(headers).catch((err) => {
+        throw new Error(`Tiêu đề cột không khớp file mẫu và chưa ghép cột tự động được (${err?.message || "lỗi"}). Hãy dùng file mẫu.`);
+      });
+      setColumnMapping({ rows: rows as unknown as Record<string, string>[], items });
+      return null;
     },
     onSuccess: (res) => {
+      if (!res) return;
+      setImportResult(res);
+      refresh();
+    },
+    onError,
+  });
+
+  const mappedImportMutation = useMutation({
+    mutationFn: () => {
+      const { rows, items } = columnMapping!;
+      const mapped = items.filter((item) => item.column);
+      return api.addNominees(campaignId!, rows.map((row) =>
+        Object.fromEntries(mapped.map((item) => [item.column, row[item.header] ?? ""])) as NomineeInput));
+    },
+    onSuccess: (res) => {
+      setColumnMapping(null);
       setImportResult(res);
       refresh();
     },
@@ -500,6 +526,48 @@ export default function VerifierNominationsPage() {
             <Checkbox>Đơn vị xác nhận các học sinh trong danh sách đủ điều kiện và chịu trách nhiệm về thông tin đã cung cấp.</Checkbox>
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title="Ghép cột file CSV"
+        open={columnMapping !== null}
+        onCancel={() => setColumnMapping(null)}
+        okText={`Nhập ${columnMapping?.rows.length ?? 0} dòng`}
+        cancelText="Hủy"
+        okButtonProps={{ loading: mappedImportMutation.isPending, disabled: !columnMapping?.items.some((item) => item.column) }}
+        onOk={() => mappedImportMutation.mutate()}
+        width={640}
+      >
+        <p className="mb-3 text-xs text-slate-500">
+          Tiêu đề cột trong file khác file mẫu. AI đã gợi ý cột tương ứng chỉ dựa trên tên cột (không đọc dữ liệu học sinh). Hãy kiểm tra
+          từng cột trước khi nhập; giá trị trong ô vẫn phải đúng định dạng của file mẫu.
+        </p>
+        <Table
+          size="small"
+          pagination={false}
+          rowKey="header"
+          dataSource={columnMapping?.items}
+          columns={[
+            { title: "Cột trong file", dataIndex: "header" },
+            {
+              title: "Tương ứng với",
+              dataIndex: "column",
+              width: 260,
+              render: (column: string | null, item: { header: string }) => (
+                <Select
+                  className="w-full"
+                  value={column ?? ""}
+                  aria-label={`Cột tương ứng với ${item.header}`}
+                  options={[{ value: "", label: "Bỏ qua cột này" }, ...CSV_COLUMNS.map((c) => ({ value: c, label: c }))]}
+                  onChange={(value) => setColumnMapping((current) => current && {
+                    ...current,
+                    items: current.items.map((row) => (row.header === item.header ? { ...row, column: value || null } : row)),
+                  })}
+                />
+              ),
+            },
+          ]}
+        />
       </Modal>
 
       <Modal

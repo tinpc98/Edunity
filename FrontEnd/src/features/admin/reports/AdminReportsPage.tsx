@@ -39,7 +39,7 @@ import AdminSectionCard from "../../../components/admin/AdminSectionCard";
 import { AdminTableCard } from "../../../components/admin/AdminFilterBar";
 import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 import { usePermissions } from "../../family/permissions";
-import { AiReportTriageButton } from "../../ai-assist/AiAdminTools";
+import { AiIncidentReadButton, AiReportTriageButton } from "../../ai-assist/AiAdminTools";
 
 const { TextArea } = Input;
 
@@ -551,6 +551,7 @@ export const AdminReportsPage: React.FC = () => {
                   render: (_, r: any) =>
                     r.reviewStatus === "PENDING" ? (
                       <Space size="small">
+                        <AiIncidentReadButton incidentId={r._id} />
                         <Button
                           size="small"
                           type="primary"

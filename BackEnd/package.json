@@ -11,7 +11,8 @@
     "seed": "node scripts/seedAcademicIdempotent.js",
     "seed:demo": "node scripts/seedDemo.js",
     "seed:scholarship": "node scripts/seedScholarshipDemo.js",
-    "seed:legacy": "node scripts/seed.js"
+    "seed:legacy": "node scripts/seed.js",
+    "eval:ai-chat": "node scripts/aiChatEval.js"
   },
   "keywords": [],
   "author": "",

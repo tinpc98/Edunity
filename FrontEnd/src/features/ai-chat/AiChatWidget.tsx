@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, FloatButton, Input } from "antd";
+import { aiAssistApi } from "../ai-assist/aiAssistApi";
+import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import { CloseOutlined, RobotOutlined, SendOutlined } from "@ant-design/icons";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
@@ -17,9 +19,13 @@ const TOOL_LABELS: Record<string, string> = {
   xem_lich_hoc_cua_con: "Đang xem lịch học của con…",
   xem_lop_dang_day: "Đang xem các lớp bạn phụ trách…",
   xem_dong_gop_cua_toi: "Đang xem lịch sử đóng góp…",
+  xem_tong_quan_he_thong: "Đang xem số liệu tổng quan…",
+  xem_chat_luong_giang_day: "Đang xem báo cáo chất lượng giảng dạy…",
 };
 
-// Where "talk to a person" leads for each role that has the chat box
+const CHAT_ROLES = ["STUDENT", "PARENT", "TEACHER", "SPONSOR", "ADMIN"];
+
+// Where "talk to a person" leads for each role that can ask the centre (Admin is the centre)
 const CONTACT: Record<string, string> = {
   STUDENT: ROUTES.STUDENT.MESSAGES,
   PARENT: ROUTES.PARENT.MESSAGES,
@@ -48,13 +54,39 @@ export default function AiChatWidget() {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Hand-off: the user reads and edits the AI summary before it reaches the centre
+  const [handoff, setHandoff] = useState<{ stage: "drafting" | "editing" | "sending" | "sent"; text: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
   useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [turns, reply, status, error, open]);
 
-  if (!role || !(role in CONTACT)) return null;
+  if (!role || !CHAT_ROLES.includes(role)) return null;
+
+  const startHandoff = async () => {
+    setHandoff({ stage: "drafting", text: "" });
+    try {
+      // turns end on an answer, so the last 20 still start with a user turn
+      const { tomTat } = await aiAssistApi.handoffDraft(turns.slice(-(MAX_HISTORY + 1)));
+      setHandoff({ stage: "editing", text: tomTat });
+    } catch (err) {
+      setHandoff(null);
+      setError(getFriendlyErrorMessage(err, "Chưa tóm tắt được cuộc trò chuyện."));
+    }
+  };
+
+  const sendHandoff = async () => {
+    if (!handoff?.text.trim()) return;
+    setHandoff({ ...handoff, stage: "sending" });
+    try {
+      await aiAssistApi.handoff(handoff.text.trim());
+      setHandoff({ ...handoff, stage: "sent" });
+    } catch (err) {
+      setHandoff({ ...handoff, stage: "editing" });
+      setError(getFriendlyErrorMessage(err, "Chưa gửi được yêu cầu."));
+    }
+  };
 
   const send = async () => {
     const text = draft.trim();
@@ -138,6 +170,34 @@ export default function AiChatWidget() {
         {turns.map((turn, index) => <Bubble key={index} {...turn} />)}
         {reply && <Bubble role="assistant" content={reply} />}
         {busy && (status || !reply) && <p className="text-xs text-slate-400">{status ?? "Đang trả lời…"}</p>}
+        {handoff && handoff.stage !== "sent" && (
+          <div className="space-y-2 rounded-xl border border-teal-200 bg-teal-50/60 p-3">
+            <p className="text-xs font-semibold text-teal-800">Tóm tắt gửi trung tâm (bạn có thể sửa trước khi gửi)</p>
+            {handoff.stage === "drafting" ? (
+              <p className="text-xs text-slate-500">Đang tóm tắt cuộc trò chuyện…</p>
+            ) : (
+              <>
+                <Input.TextArea
+                  value={handoff.text}
+                  onChange={(event) => setHandoff({ ...handoff, text: event.target.value })}
+                  autoSize={{ minRows: 3, maxRows: 8 }}
+                  maxLength={3000}
+                  aria-label="Tóm tắt gửi trung tâm"
+                />
+                <p className="text-[11px] text-slate-500">Đừng ghi mật khẩu, mã OTP hay số tài khoản. Trung tâm sẽ trả lời qua mục Thông báo.</p>
+                <div className="flex justify-end gap-2">
+                  <Button size="small" onClick={() => setHandoff(null)} disabled={handoff.stage === "sending"}>Hủy</Button>
+                  <Button size="small" type="primary" onClick={() => void sendHandoff()} loading={handoff.stage === "sending"} disabled={!handoff.text.trim()}>
+                    Gửi trung tâm
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        {handoff?.stage === "sent" && (
+          <p role="status" className="rounded-xl bg-teal-50 px-3 py-2 text-xs text-teal-800">Đã gửi yêu cầu. Trung tâm sẽ phản hồi qua mục Thông báo.</p>
+        )}
         {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-600">{error}</p>}
         <div ref={endRef} />
       </div>
@@ -161,9 +221,16 @@ export default function AiChatWidget() {
           />
           <Button type="primary" icon={<SendOutlined />} onClick={() => void send()} loading={busy} disabled={!draft.trim()} aria-label="Gửi" />
         </div>
-        <Link to={CONTACT[role]} className="block text-center text-[11px] text-teal-700 hover:underline">
-          Cần người hỗ trợ? Liên hệ trung tâm
-        </Link>
+        {CONTACT[role] && (turns.length > 0 && !handoff ? (
+          <button type="button" onClick={() => void startHandoff()} disabled={busy}
+            className="block w-full text-center text-[11px] text-teal-700 hover:underline disabled:opacity-50">
+            Cần người hỗ trợ? Gửi tóm tắt cho trung tâm
+          </button>
+        ) : !handoff && (
+          <Link to={CONTACT[role]} className="block text-center text-[11px] text-teal-700 hover:underline">
+            Cần người hỗ trợ? Liên hệ trung tâm
+          </Link>
+        ))}
       </footer>
     </section>
   );

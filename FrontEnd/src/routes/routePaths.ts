@@ -123,6 +123,7 @@ export const ROUTES = {
     REPORTS: "/admin/reports",
     REPORT_DETAIL: "/admin/reports/:reportId",
     REVIEWS: "/admin/reviews",
+    AI: "/admin/ai",
     TRASH: "/admin/trash",
   },
   SPONSOR: {

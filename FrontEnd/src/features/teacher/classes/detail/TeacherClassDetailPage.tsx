@@ -48,6 +48,7 @@ import ClassReadinessCard from '../../../../components/common/ClassReadinessCard
 import ClassRecommendationStatusCard from '../../../../components/common/ClassRecommendationStatusCard';
 import SessionMaterials from '../../../../components/common/SessionMaterials';
 import AiSessionTools from '../../../ai-assist/AiSessionTools';
+import AiCourseCommentButton from '../../../ai-assist/AiCourseCommentButton';
 import ClassConfigForm from '../components/ClassConfigForm';
 import EndSessionModal from '../../../../components/common/EndSessionModal';
 import ClassEnrollmentPolicyCard from '../../../../components/common/ClassEnrollmentPolicyCard';
@@ -746,18 +747,24 @@ export default function TeacherClassDetailPage() {
       title: "Thao tác",
       key: "actions",
       render: (_: unknown, record: ClassStudentRosterItem) => (
-        <Button
-          type="primary"
-          ghost
-          size="small"
-          icon={<MessageOutlined />}
-          loading={isOpeningChat === record.studentId}
-          disabled={!record.studentId}
-          onClick={() => handleMessageStudent(record.studentId)}
-          className="rounded-lg text-xs"
-        >
-          Nhắn tin
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="primary"
+            ghost
+            size="small"
+            icon={<MessageOutlined />}
+            loading={isOpeningChat === record.studentId}
+            disabled={!record.studentId}
+            onClick={() => handleMessageStudent(record.studentId)}
+            className="rounded-lg text-xs"
+          >
+            Nhắn tin
+          </Button>
+          {isVerified && record.studentId && ['IN_PROGRESS', 'COMPLETED'].includes(cls.status)
+            && ['CONFIRMED', 'COMPLETED'].includes(record.enrollmentStatus) && (
+            <AiCourseCommentButton classId={classId!} studentId={record.studentId} studentName={record.fullName || 'Học viên'} />
+          )}
+        </div>
       ),
     },
   ];

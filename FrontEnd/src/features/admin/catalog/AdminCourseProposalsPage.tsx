@@ -29,6 +29,7 @@ import dayjs from "dayjs";
 import { AdminPageHero, AdminFilterBar, AdminTableCard } from "../../../components/admin";
 import { courseProposalService } from "../../../services/courseProposal.service";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
+import { AiProposalReviewPanel } from "../../ai-assist/AiAdminTools";
 import type {
   CourseProposal,
   ProposalStatus,
@@ -521,6 +522,7 @@ export default function AdminCourseProposalsPage() {
           </div>
         ) : (
           <div className="space-y-4 py-2">
+            {activeProposal.status === "PENDING_REVIEW" && <AiProposalReviewPanel key={activeProposal.id} proposalId={activeProposal.id} />}
             <Descriptions bordered size="small" column={2}>
               <Descriptions.Item label="Tên đề xuất" span={2}>
                 <span className="font-semibold">{activeProposal.title}</span>

@@ -40,7 +40,7 @@ beforeEach(async () => {
   delete process.env.AI_ENABLED;
   Anthropic.script.length = 0;
   Anthropic.requests.length = 0;
-  for (const role of ["STUDENT", "PARENT", "ADMIN"]) {
+  for (const role of ["STUDENT", "PARENT", "ADMIN", "VERIFIER"]) {
     const name = role.toLowerCase();
     users[name] = await User.create({ email: `${name}@test.com`, passwordHash: hashPassword("password123"), role });
     tokens[name] = signAccessToken(users[name]);
@@ -65,18 +65,18 @@ describe("POST /api/ai/chat", () => {
   });
 
   test("rejects roles without a chat box and malformed history", async () => {
-    expect((await chat("admin", [{ role: "user", content: "hi" }])).status).toBe(403);
+    expect((await chat("verifier", [{ role: "user", content: "hi" }])).status).toBe(403);
     expect((await chat("student", [])).status).toBe(400);
     expect((await chat("student", [{ role: "assistant", content: "hi" }])).status).toBe(400);
     expect((await chat("student", [{ role: "user", content: "a" }, { role: "assistant", content: "b" }])).status).toBe(400);
     expect((await chat("student", [{ role: "user", content: "x".repeat(2001) }])).status).toBe(400);
   });
 
-  test("is unavailable in production unless AI_ENABLED", () => {
+  test("is unavailable in production unless AI_ENABLED", async () => {
     const env = process.env.NODE_ENV;
     process.env.NODE_ENV = "production";
     try {
-      expect(() => ai.assertAvailable()).toThrow(expect.objectContaining({ statusCode: 503 }));
+      await expect(ai.assertAvailable()).rejects.toMatchObject({ statusCode: 503 });
     } finally {
       process.env.NODE_ENV = env;
     }
