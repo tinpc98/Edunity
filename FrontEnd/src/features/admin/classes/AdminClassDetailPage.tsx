@@ -25,6 +25,7 @@ import { getFriendlyErrorMessage } from '../../../utils/apiErrorMap';
 import ClassReadinessCard from '../../../components/common/ClassReadinessCard';
 import ClassEnrollmentPolicyCard from '../../../components/common/ClassEnrollmentPolicyCard';
 import SessionMaterials from '../../../components/common/SessionMaterials';
+import { AiClassQualityCard } from '../../ai-assist/AiAdminTools';
 
 const { Text, Paragraph } = Typography;
 
@@ -274,6 +275,9 @@ export default function AdminClassDetailPage() {
       )}
 
       <ClassEnrollmentPolicyCard cls={cls} admin />
+
+      {/* Only a class that has run has reviews, incidents and attendance to read */}
+      {['IN_PROGRESS', 'COMPLETED'].includes(cls.status) && <AiClassQualityCard classId={classId!} />}
 
       {/* 2-Column Info Grid */}
       <Row gutter={[24, 24]}>

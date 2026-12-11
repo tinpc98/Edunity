@@ -10,6 +10,7 @@ const MAX_HISTORY = 19; // the server takes up to 20 turns; an odd count keeps t
 const MAX_CHARS = 2000;
 
 const TOOL_LABELS: Record<string, string> = {
+  tim_lop_phu_hop: "Đang tìm lớp phù hợp…",
   xem_lop_da_dang_ky: "Đang xem các lớp bạn đã đăng ký…",
   xem_lich_hoc_sap_toi: "Đang xem lịch học sắp tới…",
   xem_danh_sach_con: "Đang xem danh sách con đã liên kết…",

@@ -1,8 +1,5 @@
 /**
- * Edunity assistant (AI chat), same mode rule as ocrProvider:
- *  - AI_ENABLED=true -> Claude API (needs ANTHROPIC_API_KEY; model from AI_MODEL)
- *  - development/test otherwise -> SANDBOX: a canned reply, no network, no cost
- *  - production without AI_ENABLED -> unavailable (503)
+ * Edunity assistant (AI chat). Mode (Claude / SANDBOX / off) comes from aiProvider.
  * The assistant only reads: every tool calls an existing service with the signed-in user's own id,
  * so what it can see is decided by the same checks as the REST endpoints, never by the model.
  */
@@ -10,30 +7,21 @@ const Anthropic = require("@anthropic-ai/sdk");
 const { AppError } = require("../utils/errors");
 const { validationError, parsePaging } = require("../utils/http");
 const { RULES, POLICY, ROLE_GUIDES } = require("./aiChatKnowledge");
+const { FALLBACK, getMode, model, getClient, assertAvailable } = require("./aiProvider");
 const { assertPermission } = require("./rolePermissionService");
 const studentService = require("./studentService");
 const enrollmentService = require("./enrollmentService");
 const familyLinkService = require("./familyLinkService");
 const teacherClassService = require("./teacherClassService");
 const contributionService = require("./contributionService");
+const classRecommendationService = require("./classRecommendationService");
 
-const SANDBOX_ENVS = ["development", "test"];
 const CHAT_ROLES = ["STUDENT", "PARENT", "TEACHER", "SPONSOR"];
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 2000;
 const MAX_TOOL_ROUNDS = 4;
+const MAX_CLASS_CANDIDATES = 40;
 const TIMEZONE = "Asia/Ho_Chi_Minh";
-
-const isRealEnabled = () => String(process.env.AI_ENABLED || "").trim().toLowerCase() === "true";
-const getMode = () => (isRealEnabled() ? "CLAUDE" : SANDBOX_ENVS.includes(process.env.NODE_ENV) ? "SANDBOX" : null);
-const model = () => process.env.AI_MODEL || "claude-opus-5-5";
-
-let client = null;
-const getClient = () => (client ||= new Anthropic()); // reads ANTHROPIC_API_KEY
-
-const assertAvailable = () => {
-  if (!getMode()) throw new AppError("Trợ lý AI chưa được bật", "AI_UNAVAILABLE", 503);
-};
 
 /** History comes from the browser: plain text turns only, user first and last, alternating. */
 const validateMessages = (messages) => {
@@ -59,9 +47,35 @@ const vnTime = (value) => (value ? new Date(value).toLocaleString("vi-VN", {
 const vnDate = (value) => (value ? new Date(value).toLocaleDateString("vi-VN", { timeZone: TIMEZONE }) : null);
 const money = (value) => (value == null ? null : Number(String(value)));
 const NO_INPUT = { type: "object", properties: {}, additionalProperties: false };
+const WEEKDAYS = ["Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"];
+
+// Open classes anyone may enroll in, in the existing ranking order; the model only picks among them and explains
+const findClassesTool = {
+  name: "tim_lop_phu_hop",
+  description: "Danh sách các lớp đang mở tuyển sinh (đã xếp theo mức đề xuất của Edunity). Dùng khi người dùng muốn tìm lớp; chọn vài lớp hợp nhất với nhu cầu và giải thích vì sao.",
+  input_schema: NO_INPUT,
+  run: async () => {
+    const ranked = await classRecommendationService.rankEligibleClasses({});
+    return ranked.slice(0, MAX_CLASS_CANDIDATES).map(({ cls, reputation, confirmedCount }) => ({
+      classId: String(cls._id),
+      lop: cls.className,
+      khoaHoc: cls.courseTitle,
+      khoi: cls.gradeLevel ?? null,
+      trinhDo: cls.level ?? null,
+      giaoVien: cls.teacherName,
+      danhGiaGiaoVien: reputation.ratingCount ? `${reputation.ratingAverage}/5 (${reputation.ratingCount} lượt)` : "chưa có",
+      hocPhiVND: cls.classType === "FREE" ? 0 : money(cls.price),
+      lich: (cls.schedule || []).map((slot) => `${WEEKDAYS[slot.dayOfWeek]} ${slot.startTime}-${slot.endTime}`),
+      khaiGiang: vnDate(cls.startDate),
+      hanDangKy: vnDate(cls.enrollmentEnd),
+      conCho: confirmedCount == null ? null : Math.max(0, cls.capacity - confirmedCount),
+    }));
+  },
+};
 
 const TOOLS = {
   STUDENT: [
+    findClassesTool,
     {
       name: "xem_lop_da_dang_ky",
       description: "Danh sách lớp học viên đã đăng ký, kèm trạng thái đăng ký và buổi học kế tiếp.",
@@ -103,6 +117,7 @@ const TOOLS = {
     },
   ],
   PARENT: [
+    findClassesTool,
     {
       name: "xem_danh_sach_con",
       description: "Danh sách con đã liên kết (hoặc đang chờ liên kết) với tài khoản phụ huynh, kèm mã học viên.",
@@ -225,8 +240,7 @@ const streamChat = async (user, messages, send, signal) => {
       const stream = getClient().beta.messages.stream({
         model: model(),
         max_tokens: 4096,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default", // a declined request is retried server-side on Anthropic's recommended model
+        ...FALLBACK,
         output_config: { effort: "low" }, // short support answers, not hard reasoning
         cache_control: { type: "ephemeral" },
         system: systemPrompt(user.role),

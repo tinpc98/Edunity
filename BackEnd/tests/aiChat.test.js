@@ -95,6 +95,19 @@ describe("tools only read the signed-in user's own data", () => {
     expect(result.is_error).toBe(true);
   });
 
+  test("the class finder returns open classes from the existing ranking, readable and without internal scores", async () => {
+    jest.spyOn(require("../src/services/classRecommendationService"), "rankEligibleClasses").mockResolvedValue([{
+      cls: { _id: "c1", className: "Toán 8A", courseTitle: "Toán 8", gradeLevel: "GRADE_8", teacherName: "Cô Lan", classType: "PAID",
+        price: 300000, capacity: 10, schedule: [{ dayOfWeek: 1, startTime: "19:00", endTime: "20:30" }] },
+      reputation: { ratingAverage: 4.6, ratingCount: 12 }, confirmedCount: 7, recommendationScore: 88,
+    }]);
+    const result = await ai.runTool({ id: users.parent.id, role: "PARENT" }, toolUse("t4", "tim_lop_phu_hop"));
+    const [item] = JSON.parse(result.content);
+    expect(item).toMatchObject({ classId: "c1", hocPhiVND: 300000, lich: ["Thứ hai 19:00-20:30"], conCho: 3, danhGiaGiaoVien: "4.6/5 (12 lượt)" });
+    expect(result.content).not.toContain("recommendationScore");
+    jest.restoreAllMocks();
+  });
+
   test("a student's enrollments come back as plain data", async () => {
     const result = await ai.runTool({ id: users.student.id, role: "STUDENT" }, toolUse("t3", "xem_lop_da_dang_ky"));
     expect(result.is_error).toBeUndefined();
@@ -118,7 +131,7 @@ describe("Claude mode tool loop", () => {
       { type: "done" },
     ]);
     const [first, second] = Anthropic.requests;
-    expect(first.tools.map((tool) => tool.name)).toEqual(["xem_lop_da_dang_ky", "xem_lich_hoc_sap_toi"]);
+    expect(first.tools.map((tool) => tool.name)).toEqual(["tim_lop_phu_hop", "xem_lop_da_dang_ky", "xem_lich_hoc_sap_toi"]);
     expect(first.fallbacks).toBe("default");
     expect(second.messages[1]).toMatchObject({ role: "assistant" });
     expect(second.messages[1].content[0].type).toBe("thinking"); // thinking blocks are replayed unchanged

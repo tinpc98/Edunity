@@ -40,6 +40,7 @@ import {
 import { invalidateAllScholarshipWorkflowCaches } from "../../scholarships/scholarshipStatusDisplay";
 import type { ActivityImageItem } from "../../../../types/campaignTransparency";
 import { formatGradeLevelVN } from "../../../../types/verificationAssignment";
+import { AiTransparencyDraftButton } from "../../../ai-assist/AiAdminTools";
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
@@ -494,6 +495,7 @@ export const AdminCampaignTransparencyTab: React.FC<
       <Card
         className="rounded-2xl border-slate-200/80 shadow-xs"
         title={<span className="font-bold text-slate-800">Nội dung bài viết tổng kết & Lời tri ân</span>}
+        extra={<AiTransparencyDraftButton campaignId={campaignId} onDraft={(draft) => form.setFieldsValue(draft)} />}
       >
         <Form
           form={form}

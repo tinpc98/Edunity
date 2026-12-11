@@ -51,8 +51,8 @@ Giáo viên
 - Gửi yêu cầu rút tiền vào thứ Hai, 08:00–17:00 giờ Việt Nam; trung tâm dự kiến chuyển tiền vào thứ Sáu. Yêu cầu chỉ được coi là đã trả khi tiền thật sự đã chuyển.`;
 
 const ROLE_GUIDES = {
-  STUDENT: `Người đang trò chuyện là Học viên. Có thể dùng công cụ để xem các lớp đã đăng ký và lịch học sắp tới của chính học viên. Các mục chính trong trang học viên: "Lớp học của tôi", "Lịch học", "Phụ huynh", "Tin nhắn", "Học bổng", "Thanh toán & Hoàn tiền".`,
-  PARENT: `Người đang trò chuyện là Phụ huynh. Có thể dùng công cụ để xem danh sách con đã liên kết và lịch học sắp tới của từng con. Muốn xem lịch của con thì gọi công cụ danh sách con trước để lấy đúng mã học viên.`,
+  STUDENT: `Người đang trò chuyện là Học viên. Có thể dùng công cụ để tìm lớp đang mở phù hợp với nhu cầu, xem các lớp đã đăng ký và lịch học sắp tới của chính học viên. Các mục chính trong trang học viên: "Lớp học của tôi", "Lịch học", "Phụ huynh", "Tin nhắn", "Học bổng", "Thanh toán & Hoàn tiền".`,
+  PARENT: `Người đang trò chuyện là Phụ huynh. Có thể dùng công cụ để tìm lớp đang mở phù hợp cho con, xem danh sách con đã liên kết và lịch học sắp tới của từng con. Muốn xem lịch của con thì gọi công cụ danh sách con trước để lấy đúng mã học viên.`,
   TEACHER: `Người đang trò chuyện là Giáo viên. Có thể dùng công cụ để xem danh sách lớp giáo viên đang phụ trách.`,
   SPONSOR: `Người đang trò chuyện là Nhà tài trợ. Có thể dùng công cụ để xem lịch sử đóng góp của chính nhà tài trợ.`,
 };

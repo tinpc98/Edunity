@@ -47,6 +47,7 @@ import { sessionPlanNotice } from '../../../../utils/classForm';
 import ClassReadinessCard from '../../../../components/common/ClassReadinessCard';
 import ClassRecommendationStatusCard from '../../../../components/common/ClassRecommendationStatusCard';
 import SessionMaterials from '../../../../components/common/SessionMaterials';
+import AiSessionTools from '../../../ai-assist/AiSessionTools';
 import ClassConfigForm from '../components/ClassConfigForm';
 import EndSessionModal from '../../../../components/common/EndSessionModal';
 import ClassEnrollmentPolicyCard from '../../../../components/common/ClassEnrollmentPolicyCard';
@@ -588,6 +589,10 @@ export default function TeacherClassDetailPage() {
                       >
                         Tài liệu ({(session.contents || []).length})
                       </Button>
+                    )}
+
+                    {isVerified && !isCancelled && session.id && (
+                      <AiSessionTools sessionId={session.id} sessionLabel={session.title || `Buổi ${index + 1}`} completed={isCompleted} />
                     )}
 
                     {canRenameSessions && isScheduled && (
