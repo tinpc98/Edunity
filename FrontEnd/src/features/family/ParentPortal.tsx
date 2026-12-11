@@ -12,6 +12,7 @@ import { familyApi, familyKeys, time, type RefundRequest } from "./familyApi";
 
 import { usePermissions } from "./permissions";
 import { RefundState } from "./RefundRequestList";
+import AiChatWidget from "../ai-chat/AiChatWidget";
 
 export function ParentLayout() {
   const { user, isAuthenticated, logout } = useAuthStore();
@@ -40,6 +41,7 @@ export function ParentLayout() {
       </nav>
     </header>
     <main className="mx-auto max-w-6xl px-5 py-7"><Outlet /></main>
+    <AiChatWidget />
   </div>;
 }
 

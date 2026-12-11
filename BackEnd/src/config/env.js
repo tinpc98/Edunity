@@ -53,6 +53,9 @@ const validateEnv = (env = process.env) => {
   const liveKit = ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"].filter((name) => env[name]);
   if (liveKit.length > 0 && liveKit.length < 3) problems.push("LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set together");
   if (liveKit.length === 0) required.push("ROOM_TOKEN_SECRET"); // only signs classroom tokens when LiveKit is off
+  if (String(env.AI_ENABLED || "").trim().toLowerCase() === "true" && !env.ANTHROPIC_API_KEY) {
+    problems.push("ANTHROPIC_API_KEY is required when AI_ENABLED=true");
+  }
 
   required.forEach((name) => checkSecret(env, name, problems));
 

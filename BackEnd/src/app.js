@@ -85,6 +85,7 @@ app.use("/api", require("./routes/scholarshipAwardRoutes"));
 app.use("/api", require("./routes/campaignTransparencyRoutes"));
 app.use("/api", require("./routes/locationRoutes"));
 app.use("/api", require("./routes/trashRoutes"));
+app.use("/api", require("./routes/aiChatRoutes"));
 
 // AID-08: guardian consent for minors is checked against Admin-verified consent forms (BAO-11)
 require("./services/scholarshipDossierGateService").setConsentVerifier(require("./services/scholarshipPrivacyService").verifyConsent);
