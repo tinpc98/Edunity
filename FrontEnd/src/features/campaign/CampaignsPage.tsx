@@ -254,7 +254,7 @@ export default function CampaignsPage() {
                                 displayStatus.phaseKey === "DISBURSED"
                               ? "Xem kết quả & Minh bạch"
                               : displayStatus.isApplicationsOpen
-                                ? "Xem chi tiết & Nộp hồ sơ"
+                                ? "Xem chi tiết"
                                 : "Xem chi tiết chiến dịch"}
                         </Button>
                       </Link>

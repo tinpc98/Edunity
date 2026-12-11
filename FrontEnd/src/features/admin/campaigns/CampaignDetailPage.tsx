@@ -73,6 +73,7 @@ import {
 } from "../scholarships/scholarshipStatusDisplay";
 import { ROUTES } from "../../../routes/routePaths";
 import { CampaignAssignmentsSection } from "./components/CampaignAssignmentsSection";
+import { NominationQuotaSection } from "./components/NominationQuotaSection";
 import { CampaignVerificationResultsPanel } from "./components/CampaignVerificationResultsPanel";
 import { CampaignAwardPanel } from "./components/CampaignAwardPanel";
 import { AdminCampaignTransparencyTab } from "./components/AdminCampaignTransparencyTab";
@@ -1209,6 +1210,11 @@ export default function CampaignDetailPage() {
                                 </div>
                               </div>
                             ),
+                          },
+                          {
+                            key: "nominationQuotas",
+                            label: "Hạn mức đề cử",
+                            children: <NominationQuotaSection campaignId={campaign.id} />,
                           },
                           {
                             key: "assignments",

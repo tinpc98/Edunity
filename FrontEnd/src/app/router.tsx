@@ -113,6 +113,7 @@ import VerifierScholarshipApplicationsPage from "../features/verifier/VerifierSc
 import VerifierDossierDetailPage from "../features/verifier/VerifierDossierDetailPage";
 import VerifierReviewDetailPage from "../features/verifier/VerifierReviewDetailPage";
 import VerifierBatchDetailPage from "../features/verifier/VerifierBatchDetailPage";
+import VerifierNominationsPage from "../features/verifier/VerifierNominationsPage";
 import AdminCampaignVerificationResultsPage from "../features/admin/campaigns/AdminCampaignVerificationResultsPage";
 import AdminCampaignAwardPage from "../features/admin/campaigns/AdminCampaignAwardPage";
 
@@ -591,6 +592,10 @@ const router = createBrowserRouter([
       {
         path: "scholarship-applications",
         element: <PermissionGate permission="verifier.dossiers"><VerifierScholarshipApplicationsPage /></PermissionGate>,
+      },
+      {
+        path: "nominations",
+        element: <PermissionGate permission="verifier.dossiers"><VerifierNominationsPage /></PermissionGate>,
       },
       {
         path: "reviews",

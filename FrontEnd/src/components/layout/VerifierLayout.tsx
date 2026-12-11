@@ -24,6 +24,7 @@ import {
   SafetyCertificateOutlined,
   LockOutlined,
   DownOutlined,
+  SolutionOutlined,
 } from "@ant-design/icons";
 import { adminThemeConfig } from "./admin/adminTheme";
 import { useAuthStore } from "../../stores/auth.store";
@@ -43,6 +44,9 @@ import { NotificationPopover } from "../../features/notifications/components/Not
 function resolveSelectedMenuKey(pathname: string): string {
   if (pathname === ROUTES.VERIFIER.HOME || pathname === ROUTES.VERIFIER.DASHBOARD) {
     return ROUTES.VERIFIER.HOME;
+  }
+  if (pathname.startsWith(ROUTES.VERIFIER.NOMINATIONS)) {
+    return ROUTES.VERIFIER.NOMINATIONS;
   }
   if (
     pathname.startsWith(ROUTES.VERIFIER.SCHOLARSHIP_APPLICATIONS) ||
@@ -148,6 +152,11 @@ export default function VerifierLayout() {
         type: "group" as const,
         label: collapsed ? "" : "QUẢN LÝ HỒ SƠ",
         children: [
+          {
+            key: ROUTES.VERIFIER.NOMINATIONS,
+            icon: <SolutionOutlined className="text-[17px]" />,
+            label: <Link to={ROUTES.VERIFIER.NOMINATIONS}>Đề cử học bổng</Link>,
+          },
           {
             key: ROUTES.VERIFIER.SCHOLARSHIP_APPLICATIONS,
             icon: <ProfileOutlined className="text-[17px]" />,

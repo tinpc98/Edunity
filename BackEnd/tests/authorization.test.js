@@ -6,7 +6,7 @@ process.env.ENABLE_PAYMENT_SANDBOX = "true"; // payments go through the determin
 
 const request = require("supertest");
 const mongoose = require("mongoose");
-const app = require("../src/app");
+const app = require("./helpers/selfApplyApp"); // student self-apply routes are test-only now
 const {
   User, Category, Subject, Course, Class, Session, Enrollment, Payment, Notification, Report, Conversation, Message,
   ScholarshipCampaign, ScholarshipApplication, Scholarship, SponsorContribution, CourseProposal,

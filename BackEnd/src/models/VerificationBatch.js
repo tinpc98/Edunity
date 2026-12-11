@@ -119,6 +119,18 @@ const verificationBatchSchema = new Schema(
       ref: "User",
       default: null,
     },
+    // Stamped/signed letter by which the nominating organization vouches for its list.
+    confirmationDocument: {
+      type: new Schema(
+        {
+          storageKey: { type: String, required: true },
+          originalFileName: { type: String, trim: true, default: null },
+          uploadedAt: { type: Date, default: Date.now },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
     isDeleted: {
       type: Boolean,
       default: false,

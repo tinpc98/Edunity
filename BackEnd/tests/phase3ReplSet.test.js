@@ -6,7 +6,7 @@ process.env.STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "edunity-phase3-
 
 const mongoose = require("mongoose");
 const request = require("supertest");
-const app = require("../src/app");
+const app = require("./helpers/selfApplyApp"); // student self-apply routes are test-only now
 const {
   User,
   Category,

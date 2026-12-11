@@ -136,6 +136,7 @@ export const ROUTES = {
     ORGANIZATION: "/verifier/organization",
     MEMBERS: "/verifier/members",
     SCHOLARSHIP_APPLICATIONS: "/verifier/scholarship-applications",
+    NOMINATIONS: "/verifier/nominations",
     REVIEWS: "/verifier/reviews",
     REVIEW_DETAIL: "/verifier/reviews/:reportId",
     BATCHES: "/verifier/verification-batches",

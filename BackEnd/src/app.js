@@ -80,6 +80,7 @@ app.use("/api", require("./routes/verificationAssignmentRoutes"));
 app.use("/api", require("./routes/dossierVerificationRoutes"));
 app.use("/api", require("./routes/verificationReviewRoutes"));
 app.use("/api", require("./routes/verificationBatchRoutes"));
+app.use("/api", require("./routes/scholarshipNominationRoutes"));
 app.use("/api", require("./routes/scholarshipAwardRoutes"));
 app.use("/api", require("./routes/campaignTransparencyRoutes"));
 app.use("/api", require("./routes/locationRoutes"));

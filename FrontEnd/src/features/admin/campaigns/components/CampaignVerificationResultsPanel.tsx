@@ -3,6 +3,7 @@ import { useNavigate, Link } from "react-router-dom";
 import { AdminPageHero, AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../../components/admin";
 import AdminKpiCard from "../../../../components/admin/AdminKpiCard";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { scholarshipNominationService } from "../../../../services/scholarshipNomination.service";
 import {
   Tabs,
   Table,
@@ -602,6 +603,29 @@ export const CampaignVerificationResultsPanel: React.FC<CampaignVerificationResu
                             <Tag color="warning">Chưa rõ: {r.unableToVerifyCount}</Tag>
                           </Space>
                         ),
+                      },
+                      {
+                        title: "Văn bản xác nhận",
+                        key: "confirmationDocument",
+                        width: 160,
+                        render: (_: any, r: any) =>
+                          r.confirmationDocument?.storageKey ? (
+                            <Button
+                              size="small"
+                              onClick={async () => {
+                                try {
+                                  const { url } = await scholarshipNominationService.getFileUrl(r.confirmationDocument.storageKey);
+                                  window.open(url, "_blank", "noopener");
+                                } catch (err: any) {
+                                  message.error(err?.message || "Không mở được văn bản");
+                                }
+                              }}
+                            >
+                              Xem văn bản
+                            </Button>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          ),
                       },
                       {
                         title: "Trạng thái",

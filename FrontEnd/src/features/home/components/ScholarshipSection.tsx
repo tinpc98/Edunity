@@ -104,10 +104,8 @@ export default function ScholarshipSection() {
                     to={detailLink(featured.id)}
                     className="mt-5 flex items-center justify-center h-10 rounded-lg bg-[#0D9488] hover:bg-[#0B746C] text-white hover:text-white font-bold text-[11px] transition-colors shadow-xs"
                   >
-                    {featured.isAcceptingApplications
-                      ? daysLeft
-                        ? `Nộp hồ sơ ngay (Còn ${daysLeft} ngày)`
-                        : "Nộp hồ sơ ngay"
+                    {featured.isAcceptingApplications && daysLeft
+                      ? `Xem chi tiết (Nhận đề cử còn ${daysLeft} ngày)`
                       : "Xem chi tiết chiến dịch"}
                   </Link>
                 </>
