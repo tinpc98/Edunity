@@ -170,6 +170,10 @@ describe("admin helpers", () => {
       expect((await post("admin", `/api/admin/classes/${cls._id}/ai/quality-review`)).status).toBe(502);
       fenced('{"tomTat":"thiếu mucDo"}');
       expect((await post("admin", `/api/admin/classes/${cls._id}/ai/quality-review`)).status).toBe(502);
+      fenced('{"mucDo":"on_dinh","tomTat":"enum sai","vanDe":[]}');
+      expect((await post("admin", `/api/admin/classes/${cls._id}/ai/quality-review`)).status).toBe(502);
+      fenced('{"mucDo":"ON_DINH","tomTat":"mục thiếu trường","vanDe":[{"vanDe":"x"}]}');
+      expect((await post("admin", `/api/admin/classes/${cls._id}/ai/quality-review`)).status).toBe(502);
     } finally {
       delete process.env.ANTHROPIC_BASE_URL;
     }

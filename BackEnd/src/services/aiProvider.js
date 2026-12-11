@@ -77,7 +77,7 @@ const recordUsage = (feature, userId, message) => {
   }).catch((error) => console.error("AI usage log failed:", error.message));
 };
 
-/** Without structured outputs the reply is plain text: strip a ```json fence and check the top-level keys. */
+/** Without structured outputs the reply is plain text: strip a ```json fence and check it against the schema. */
 const parseJsonText = (text, schema) => {
   let value;
   try {
@@ -85,9 +85,24 @@ const parseJsonText = (text, schema) => {
   } catch {
     return null;
   }
-  const ok = value && typeof value === "object" && !Array.isArray(value)
-    && (schema.required || []).every((key) => value[key] !== undefined);
-  return ok ? value : null;
+  return matchesSchema(value, schema) ? value : null;
+};
+
+/** The JSON Schema subset the AI features use: type, enum, required, properties, items. Extra keys are allowed. */
+const matchesSchema = (value, schema) => {
+  if (schema.enum && !schema.enum.includes(value)) return false;
+  switch (schema.type) {
+    case "object":
+      return value !== null && typeof value === "object" && !Array.isArray(value)
+        && (schema.required || []).every((key) => value[key] !== undefined)
+        && Object.entries(schema.properties || {}).every(([key, sub]) => value[key] === undefined || matchesSchema(value[key], sub));
+    case "array": return Array.isArray(value) && (!schema.items || value.every((item) => matchesSchema(item, schema.items)));
+    case "string": return typeof value === "string";
+    case "integer": return Number.isInteger(value);
+    case "number": return typeof value === "number";
+    case "boolean": return typeof value === "boolean";
+    default: return true;
+  }
 };
 
 /** One request whose answer is JSON in the shape of `schema` (structured outputs on Claude, prompted elsewhere). */

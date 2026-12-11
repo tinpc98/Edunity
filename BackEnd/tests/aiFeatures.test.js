@@ -149,6 +149,18 @@ describe("moderation job", () => {
     expect((await patch("admin", `/api/admin/ai/flags/${flags.items[0].id}`, { status: "DISMISSED" })).status).toBe(409);
   });
 
+  test("a refused or malformed batch is skipped so the queue keeps moving", async () => {
+    process.env.AI_ENABLED = "true";
+    await switchOn("moderation");
+    await AiSetting.updateOne({ _id: "system" }, { $set: { moderationCursor: { messages: new Date(0), reviews: new Date(0) } } });
+    await seedContent();
+    reply({ items: [{ id: "m0" }] }); // well-formed JSON, wrong shape
+    Anthropic.replies[0].stop_reason = "max_tokens";
+    expect(await aiJobs.runModeration()).toEqual({ scanned: 2, flagged: 0 });
+    expect(await aiJobs.runModeration()).toEqual({ scanned: 0, flagged: 0 });
+    expect(Anthropic.requests).toHaveLength(1);
+  });
+
   test("a flagged review is hidden through the review service", async () => {
     const enrollment = await Enrollment.findOne({ studentId: users.student._id });
     const review = await Review.create({ enrollmentId: enrollment._id, studentId: users.student._id, teacherId: users.teacher._id, classId: cls._id, rating: 1, comment: "x" });
@@ -170,6 +182,16 @@ describe("parent digest and sponsor thanks", () => {
     expect(digest).toMatchObject({ content: "Tuần này con học đều." });
     expect(String(digest.userId)).toBe(String(users.parent._id));
     expect(await aiJobs.runParentDigest(now)).toEqual({ sent: 0 });
+  });
+
+  test("a refused digest is skipped for this run and retried by the next one", async () => {
+    process.env.AI_ENABLED = "true";
+    await switchOn("parent_digest");
+    Anthropic.replies.push({ stop_reason: "refusal", model: "claude-opus-5-5", usage, content: [] });
+    const now = new Date();
+    expect(await aiJobs.runParentDigest(now)).toEqual({ sent: 0 });
+    reply({ banTin: "Tuần này con học đều." });
+    expect(await aiJobs.runParentDigest(now)).toEqual({ sent: 1 });
   });
 
   test("a sponsor is thanked once per completed contribution", async () => {

@@ -14,9 +14,12 @@ const RULES = "Viết tiếng Việt, văn bản thuần (không Markdown). Ch�
 const data = (value) => `<du_lieu>\n${JSON.stringify(value, null, 1)}\n</du_lieu>`;
 const object = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
 const vnTime = (value) => (value ? new Date(value).toLocaleString("vi-VN", { timeZone: TIMEZONE, hour12: false }) : null);
-const money = (value) => (value == null ? 0 : Number(String(value)));
+const money = (value) => (value == null ? null : Number(String(value))); // null, not 0: a missing figure must not read as "0 VNĐ"
 
 const shouldRun = async (feature) => Boolean(getMode()) && isFeatureEnabled(feature);
+
+// The model refused or answered badly for this input; retrying the same input next run would fail the same way
+const isItemFailure = (error) => error instanceof AppError && ["AI_REFUSED", "AI_INCOMPLETE"].includes(error.code);
 
 // ---------- Moderation: flag new messages and reviews for an Admin ----------
 
@@ -77,9 +80,9 @@ const runModeration = async (now = new Date()) => {
       sandbox: () => ({ items: [] }),
     });
   } catch (error) {
-    // shortcut: a refused batch is skipped (not flagged) so it cannot block the cursor; flag it item by item if refusals show up in the logs
-    if (!(error instanceof AppError && error.code === "AI_REFUSED")) throw error;
-    console.warn("[aiModeration] batch refused, skipping", sources.length, "items");
+    // shortcut: a refused or malformed batch is skipped (not flagged) so it cannot block the cursor; flag it item by item if these show up in the logs
+    if (!isItemFailure(error)) throw error;
+    console.warn(`[aiModeration] batch ${error.code}, skipping`, sources.length, "items");
     result = { items: [] };
   }
 
@@ -123,16 +126,24 @@ const runParentDigest = async (now = new Date()) => {
     if (!progress.classes.length) continue;
     const schedule = await familyLinkService.childSchedule(link.parentId, link.studentId, parsePaging({ pageSize: 10 }), now);
     // The child's name stays out of the prompt; it only goes into the notification title
-    const { banTin } = await generateJson({
-      feature: "parent_digest",
-      system: `${RULES} Bạn viết bản tin hằng tuần ngắn gửi phụ huynh về việc học của con trên Edunity, 3 đến 6 câu, giọng ấm áp. Gọi học viên là "con". Nêu số buổi đã học, chuyên cần, các buổi sắp tới. Nếu con vắng nhiều thì nhắc nhẹ nhàng, không trách móc.`,
-      prompt: `Viết bản tin tuần.\n${data({
-        cacLop: progress.classes.map((c) => ({ lop: c.className, khoaHoc: c.courseTitle, trangThai: c.status, soBuoiDaHoc: c.completed, soBuoiSapToi: c.upcoming, diemDanh: c.attendance })),
-        buoiSapToi: schedule.items.slice(0, 7).map((s) => ({ lop: s.className, batDau: vnTime(s.startDatetime) })),
-      })}`,
-      schema: object({ banTin: { type: "string" } }),
-      sandbox: () => ({ banTin: `[SANDBOX] Con đang học ${progress.classes.length} lớp trên Edunity.` }),
-    });
+    let banTin;
+    try {
+      ({ banTin } = await generateJson({
+        feature: "parent_digest",
+        system: `${RULES} Bạn viết bản tin hằng tuần ngắn gửi phụ huynh về việc học của con trên Edunity, 3 đến 6 câu, giọng ấm áp. Gọi học viên là "con". Nêu số buổi đã học, chuyên cần, các buổi sắp tới. Nếu con vắng nhiều thì nhắc nhẹ nhàng, không trách móc.`,
+        prompt: `Viết bản tin tuần.\n${data({
+          cacLop: progress.classes.map((c) => ({ lop: c.className, khoaHoc: c.courseTitle, trangThai: c.status, soBuoiDaHoc: c.completed, soBuoiSapToi: c.upcoming, diemDanh: c.attendance })),
+          buoiSapToi: schedule.items.slice(0, 7).map((s) => ({ lop: s.className, batDau: vnTime(s.startDatetime) })),
+        })}`,
+        schema: object({ banTin: { type: "string" } }),
+        sandbox: () => ({ banTin: `[SANDBOX] Con đang học ${progress.classes.length} lớp trên Edunity.` }),
+      }));
+    } catch (error) {
+      // One bad answer must not stop the parents after this one (the next hourly slice retries it); an outage still stops the run
+      if (!isItemFailure(error)) throw error;
+      console.warn(`[aiParentDigest] ${error.code} for link ${link._id}, skipping this run`);
+      continue;
+    }
     await notify(link.parentId, `Bản tin tuần: ${progress.student?.fullName || "con"}`, banTin, DIGEST_TYPE, { dedupeKey });
     sent++;
   }
@@ -160,7 +171,7 @@ const runSponsorThanks = async (now = new Date()) => {
   const campaignOf = new Map(campaigns.map((c) => [String(c._id), c]));
   const { items } = await generateJson({
     feature: "sponsor_thanks",
-    system: `${RULES} Bạn viết lời cảm ơn ngắn (2 đến 4 câu) của Edunity gửi nhà tài trợ vừa đóng góp cho chương trình học bổng: nhắc tên chương trình, số tiền (VNĐ) và tiến độ gây quỹ đúng như dữ liệu. Không hứa hẹn kết quả, không nêu tên học sinh.`,
+    system: `${RULES} Bạn viết lời cảm ơn ngắn (2 đến 4 câu) của Edunity gửi nhà tài trợ vừa đóng góp cho chương trình học bổng: nhắc tên chương trình, số tiền (VNĐ) và tiến độ gây quỹ đúng như dữ liệu; số liệu nào là null thì không nhắc tới. Không hứa hẹn kết quả, không nêu tên học sinh.`,
     prompt: `Viết lời cảm ơn cho từng khoản (giữ đúng id).\n${data(todo.map((c, i) => {
       const campaign = campaignOf.get(String(c.campaignId));
       return { id: `c${i}`, chuongTrinh: campaign?.title ?? null, soTienVND: money(c.amount), daGayQuyVND: money(campaign?.fundedAmount), mucTieuVND: money(campaign?.targetBudget) };
