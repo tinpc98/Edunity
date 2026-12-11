@@ -1155,9 +1155,17 @@ class VerificationBatchService {
 
       // 4. Update ScholarshipApplication
       const existingApp = await ScholarshipApplication.findById(report.applicationId)
-        .select("screeningResult")
+        .select("screeningResult studentId nomination")
         .session(session)
         .lean();
+      // A student account created by an organization's nomination opens only once Admin accepts it
+      if (existingApp?.nomination?.studentAccountCreated) {
+        await User.updateOne(
+          { _id: existingApp.studentId, status: "PENDING" },
+          { $set: { status: "ACTIVE", statusReason: null, statusChangedAt: new Date(), statusChangedBy: adminUserId } },
+          { session }
+        );
+      }
       await ScholarshipApplication.findByIdAndUpdate(
         report.applicationId,
         {

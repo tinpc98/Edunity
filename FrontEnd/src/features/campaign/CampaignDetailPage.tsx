@@ -62,7 +62,6 @@ import {
 import type { CreateContributionResponse } from "../../types/campaign";
 import { MIN_DONATION_AMOUNT } from "../../types/campaign";
 import { getCampaignDisplayStatus } from "../../utils/campaign";
-import ApplyScholarshipModal from "./components/ApplyScholarshipModal";
 import PublicDonationFeed from "./components/PublicDonationFeed";
 import ThankYouModal from "./components/ThankYouModal";
 import PublicReceiptModal from "./components/PublicReceiptModal";
@@ -104,8 +103,6 @@ export default function PublicCampaignDetailPage() {
   const [isThankYouModalOpen, setIsThankYouModalOpen] = useState<boolean>(false);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState<boolean>(false);
   const [isClientTimerZero, setIsClientTimerZero] = useState<boolean>(false);
-  const [isApplyScholarshipModalOpen, setIsApplyScholarshipModalOpen] =
-    useState<boolean>(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isCopyingShareLink, setIsCopyingShareLink] = useState(false);
 
@@ -529,7 +526,7 @@ export default function PublicCampaignDetailPage() {
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm text-slate-600 mb-0">
-                  Học sinh đủ điều kiện có thể nộp hồ sơ trực tuyến ngay trên hệ thống để tham gia xét duyệt.
+                  Học sinh không tự nộp hồ sơ. Nhà trường / cơ quan địa phương sẽ lập danh sách học sinh đủ điều kiện và đề cử với Edunity.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -537,15 +534,8 @@ export default function PublicCampaignDetailPage() {
                   to={ROUTES.STUDENT.HOME + "/scholarships/applications"}
                   className="text-xs sm:text-sm font-semibold text-[#0F766E] hover:underline"
                 >
-                  Hồ sơ đã nộp
+                  Hồ sơ của tôi
                 </Link>
-                <Button
-                  type="primary"
-                  onClick={() => setIsApplyScholarshipModalOpen(true)}
-                  className="h-10 px-5 rounded-xl bg-[#0D9488] hover:bg-[#0F766E] font-semibold border-none"
-                >
-                  Nộp hồ sơ xin học bổng
-                </Button>
               </div>
             </div>
           </Card>
@@ -1042,16 +1032,6 @@ export default function PublicCampaignDetailPage() {
           )}
         </Modal>
 
-        {campaign && (
-          <ApplyScholarshipModal
-            open={isApplyScholarshipModalOpen}
-            onClose={() => setIsApplyScholarshipModalOpen(false)}
-            campaign={campaign}
-            onSuccess={() => {
-              queryClient.invalidateQueries({ queryKey: campaignKeys.detail(campaign.id) });
-            }}
-          />
-        )}
 
         <Modal
           title={

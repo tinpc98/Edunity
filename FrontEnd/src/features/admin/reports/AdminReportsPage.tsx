@@ -39,6 +39,7 @@ import AdminSectionCard from "../../../components/admin/AdminSectionCard";
 import { AdminTableCard } from "../../../components/admin/AdminFilterBar";
 import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 import { usePermissions } from "../../family/permissions";
+import { AiIncidentReadButton, AiReportTriageButton } from "../../ai-assist/AiAdminTools";
 
 const { TextArea } = Input;
 
@@ -432,13 +433,16 @@ export const AdminReportsPage: React.FC = () => {
         crumb="Khiếu nại"
         description="Tiếp nhận phản ánh, xử lý sự cố giảng dạy và theo dõi các yêu cầu liên quan đến lớp học."
         extra={
-          <Button
-            icon={<ReloadOutlined spin={isFetching || isFetchingSmart} />}
-            onClick={() => (mainSection === "SMART_CLASSROOM" ? refetchSmart() : refetch())}
-            className="rounded-xl"
-          >
-            Làm mới
-          </Button>
+          <div className="flex gap-2">
+            <AiReportTriageButton />
+            <Button
+              icon={<ReloadOutlined spin={isFetching || isFetchingSmart} />}
+              onClick={() => (mainSection === "SMART_CLASSROOM" ? refetchSmart() : refetch())}
+              className="rounded-xl"
+            >
+              Làm mới
+            </Button>
+          </div>
         }
       />
 
@@ -547,6 +551,7 @@ export const AdminReportsPage: React.FC = () => {
                   render: (_, r: any) =>
                     r.reviewStatus === "PENDING" ? (
                       <Space size="small">
+                        <AiIncidentReadButton incidentId={r._id} />
                         <Button
                           size="small"
                           type="primary"

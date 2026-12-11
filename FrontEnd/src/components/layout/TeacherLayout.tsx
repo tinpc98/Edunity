@@ -5,6 +5,7 @@ import { useAuthStore } from "../../stores/auth.store";
 import DashboardShell from "../dashboard/DashboardShell";
 import { adminThemeConfig } from "./admin/adminTheme";
 import { ROUTES } from "../../routes/routePaths";
+import AiChatWidget from "../../features/ai-chat/AiChatWidget";
 import {
   getVerificationGuidanceMessage,
   useTeacherVerification,
@@ -122,6 +123,7 @@ export default function TeacherLayout() {
       userRole={user?.email || ""}
     >
       <Outlet />
+      <AiChatWidget />
     </DashboardShell>
     </ConfigProvider>
   );

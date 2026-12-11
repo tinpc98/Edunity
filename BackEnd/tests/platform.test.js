@@ -7,7 +7,7 @@ process.env.ENABLE_PAYMENT_SANDBOX = "true"; // payments go through the determin
 const request = require("supertest");
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
-const app = require("../src/app");
+const app = require("./helpers/selfApplyApp"); // student self-apply routes are test-only now
 const {
   User,
   Category,

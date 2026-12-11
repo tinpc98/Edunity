@@ -123,6 +123,7 @@ export const ROUTES = {
     REPORTS: "/admin/reports",
     REPORT_DETAIL: "/admin/reports/:reportId",
     REVIEWS: "/admin/reviews",
+    AI: "/admin/ai",
     TRASH: "/admin/trash",
   },
   SPONSOR: {
@@ -136,6 +137,7 @@ export const ROUTES = {
     ORGANIZATION: "/verifier/organization",
     MEMBERS: "/verifier/members",
     SCHOLARSHIP_APPLICATIONS: "/verifier/scholarship-applications",
+    NOMINATIONS: "/verifier/nominations",
     REVIEWS: "/verifier/reviews",
     REVIEW_DETAIL: "/verifier/reviews/:reportId",
     BATCHES: "/verifier/verification-batches",

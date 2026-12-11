@@ -4735,4 +4735,5 @@ module.exports = {
   adminListVerifiers,
   setPublicConsent,
   scorePriorityCriteria,
+  generateApplicationCode,
 };

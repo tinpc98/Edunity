@@ -408,4 +408,5 @@ module.exports = {
   listMessages,
   sendMessage,
   deleteMessage,
+  syncLatestConversationPreview,
 };

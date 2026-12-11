@@ -45,6 +45,9 @@ const byUser = (max, windowMs) => limiter({ windowMs, max, keyGenerator: (req) =
 const uploads = byUser(60, 60 * MINUTE);
 const messages = byUser(60, MINUTE);
 const reports = byUser(20, 60 * MINUTE);
+// Each AI message costs money: a burst limit plus a daily cap per account
+const aiChat = [byUser(10, MINUTE), byUser(150, 24 * 60 * MINUTE)];
+const aiAssist = byUser(30, 60 * MINUTE);
 
 // Public donations rate limits: prevent rapid automated intent creation or receipt token brute-forcing
 const publicDonationCreate = limiter({ windowMs: 15 * MINUTE, max: 30 });
@@ -61,6 +64,8 @@ module.exports = {
   uploads,
   messages,
   reports,
+  aiChat,
+  aiAssist,
   publicDonationCreate,
   publicContributionStatus,
   publicContributionReceipt,

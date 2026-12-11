@@ -21,6 +21,7 @@ import { ROUTES } from "../../routes/routePaths";
 import { publicThemeConfig } from "./publicTheme";
 import { LOGO_URL } from "../../data/homeData";
 import { NotificationPopover } from "../../features/notifications/components/NotificationPopover";
+import AiChatWidget from "../../features/ai-chat/AiChatWidget";
 
 export default function StudentLayout() {
   const location = useLocation();
@@ -322,6 +323,7 @@ export default function StudentLayout() {
           </ConfigProvider>
         </main>
       </div>
+      <AiChatWidget />
     </div>
   );
 }

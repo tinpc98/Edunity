@@ -147,6 +147,19 @@ const scholarshipCampaignSchema = new Schema(
     entitlementValidityDays: { type: Number, min: 30, max: 730, default: 180 },
 
     expectedSlots: { type: Number, required: true },
+    // Slots each nominating organization may fill; their sum never exceeds expectedSlots.
+    nominationQuotas: {
+      type: [
+        new Schema(
+          {
+            organizationId: { type: Schema.Types.ObjectId, ref: "VerificationOrganization", required: true },
+            quota: { type: Number, required: true, min: 0 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
     awardAmountPerStudent: { type: Schema.Types.Decimal128, default: 2000000, required: true }, // BR-36
 
     fundingStart: Date,

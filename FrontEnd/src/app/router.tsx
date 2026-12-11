@@ -78,6 +78,7 @@ import AdminReconciliationsPage from "../features/admin/finance/AdminReconciliat
 import { AdminReportsPage } from "../features/admin/reports/AdminReportsPage";
 import AdminAttendanceCorrectionsPage from "../features/admin/attendance/AdminAttendanceCorrectionsPage";
 import AdminReviewsPage from "../features/admin/reviews/AdminReviewsPage";
+import AdminAiPage from "../features/ai-assist/AdminAiPage";
 import AdminTrashPage from "../features/admin/trash/AdminTrashPage";
 import AdminNotificationsPage from "../features/admin/notifications/AdminNotificationsPage";
 import LoginPage from "../features/auth/LoginPage";
@@ -113,6 +114,7 @@ import VerifierScholarshipApplicationsPage from "../features/verifier/VerifierSc
 import VerifierDossierDetailPage from "../features/verifier/VerifierDossierDetailPage";
 import VerifierReviewDetailPage from "../features/verifier/VerifierReviewDetailPage";
 import VerifierBatchDetailPage from "../features/verifier/VerifierBatchDetailPage";
+import VerifierNominationsPage from "../features/verifier/VerifierNominationsPage";
 import AdminCampaignVerificationResultsPage from "../features/admin/campaigns/AdminCampaignVerificationResultsPage";
 import AdminCampaignAwardPage from "../features/admin/campaigns/AdminCampaignAwardPage";
 
@@ -521,6 +523,10 @@ const router = createBrowserRouter([
         element: <AdminReviewsPage />,
       },
       {
+        path: "ai",
+        element: <AdminAiPage />,
+      },
+      {
         path: "trash",
         element: <AdminTrashPage />,
       },
@@ -591,6 +597,10 @@ const router = createBrowserRouter([
       {
         path: "scholarship-applications",
         element: <PermissionGate permission="verifier.dossiers"><VerifierScholarshipApplicationsPage /></PermissionGate>,
+      },
+      {
+        path: "nominations",
+        element: <PermissionGate permission="verifier.dossiers"><VerifierNominationsPage /></PermissionGate>,
       },
       {
         path: "reviews",

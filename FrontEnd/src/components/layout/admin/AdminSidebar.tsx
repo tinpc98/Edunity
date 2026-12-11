@@ -25,6 +25,7 @@ import {
   LogoutOutlined,
   UserOutlined,
   LeftOutlined,
+  RobotOutlined,
 } from "@ant-design/icons";
 import { ROUTES } from "../../../routes/routePaths";
 import { usePermissions } from "../../../features/family/permissions";
@@ -214,6 +215,12 @@ const navGroups: NavGroup[] = [
         label: "Đánh giá & Bình luận",
         icon: <CommentOutlined className="text-[17px]" />,
         path: ROUTES.ADMIN.REVIEWS,
+      },
+      {
+        key: ROUTES.ADMIN.AI,
+        label: "Trợ lý AI",
+        icon: <RobotOutlined className="text-[17px]" />,
+        path: ROUTES.ADMIN.AI,
       },
       {
         key: ROUTES.ADMIN.NOTIFICATIONS,
