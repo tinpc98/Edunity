@@ -25,7 +25,7 @@ import {
   formatOpensAt,
   formatSessionTimeRange,
   JOIN_EARLY_MINUTES,
-  roomOpensLater,
+  getTeacherRoomGate,
 } from '../../../api/sessionAdapters';
 import { useNow } from '../../../hooks/useNow';
 import TeacherIncidentModal from '../../classroom/components/TeacherIncidentModal';
@@ -333,8 +333,8 @@ export default function TeacherSchedulePage() {
                     {(item.status === 'SCHEDULED' || item.status === 'WAITING' || item.status === 'IN_PROGRESS' || item.status === 'INTERRUPTED') && (() => {
                       const clsStatus = classStatusMap.get(item.classId);
                       const isClassLive = isVerified && (clsStatus === 'OPEN' || clsStatus === 'IN_PROGRESS');
-                      const opensAt = roomOpensLater(item, now);
-                      return isClassLive && !opensAt ? (
+                      const gate = getTeacherRoomGate(item, now);
+                      return isClassLive && gate.canEnter ? (
                         <Link to={`/classroom/${item.sessionId}`}>
                           <Button
                             type="primary"
@@ -351,7 +351,9 @@ export default function TeacherSchedulePage() {
                               ? lockTooltip
                               : !isClassLive
                               ? "Lớp học cần được Quản trị viên phê duyệt và mở hoạt động trước khi vào phòng học trực tuyến."
-                              : `Phòng học mở ${JOIN_EARLY_MINUTES} phút trước giờ học.`
+                              : gate.expired
+                                ? "Buổi học đã quá thời gian giảng dạy nên phòng học đã đóng."
+                                : `Phòng học mở ${JOIN_EARLY_MINUTES} phút trước giờ học.`
                           }
                         >
                           <Button
@@ -360,7 +362,7 @@ export default function TeacherSchedulePage() {
                             className="rounded-xl font-medium text-xs flex items-center gap-1.5"
                           >
                             <VideoCameraOutlined />
-                            <span>{item.status === 'IN_PROGRESS' ? 'Vào lớp (LIVE)' : isClassLive && opensAt ? `Mở lúc ${formatOpensAt(opensAt)}` : 'Vào lớp'}</span>
+                            <span>{gate.expired ? 'Đã quá giờ' : item.status === 'IN_PROGRESS' ? 'Vào lớp (LIVE)' : isClassLive && gate.opensAt ? `Mở lúc ${formatOpensAt(gate.opensAt)}` : 'Vào lớp'}</span>
                           </Button>
                         </Tooltip>
                       );

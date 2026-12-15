@@ -10,6 +10,7 @@ const subjectSchema = new Schema(
     name: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
     description: String,
+    learningSkills: { type: [new Schema({ name: { type: String, required: true, trim: true, maxlength: 120 } })], default: undefined },
     status: { type: String, enum: ["ACTIVE", "INACTIVE"], default: "ACTIVE" },
   },
   { timestamps: true }

@@ -20,7 +20,7 @@ const { Text } = Typography;
 interface DashboardShellProps {
   children: React.ReactNode;
   menuItems: any[];
-  role: "TEACHER" | "ADMIN" | "SPONSOR";
+  role: "TEACHER" | "ADMIN" | "SPONSOR" | "PARENT";
   userName?: string;
   userRole?: string;
 }
@@ -86,6 +86,7 @@ export default function DashboardShell({ children, menuItems, role, userName, us
       onClick: () => {
         if (role === "TEACHER") navigate(ROUTES.TEACHER.PROFILE);
         else if (role === "SPONSOR") navigate("/sponsor/profile");
+        else if (role === "PARENT") navigate(ROUTES.PARENT.HOME);
       },
     },
     {
@@ -179,7 +180,13 @@ export default function DashboardShell({ children, menuItems, role, userName, us
               title="Đóng / mở thanh điều hướng"
             />
             <span className="text-sm font-bold text-[#163B40] leading-none whitespace-nowrap">
-              {role === "TEACHER" ? "Không gian giảng dạy" : role === "SPONSOR" ? "Không gian tài trợ" : "Không gian học tập"}
+              {role === "TEACHER"
+                ? "Không gian giảng dạy"
+                : role === "SPONSOR"
+                  ? "Không gian tài trợ"
+                  : role === "PARENT"
+                    ? "Cổng phụ huynh"
+                    : "Không gian học tập"}
             </span>
           </div>
           
@@ -203,7 +210,15 @@ export default function DashboardShell({ children, menuItems, role, userName, us
                 shape="circle"
                 icon={<MessageOutlined className="text-[16px] text-gray-600" />}
                 className="bg-gray-50 hover:bg-gray-100 h-9 w-9"
-                onClick={() => navigate(role === "TEACHER" ? ROUTES.TEACHER.MESSAGES : ROUTES.MESSAGES)}
+                onClick={() =>
+                  navigate(
+                    role === "TEACHER"
+                      ? ROUTES.TEACHER.MESSAGES
+                      : role === "PARENT"
+                        ? ROUTES.PARENT.MESSAGES
+                        : ROUTES.MESSAGES
+                  )
+                }
                 title="Tin nhắn"
               />
               <NotificationPopover />
@@ -227,7 +242,9 @@ export default function DashboardShell({ children, menuItems, role, userName, us
                     ? "Nhà tài trợ"
                     : (userRole || role) === "ADMIN"
                       ? "Quản trị viên"
-                      : userRole || role}
+                      : (userRole || role) === "PARENT"
+                        ? "Phụ huynh"
+                        : userRole || role}
               </Text>
                 </div>
               </Flex>

@@ -11,6 +11,9 @@ test("registration includes both endpoint instants and closes immediately after 
   expect(getEnrollmentBlock(item, Date.parse(enrollmentEnd) + 1)).toBe("Đã hết hạn đăng ký");
   expect(getEnrollmentBlock({ ...item, isFull: true }, Date.parse(enrollmentStart))).toBe("Đã đủ chỗ");
   expect(getEnrollmentBlock({ ...item, status: "COMPLETED" }, Date.parse(enrollmentStart))).toBe("Đã kết thúc");
+  const v4 = { ...item, enrollmentPolicyVersion: "V4" as const };
+  expect(getEnrollmentBlock(v4, Date.parse(enrollmentEnd) - 1)).toBeNull();
+  expect(getEnrollmentBlock(v4, Date.parse(enrollmentEnd))).toBe("Đã đóng tuyển sinh");
 });
 
 test("closed registration is disabled on both the public list and class detail", async ({ page }) => {

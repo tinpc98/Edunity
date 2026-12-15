@@ -1,5 +1,5 @@
 import { formatSubjectLabel } from "../../../utils/subjectLabel";
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { 
   Typography, Tag, Button, Row, Col, Card, 
   Modal, Input, Skeleton, Alert, message, Collapse, Tooltip
@@ -11,7 +11,7 @@ import {
   BookOutlined,
   ArrowLeftOutlined,
 } from '@ant-design/icons';
-import { useParams, Link } from 'react-router-dom';
+import { useLocation, useParams, Link } from 'react-router-dom';
 import { AdminPageHero } from '../../../components/admin';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ROUTES } from '../../../routes/routePaths';
@@ -26,6 +26,12 @@ import ClassReadinessCard from '../../../components/common/ClassReadinessCard';
 import ClassEnrollmentPolicyCard from '../../../components/common/ClassEnrollmentPolicyCard';
 import SessionMaterials from '../../../components/common/SessionMaterials';
 import { AiClassQualityCard } from '../../ai-assist/AiAdminTools';
+import { AdminClassSyllabus } from '../../learning/AdminSyllabusPanel';
+import AdminClassAssignmentsCard from '../../learning/AdminClassAssignmentsCard';
+import AdminClassAssessmentsCard from '../../learning/AdminClassAssessmentsCard';
+import AdminClassEvaluationsCard from '../../learning/AdminClassEvaluationsCard';
+import AdminClassGradebookCard from '../../learning/AdminClassGradebookCard';
+import { usePermissions } from '../../family/permissions';
 
 const { Text, Paragraph } = Typography;
 
@@ -45,6 +51,9 @@ const TEACHER_VERIFICATION_LABELS: Record<string, string> = {
 
 export default function AdminClassDetailPage() {
   const { classId } = useParams<{ classId: string }>();
+  const { hash } = useLocation();
+  const { can } = usePermissions();
+  const canMonitorLearning = can('admin.learning');
   const queryClient = useQueryClient();
 
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
@@ -66,6 +75,10 @@ export default function AdminClassDetailPage() {
     enabled: Boolean(classId),
     staleTime: 1000 * 30,
   });
+
+  useEffect(() => {
+    if (cls && canMonitorLearning && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [canMonitorLearning, cls, hash]);
 
   const readinessQuery = useQuery({
     queryKey: classKeys.adminReadiness(classId!),
@@ -275,6 +288,13 @@ export default function AdminClassDetailPage() {
       )}
 
       <ClassEnrollmentPolicyCard cls={cls} admin />
+      <AdminClassSyllabus classId={cls.id} courseId={cls.courseId} />
+      {canMonitorLearning && <>
+        <section id="bai-tap" className="scroll-mt-4"><AdminClassAssignmentsCard classId={cls.id} /></section>
+        <section id="kiem-tra" className="scroll-mt-4"><AdminClassAssessmentsCard classId={cls.id} /></section>
+        <section id="danh-gia" className="scroll-mt-4"><AdminClassEvaluationsCard classId={cls.id} /></section>
+        <section id="bang-diem" className="scroll-mt-4"><AdminClassGradebookCard classId={cls.id} /></section>
+      </>}
 
       {/* Only a class that has run has reviews, incidents and attendance to read */}
       {['IN_PROGRESS', 'COMPLETED'].includes(cls.status) && <AiClassQualityCard classId={classId!} />}
@@ -298,6 +318,11 @@ export default function AdminClassDetailPage() {
                   <div className="font-semibold text-gray-800 text-base">
                     {cls.capacity} học viên
                   </div>
+                  {cls.enrollmentPolicy && (
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      Đã xác nhận: {cls.enrollmentPolicy.confirmedCount}/{cls.enrollmentPolicy.minimumEnrollment} · Đang giữ chỗ: {cls.enrollmentPolicy.reservedCount ?? 0} · Còn trống: {cls.enrollmentPolicy.availableCount ?? cls.seatsLeft}
+                    </div>
+                  )}
                 </Col>
                 <Col span={12}>
                   <Text className="text-gray-400 block mb-0.5">Ngày khai giảng:</Text>

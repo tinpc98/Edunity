@@ -11,6 +11,8 @@ const teacher = [authMiddleware, requireRole("TEACHER")];
 const student = [authMiddleware, requireRole("STUDENT")];
 const classroomMember = [authMiddleware, requireRole("STUDENT", "TEACHER")];
 const anyAuthenticatedRole = [authMiddleware, requireRole("STUDENT", "TEACHER", "ADMIN")];
+const learningRoles = [authMiddleware, requireRole("STUDENT", "TEACHER", "ADMIN", "PARENT")];
+const privateLearning = (_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); };
 
 router.get("/demo-mode", anyAuthenticatedRole, controller.getDemoMode);
 router.put("/admin/demo-mode", admin, controller.configureDemoMode);
@@ -26,6 +28,7 @@ router.get("/teacher/subject-authorizations/:id", teacher, controller.getMySubje
 
 // Teacher — classes
 router.get("/teacher/classes", teacher, controller.listMyClasses);
+router.get("/teacher/classes/enrollment-policy", teacher, controller.getTeacherEnrollmentPolicy);
 router.post("/teacher/classes", teacher, controller.createClass);
 router.get("/teacher/classes/:id", teacher, controller.getMyClass);
 router.patch("/teacher/classes/:id", teacher, controller.updateClass);
@@ -36,14 +39,20 @@ router.post("/teacher/classes/:id/enrollment-plan", teacher, (req, res, next) =>
   ? requirePermission("teacher.schedule")(req, res, next) : next(), controller.chooseClassEnrollmentPlan);
 router.get("/teacher/classes/:id/students", teacher, controller.getClassStudents);
 router.get("/teacher/classes/:id/planned-sessions", teacher, controller.getPlannedSessions);
+router.put("/teacher/classes/:id/session-unit-mapping", teacher, controller.updateSessionUnitMapping);
+router.put("/admin/classes/:id/syllabus", admin, controller.attachClassSyllabus);
+router.get("/classes/:id/curriculum-overview", privateLearning, learningRoles, controller.curriculumOverview);
 
 // Teacher — sessions
 router.post("/teacher/classes/:classId/sessions/generate", teacher, controller.generateSessions);
 router.post("/teacher/classes/:classId/sessions", teacher, controller.createSessions);
 router.get("/teacher/sessions/busy", teacher, controller.listBusySessions);
 router.post("/teacher/sessions/:id/materials", teacher, controller.addSessionMaterial);
+router.patch("/teacher/sessions/:id/materials/:materialId", teacher, controller.renameSessionMaterial);
 router.delete("/teacher/sessions/:id/materials/:materialId", teacher, controller.removeSessionMaterial);
-router.get("/sessions/:id/materials", anyAuthenticatedRole, controller.listSessionMaterials);
+router.get("/sessions/:id/materials", privateLearning, learningRoles, controller.listSessionMaterials);
+router.get("/sessions/:id/materials/:materialId/download", privateLearning, learningRoles, controller.downloadSessionMaterial);
+router.get("/sessions/:id/learning-content", privateLearning, learningRoles, controller.getSessionLearning);
 router.patch("/teacher/sessions/:id", teacher, controller.updateSession);
 router.delete("/teacher/sessions/:id", teacher, controller.deleteSession);
 router.post("/teacher/sessions/:id/start", teacher, controller.startSession);
@@ -91,6 +100,7 @@ router.post("/admin/subject-authorizations/:id/suspend", admin, controller.suspe
 // Admin — class approval & Smart Classroom / Incident / Discipline / Reschedule / Refund review (TIN-05E)
 router.get("/admin/classes", admin, controller.adminListClasses);
 router.get("/admin/classes/pending", admin, controller.listPendingClasses);
+router.get("/admin/classes/enrollment-monitoring", admin, controller.getAdminEnrollmentMonitoring);
 router.get("/admin/classes/:id", admin, controller.getClassForReview);
 router.get("/admin/classes/:id/readiness", admin, controller.getClassReadiness);
 router.post("/admin/classes/:id/approve", admin, controller.approveClass);

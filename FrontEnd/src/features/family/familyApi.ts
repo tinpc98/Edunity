@@ -5,7 +5,14 @@ import { adaptPayment } from "../../api/paymentAdapters";
 export type Items<T> = { items: T[]; total: number };
 export type Person = { id: string; fullName: string };
 export type LinkItem = { id: string; student?: Person; parent?: Person; financialVerified: boolean; verifiedAt?: string; verificationStage?: VerificationStage;
-  status: "PENDING" | "LINKED" | "DECLINED" | "CANCELLED" | "REMOVED" };
+  status: "PENDING" | "LINKED" | "DECLINED" | "CANCELLED" | "REMOVED";
+  initiatedByRole?: "STUDENT_CLAIM" | "PARENT_CLAIM"; closedReason?: "EXPIRED" | "FLOW_MIGRATED";
+  createdAt?: string; respondedAt?: string; linkedAt?: string; requestExpiresAt?: string; studentPreview?: StudentPreview;
+  parentEmailMasked?: string; unlinkedReason?: string;
+};
+export type StudentPreview = { fullNameMasked: string; emailMasked?: string };
+export type FamilyFlow = { v4: boolean; legacyOpen: boolean; legacyUntil?: string; acceptingV4Requests: boolean };
+export type DisputeAction = "REVOKE_LINK" | "RECORD_NOTE";
 export type VerificationStage = "NOT_SUBMITTED" | "CONTACT_REVIEW" | "PENDING_REVIEW" | "APPROVED" | "SANDBOX_APPROVED" |
   "NEEDS_SUPPLEMENT" | "REJECTED" | "REVERIFY";
 export type EvidenceSide = "FRONT" | "BACK";
@@ -35,7 +42,8 @@ export const relationLabels: Record<string, string> = {
   SIBLING: "Anh/chị/em", LEGAL_GUARDIAN: "Người giám hộ hợp pháp", OTHER: "Khác",
 };
 export const sideLabels: Record<EvidenceSide, string> = { FRONT: "Mặt trước", BACK: "Mặt sau" };
-export type Invite = { code: string; token: string; expiresAt: string };
+export type StudentInvite = { inviteId: string; code: string; qrToken: string };
+export type PendingFamilyRequest = { id: string; parent: Person };
 export type InviteSecret = { code: string } | { token: string };
 export type RefundRequest = {
   id: string; studentId: string; studentName: string; className: string; scope: "CLASS" | "SESSION";
@@ -58,6 +66,51 @@ export type ParentContacts = {
   teachers: (ParentContact & { studentId: string; studentName: string; classId: string; className: string })[];
 };
 export type RefundAction = "DECIDE" | "START_VERIFICATION" | "CONTINUE_VERIFICATION" | "SUPPLEMENT_VERIFICATION";
+export type ChildCancellationChoiceItem = {
+  enrollmentId: string;
+  sourceClass: {
+    id: string;
+    className: string;
+    courseTitle: string;
+    teacherName: string;
+    price: number;
+    classType: string;
+    cancelledAt: string | null;
+  } | null;
+  cancellationReason: string;
+  choiceStatus: "PENDING_CHOICE" | "TRANSFERRED" | "REFUND_SELECTED" | "EXPIRED_AUTO_REFUND";
+  choiceStatusLabel: string;
+  refundStatusLabel?: string | null;
+  deadlineAt: string | null;
+  chosenAt: string | null;
+  remainingSeconds: number;
+  serverNow: string;
+  canConfirmTransfer: boolean;
+  paymentSummary: {
+    paymentSource: string;
+    tuitionAmount: number;
+    paidViaPayment: number;
+    paidViaScholarship: number;
+    isViewerOriginalPayer: boolean;
+    payerRole: "SELF" | "STUDENT" | "OTHER_PARENT";
+  };
+  transferredTo?: {
+    enrollmentId: string;
+    classId: string;
+    className: string;
+    teacherName: string;
+    startDate?: string;
+    status?: string;
+  } | null;
+  refundCase?: {
+    id: string | null;
+    caseNumber: string;
+    status: string;
+    eligibleAmount: number;
+    approvedAmount?: number | null;
+    canViewOwnRefundDetail: boolean;
+  } | null;
+};
 export type ChildRefundAction = RefundRequest & { action: RefundAction };
 type RefundHistory = { id: string; caseNumber: string; className?: string; status: RefundStatus; eligibleAmount: number; approvedAmount: number | null };
 export type ParentRefundCase = RefundHistory & { studentId?: string; studentName?: string; reasonDetails?: string; canDecide: boolean;
@@ -68,15 +121,26 @@ export function json<T = unknown>(path: string, method: "POST" | "PUT" | "DELETE
 }
 
 export const familyApi = {
+  flow: () => apiClient<FamilyFlow>("/family/flow"),
   studentLinks: () => apiClient<LinkItem[]>("/student/family"),
+  pendingStudentRequests: () => apiClient<PendingFamilyRequest[]>("/student/family/requests/pending"),
   parentLinks: () => apiClient<LinkItem[]>("/parent/family"),
-  newInvite: () => json<Invite>("/parent/family/invites", "POST"),
-  preview: (secret: InviteSecret) => json<{ parent: Person; expiresAt: string }>("/student/family/invite/preview", "POST", secret),
-  request: (secret: InviteSecret, parentId: string) => json("/student/family/requests", "POST", { ...secret, parentId }),
   remove: (role: "parent" | "student", id: string) => json(`/${role}/family/links/${id}`, "DELETE"),
   respond: (id: string, decision: "LINKED" | "DECLINED") => json(`/parent/family/requests/${id}/respond`, "POST", { decision }),
+  ensureStudentInvite: () => json<StudentInvite>("/student/family/invites", "POST"),
+  currentStudentInvite: () => apiClient<{ activeInvite: StudentInvite | null }>("/student/family/invites"),
+  rotateStudentInvite: (id: string) => json<StudentInvite>(`/student/family/invites/${encodeURIComponent(id)}/rotate`, "POST"),
+  previewStudent: (secret: InviteSecret) => json<{ studentPreview: StudentPreview }>("/parent/family/invite/preview", "POST", secret),
+  requestStudent: (secret: InviteSecret) => json<{ link: Pick<LinkItem, "id" | "status" | "requestExpiresAt"> }>("/parent/family/requests", "POST", secret),
+  cancelParentRequest: (id: string) => json(`/parent/family/requests/${encodeURIComponent(id)}`, "DELETE"),
+  respondAsStudent: (id: string, decision: "LINKED" | "DECLINED") =>
+    json<{ link: Pick<LinkItem, "id" | "status"> }>(`/student/family/requests/${encodeURIComponent(id)}/respond`, "POST", { decision }),
   child: (id: string) => apiClient<Child>(`/parent/children/${id}`),
   childProgress: (id: string) => apiClient<{ student: Person; classes: ClassProgress[] }>(`/parent/children/${id}/progress`),
+  childCancellationChoices: (id: string, status?: string) =>
+    apiClient<{ student: Person; serverNow: string; items: ChildCancellationChoiceItem[] }>(
+      `/parent/children/${encodeURIComponent(id)}/cancellation-choices${status ? `?status=${encodeURIComponent(status)}` : ""}`
+    ),
   messageContacts: () => apiClient<ParentContacts>("/parent/message-contacts"),
   childSchedule: (id: string, page: number) =>
     apiClient<Items<ChildSession> & { page: number; student: Person }>(`/parent/children/${id}/schedule?page=${page}`),
@@ -89,6 +153,10 @@ export const familyApi = {
     const response = await apiClient<Items<ApiPayment> & { student: Person; holds: { id: string; className: string; holdExpiresAt: string }[] }>(
       `/parent/children/${encodeURIComponent(id)}/payments?page=${page}`);
     return { ...response, items: response.items.map(adaptPayment) };
+  },
+  ownPayments: async (page: number) => {
+    const response = await apiClient<Items<ApiPayment & { refundCases: Pick<RefundHistory, "id" | "caseNumber" | "status">[] }>>(`/parent/payments?page=${page}`);
+    return { ...response, items: response.items.map((item) => ({ ...adaptPayment(item), refundCases: item.refundCases })) };
   },
   tuitionRefundPreview: (id: string) => apiClient<{ paid: number; eligible: number; canSubmit: boolean; requiresAuthority: boolean;
     existingId?: string; status?: RefundStatus }>(`/parent/payments/${encodeURIComponent(id)}/refund-request`),
@@ -103,7 +171,11 @@ export const familyApi = {
   respondSession: (change: SessionChange, status: "ACCEPTED" | "CANNOT_ATTEND", note?: string) =>
     json<{ refundRequest?: { status: string } }>(`/student/reschedule-requests/${change.id}/respond`, "POST", { status, newStart: change.newStart, note }),
   adminRefunds: (page: number) => apiClient<Items<RefundRequest>>(`/admin/schedule-refunds?page=${page}`),
-  adminLinks: (page: number) => apiClient<Items<LinkItem>>(`/admin/family/links?page=${page}`),
+  adminLinks: (page: number, status: LinkItem["status"] | "ALL" = "LINKED") => apiClient<Items<LinkItem>>(`/admin/family/links?page=${page}&status=${status}`),
+  adminLinkHistory: (id: string, page: number) => apiClient<Items<{ _id: string; action: string; createdAt: string;
+    afterState?: { action?: DisputeAction; reason?: string; actorRole?: string } }>>(`/admin/family/links/${encodeURIComponent(id)}/history?page=${page}`),
+  resolveLinkDispute: (id: string, action: DisputeAction, reason: string) =>
+    json(`/admin/family/links/${encodeURIComponent(id)}/resolve-dispute`, "POST", { action, reason }),
   adminVerification: (id: string) => apiClient<RefundVerification>(`/admin/family/links/${id}/refund-verification`),
   adminEvidence: (id: string, side: EvidenceSide, version: string) =>
     apiClient<Blob>(`/admin/family/links/${id}/refund-verification/evidence/${side}?version=${encodeURIComponent(version)}`, { responseType: "blob" }),

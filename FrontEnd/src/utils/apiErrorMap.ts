@@ -71,8 +71,19 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
       "FAMILY_IDENTITY_NOT_MATCHED", "FAMILY_IDENTITY_EVIDENCE_MISSING", "FAMILY_OTP_REQUIRED", "OTP_RESEND_TOO_SOON",
       "OTP_SEND_LIMIT", "OTP_EXPIRED", "OTP_ATTEMPTS_EXCEEDED", "OTP_INVALID", "FAMILY_REFUND_VERIFICATION_CONFLICT",
       "FAMILY_PHONE_MISMATCH", "FAMILY_AUTHORITY_EXISTS",
+      "FAMILY_INVITE_UNAVAILABLE", "FAMILY_LINK_CONFLICT", "FAMILY_PARENT_LIMIT_REACHED", "FAMILY_FLOW_MIGRATED", "FAMILY_INVITE_CREATE_CONFLICT", "FAMILY_FLOW_PAUSED",
       "TUITION_REFUND_PARENT_REQUIRED", "TUITION_REFUND_PARENT_VERIFICATION_REQUIRED", "TUITION_REFUND_IN_PROGRESS",
       "TUITION_REFUND_SOURCE_REQUIRED", "TUITION_REFUND_DECIDED", "REFUND_TRANSFER_CHECK_REQUIRED", "NO_ELIGIBLE_REFUND_AMOUNT",
+      "TARGET_CLASS_FULL", "CHOICE_DEADLINE_EXPIRED", "CHOICE_ALREADY_RESOLVED", "CHOICE_CONCURRENT_CONFLICT",
+      "CLASS_OUT_OF_SCHOLARSHIP_SCOPE", "SCHOLARSHIP_REVOKED", "REFUND_ALREADY_EXISTS",
+      "TARGET_CLASS_COURSE_MISMATCH", "TARGET_CLASS_FEE_MISMATCH", "TARGET_CLASS_CLOSED",
+      "TARGET_CLASS_POLICY_INCOMPATIBLE", "TARGET_CLASS_DEMO_FORBIDDEN", "INVALID_TRANSFER_STATE",
+      "ASSIGNMENT_SCORE_LOCKED", "ASSIGNMENT_CONTENT_LOCKED", "ASSIGNMENT_HAS_SUBMISSIONS",
+      "INVALID_ASSIGNMENT_STATUS", "ASSIGNMENT_DEADLINE_PASSED", "ASSIGNMENT_NOT_OPEN",
+      "MAX_ATTEMPTS_REACHED", "RESUBMISSION_NOT_ALLOWED", "SUBMISSION_LOCKED_FOR_GRADING",
+      "SUBMISSION_NOT_SUBMITTED", "GRADE_VERSION_CONFLICT", "SCORE_OUT_OF_RANGE",
+      "INVALID_GRADE_TRANSITION", "FILE_OWNERSHIP_INVALID", "CLASS_NOT_ACCEPTING_SUBMISSIONS",
+      "ENROLLMENT_NOT_ACTIVE",
     ]);
     if (err.code && familyVerificationErrors.has(err.code) && err.message) return err.message;
 
@@ -285,6 +296,90 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
     }
     if (err.code === "SUBJECT_NOT_FOUND") {
       return "Không tìm thấy môn học yêu cầu.";
+    }
+    if (err.code === "V4_MINIMUM_LOCKED") {
+      return err.message || "Sĩ số tối thiểu của lớp học là cố định 5 học sinh.";
+    }
+    if (err.code === "V4_CAPACITY_OUT_OF_RANGE") {
+      return err.message || "Sĩ số tối đa không nằm trong giới hạn cho phép của loại lớp.";
+    }
+    if (err.code === "V4_FORCE_CONTINUE_DISABLED") {
+      return "Chính sách mới yêu cầu tối thiểu 5 học sinh đã xác nhận, không thể tiếp tục khai giảng khi thiếu sĩ số.";
+    }
+    if (err.code === "V4_AUTO_CANCEL_DISABLED" || err.code === "V4_TRANSFER_WORKFLOW_REQUIRED") {
+      return err.message || "Cơ chế tự động hủy lớp thiếu sĩ số và lựa chọn chuyển lớp/hoàn tiền 48 giờ chưa được kích hoạt.";
+    }
+    if (err.code === "V4_ENROLLMENT_NOT_READY") {
+      return "Lớp học chưa mở nhận đăng ký do quy trình xử lý hoàn/chuyển học phí khi hủy lớp chưa được kích hoạt.";
+    }
+    if (err.code === "V4_UNDERFILLED_CANNOT_START") {
+      return "Lớp học chưa đủ tối thiểu 5 học sinh đã xác nhận hoặc chưa qua hạn chốt tuyển sinh để khai giảng.";
+    }
+    if (err.code === "FORBIDDEN_CLASS_FIELD") {
+      return err.message || "Không được phép tự thay đổi thuộc tính hệ thống của lớp học.";
+    }
+    if (err.code === "ASSESSMENT_LOCKED_AFTER_ATTEMPT") {
+      return "Đề kiểm tra đã có học viên làm bài nên không thể chỉnh sửa nội dung hoặc đáp án.";
+    }
+    if (err.code === "ASSESSMENT_NO_QUESTIONS") {
+      return "Đề kiểm tra cần có ít nhất 1 câu hỏi và tổng điểm lớn hơn 0 trước khi công bố.";
+    }
+    if (err.code === "ASSESSMENT_NOT_OPEN") {
+      return "Bài kiểm tra hiện chưa mở hoặc đã đóng.";
+    }
+    if (err.code === "ASSESSMENT_HAS_ATTEMPTS") {
+      return "Không thể xóa đề kiểm tra đã có học viên làm bài.";
+    }
+    if (err.code === "ASSESSMENT_HAS_UNGRADED_ESSAYS") {
+      return "Còn câu hỏi tự luận chưa chấm điểm nên chưa thể công bố kết quả.";
+    }
+    if (err.code === "ATTEMPT_ALREADY_SUBMITTED") {
+      return "Lượt làm bài này đã được nộp trước đó.";
+    }
+    if (err.code === "ATTEMPT_TIME_EXPIRED_AUTO_SUBMITTED") {
+      return "Đã hết thời gian làm bài. Hệ thống đã tự động nộp bài của bạn.";
+    }
+    if (err.code === "ATTEMPT_NOT_SUBMITTED") {
+      return "Học viên chưa nộp bài, chưa thể chấm điểm.";
+    }
+    if (err.code === "ATTEMPT_CONFLICT") {
+      return "Bạn đang có một lượt làm bài khác hoặc thao tác trùng lặp. Vui lòng tải lại.";
+    }
+    if (err.code === "CLASS_NOT_ACCEPTING_ATTEMPTS") {
+      return "Lớp học đã kết thúc hoặc đã hủy, không thể làm bài kiểm tra.";
+    }
+    if (err.code === "INVALID_ASSESSMENT_STATUS") {
+      return err.message || "Trạng thái đề kiểm tra hiện tại không cho phép thao tác này.";
+    }
+    if (err.code === "SESSION_NOT_COMPLETED") {
+      return "Chỉ có thể đánh giá học sinh sau khi buổi học đã kết thúc hợp lệ.";
+    }
+    if (err.code === "ABSENT_STUDENT_CANNOT_BE_GRADED") {
+      return "Học sinh vắng mặt không thể gán mức đánh giá tiếp thu. Hệ thống ghi nhận Vắng – chưa đánh giá.";
+    }
+    if (err.code === "EDIT_REASON_REQUIRED") {
+      return "Vui lòng nhập lý do khi chỉnh sửa nhận xét đã công bố.";
+    }
+    if (err.code === "STUDENT_NOT_IN_SESSION") {
+      return "Học sinh không thuộc danh sách của buổi học này.";
+    }
+    if (err.code === "EVALUATION_VERSION_CONFLICT") {
+      return "Đánh giá vừa được thay đổi ở nơi khác. Vui lòng tải lại trước khi lưu.";
+    }
+    if (err.code === "INVALID_WEIGHT_SUM") {
+      return "Tổng trọng số bài tập và kiểm tra phải bằng 100%.";
+    }
+    if (err.code === "RETROACTIVE_POLICY_FORBIDDEN") {
+      return "Không được áp dụng hồi tố chính sách 0 điểm quá hạn cho các bài đã công bố trước đó.";
+    }
+    if (err.code === "SCORE_NOT_READY_TO_FINALIZE") {
+      return err.message || "Chưa đủ điều kiện công bố tổng kết chính thức do còn bài chờ chấm hoặc chưa công bố điểm.";
+    }
+    if (err.code === "GRADE_EDIT_WINDOW_EXPIRED") {
+      return "Đã quá thời hạn 7 ngày chỉnh sửa điểm kể từ lần công bố tổng kết đầu tiên. Vui lòng liên hệ Quản trị viên để được mở quyền chỉnh sửa tạm thời.";
+    }
+    if (err.code === "CONFIG_VERSION_CONFLICT") {
+      return "Cấu hình bảng điểm vừa được cập nhật. Vui lòng tải lại.";
     }
 
     // Status codes

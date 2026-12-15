@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
+import { lazy, Suspense } from "react";
 import {
   ArrowLeftOutlined, ArrowRightOutlined, CalendarOutlined, CheckCircleOutlined, EllipsisOutlined,
-  LineChartOutlined, PlusOutlined, RightOutlined, TeamOutlined, WalletOutlined,
+  LineChartOutlined, PlusOutlined, TeamOutlined, WalletOutlined,
 } from "@ant-design/icons";
 import {
-  Alert, App, Avatar, Button, Card, Dropdown, List, Modal, Pagination, QRCode, Select, Space, Tabs, Tag, Typography,
+  Alert, App, Avatar, Button, Card, Dropdown, List, Pagination, Select, Space, Tag, Typography,
 } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -15,10 +16,16 @@ import { formatVND } from "../../types/payment";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import {
   familyApi, familyKeys, time, verificationLabels, type ChildClass, type ChildRefundAction,
-  type AttendanceResult, type ChildSession, type LinkItem, type RefundAction,
+  type ChildSession, type LinkItem, type RefundAction, type ChildCancellationChoiceItem,
 } from "./familyApi";
+import { ServerSyncedCountdown } from "../student/enrollments/StudentCancellationChoiceModal";
 import { usePermissions } from "./permissions";
 import RefundRequestList, { RefundState } from "./RefundRequestList";
+import ParentJoinFamilyModal from "./ParentJoinFamilyModal";
+import { purgeParentLearningCache } from "./parentLearningCache";
+import ParentChildDashboard from "./ParentChildDashboard";
+
+const LearningProgressDashboard = lazy(() => import("../learning/LearningProgressDashboard"));
 
 const childUrl = (id: string, path: string = ROUTES.PARENT.CHILD) => path.replace(":studentId", encodeURIComponent(id));
 const refundUrl = (id: string) => ROUTES.PARENT.REFUND.replace(":requestId", encodeURIComponent(id));
@@ -49,14 +56,20 @@ export function ParentChildrenPage() {
   const { modal } = App.useApp();
   const permissions = usePermissions();
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [requestSent, setRequestSent] = useState(false);
+  const flow = useQuery({ queryKey: [...familyKeys, userId, "flow"], queryFn: familyApi.flow, refetchInterval: 30_000 });
   const links = useQuery({
     queryKey: [...familyKeys, userId, "parent"], queryFn: familyApi.parentLinks, refetchInterval: 10_000, retry: false,
   });
-  const linked = links.data?.filter((item) => item.status === "LINKED" && item.student &&
-    item.student.id !== state?.unavailableStudentId) ?? [];
-  const pending = links.data?.filter((item) => item.status === "PENDING" && item.student) ?? [];
+  const rows = links.isSuccess ? links.data : [];
+  const linked = rows.filter((item) => item.status === "LINKED" && item.student && item.student.id !== state?.unavailableStudentId);
+  const pending = rows.filter((item) => item.status === "PENDING" && item.initiatedByRole !== "PARENT_CLAIM");
+  const sentRequests = rows.filter((item) => item.initiatedByRole === "PARENT_CLAIM");
+  const migratedRequest = rows.some((item) => item.closedReason === "FLOW_MIGRATED");
+  const canViewChild = permissions.can("parent.children") && permissions.can("parent.learning");
+  const canAddChild = permissions.can("parent.invite") && flow.data?.acceptingV4Requests === true;
   const refresh = () => client.invalidateQueries({ queryKey: [...familyKeys, userId] });
-  const invite = useMutation({ mutationFn: familyApi.newInvite });
+  const cancelRequest = useMutation({ mutationFn: familyApi.cancelParentRequest, onSettled: refresh });
   const respond = useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: "LINKED" | "DECLINED"; student?: string }) => familyApi.respond(id, decision),
     onSuccess: async (_, { decision, student }) => {
@@ -64,44 +77,79 @@ export function ParentChildrenPage() {
       if (decision === "LINKED" && student && permissions.can("parent.children")) navigate(childUrl(student));
     },
   });
-  const remove = useMutation({ mutationFn: (id: string) => familyApi.remove("parent", id), onSuccess: refresh });
+  const remove = useMutation({ mutationFn: (id: string) => familyApi.remove("parent", id), onSuccess: async (_, id) => {
+    const child = linked.find((item) => item.id === id)?.student?.id;
+    if (child) purgeParentLearningCache(client, userId, child);
+    if (child === studentId) navigate(ROUTES.PARENT.HOME, { replace: true, state: { unavailableStudentId: child } });
+    await refresh();
+  } });
   const askRemove = (id: string) => modal.confirm({
     title: "Bỏ liên kết với học sinh này?", okText: "Bỏ liên kết", cancelText: "Giữ liên kết", okButtonProps: { danger: true },
     onOk: () => remove.mutateAsync(id),
   });
 
-  if (!studentId && links.isSuccess && linked[0]?.student && permissions.can("parent.children")) {
+  if (!studentId && links.isSuccess && linked[0]?.student && canViewChild) {
     const params = search.toString();
     return <Navigate replace to={childUrl(linked[0].student.id) + (params ? "?" + params : "")} />;
   }
 
-  const error = respond.error || remove.error;
+  const error = respond.error || remove.error || cancelRequest.error;
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <Typography.Title level={2} className="!mb-0">Con đã liên kết</Typography.Title>
-      {permissions.can("parent.invite") && <Button type="primary" icon={<PlusOutlined />} onClick={() => {
+      <Typography.Title level={2} className="!mb-0">Thông tin của con</Typography.Title>
+      {canAddChild && <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => {
         setInviteOpen(true);
-        invite.mutate();
+        setRequestSent(false);
       }}>Thêm con</Button>}
     </div>
     {links.error && <LoadError error={links.error} fallback="Không tải được danh sách con." retry={() => void links.refetch()} />}
+    {flow.error && <LoadError error={flow.error} fallback="Không tải được thông tin về mã mời." retry={() => void flow.refetch()} />}
     {!studentId && permissions.error && <LoadError error={permissions.error} fallback="Không tải được quyền truy cập."
       retry={() => void permissions.refetch()} />}
     {error && <Alert showIcon type="error" title={getFriendlyErrorMessage(error, "Không thể cập nhật liên kết.")} />}
-    {studentId ? <SelectedChild key={studentId} studentId={studentId} links={linked} onRemove={askRemove} /> :
+    {requestSent && <Alert type="success" showIcon title="Đã gửi yêu cầu liên kết. Vui lòng chờ con xác nhận." />}
+    {flow.isSuccess && !flow.data.acceptingV4Requests && <Alert showIcon type="info"
+      title={flow.data.v4 ? "Edunity đang tạm dừng nhận yêu cầu liên kết mới." : "Luồng liên kết bằng mã của học sinh chưa đến thời điểm mở."} />}
+    {migratedRequest && <Alert type="info" showIcon title="Yêu cầu theo luồng cũ đã hết thời gian chuyển tiếp. Bạn có thể xin mã mới từ con để gửi yêu cầu." />}
+    {studentId && canViewChild ? <SelectedChild key={studentId} studentId={studentId} links={linked} onRemove={askRemove} /> :
       (links.isPending || permissions.isPending) ? <Card loading className={panelClass} /> : links.isSuccess && !linked.length ?
-        <Card className={panelClass}><p className="m-0 text-slate-600">Chưa có con đã liên kết.</p></Card> :
-        linked.map((item) => <Card key={item.id} className={panelClass}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong>{childName(item.student?.fullName)}</strong>
-            <Button danger onClick={() => askRemove(item.id)}>Bỏ liên kết</Button>
-          </div>
-        </Card>)}
+        <Card className={panelClass}><p className="m-0 text-slate-600">Chưa có thông tin của con.</p></Card> :
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {linked.map((item) => (
+            <Card key={item.id} className={panelClass}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <Link
+                    to={item.student ? childUrl(item.student.id) : ROUTES.PARENT.CHILDREN}
+                    className="text-base font-bold text-teal-900 hover:text-teal-700"
+                  >
+                    {childName(item.student?.fullName)}
+                  </Link>
+                  <div className="mt-1">
+                    <Tag color="green" className="!m-0">Đã liên kết</Tag>
+                  </div>
+                </div>
+                <Space wrap>
+                  {item.student && canViewChild && (
+                    <Link to={childUrl(item.student.id)}>
+                      <Button type="primary" className="bg-teal-700 border-none rounded-lg">
+                        Theo dõi học tập
+                      </Button>
+                    </Link>
+                  )}
+                  <Button danger className="rounded-lg" onClick={() => askRemove(item.id)}>
+                    Bỏ liên kết
+                  </Button>
+                </Space>
+              </div>
+            </Card>
+          ))}
+        </div>}
     {pending.length > 0 && <Card size="small" title="Yêu cầu liên kết" className={panelClass}>
       <List dataSource={pending} rowKey="id" renderItem={(item) => <List.Item
         className={search.get("request") === item.id ? "!rounded-lg !bg-teal-50 !px-3" : ""}>
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <strong>{childName(item.student?.fullName)}</strong>
+          <strong>{childName(item.student?.fullName || item.studentPreview?.fullNameMasked)}</strong>
           {permissions.can("parent.confirm") && <Space wrap>
             <Button type="primary" loading={respond.isPending} onClick={() => respond.mutate({
               id: item.id, decision: "LINKED", student: item.student?.id,
@@ -111,21 +159,29 @@ export function ParentChildrenPage() {
         </div>
       </List.Item>} />
     </Card>}
-    <Modal title="Thêm con" open={inviteOpen && permissions.can("parent.invite")} footer={null} onCancel={() => setInviteOpen(false)}>
-      {invite.isPending && <Card loading />}
-      {invite.error && <LoadError error={invite.error} fallback="Không tạo được mã liên kết." retry={() => invite.mutate()} />}
-      {invite.isSuccess && <Space align="start" wrap>
-        <QRCode value={`${window.location.origin}${ROUTES.STUDENT.FAMILY}#invite=${invite.data.token}`} />
-        <div className="max-w-60">
-          <p className="font-semibold">Mã liên kết dùng một lần</p>
-          <p className="text-2xl font-bold tracking-widest text-teal-900" aria-label="Mã liên kết">{invite.data.code}</p>
-          <p>Hạn dùng {time(invite.data.expiresAt)}</p>
-          <p>Học sinh mở trang Phụ huynh để quét QR hoặc nhập mã.</p>
+    {sentRequests.length > 0 && <Card size="small" title="Yêu cầu liên kết đã gửi" className={panelClass}>
+      <List rowKey="id" dataSource={sentRequests} renderItem={(item) => <List.Item
+        className={search.get("request") === item.id ? "!rounded-lg !bg-teal-50 !px-3" : ""}>
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div><strong>{childName(item.student?.fullName || item.studentPreview?.fullNameMasked)}</strong>
+            <div className="text-sm text-slate-600">Đã gửi {time(item.createdAt)}</div>
+          </div>
+          <Space wrap>
+            <Tag>{item.closedReason ? "Đã hết hạn" : requestLabels[item.status]}</Tag>
+            {item.status === "PENDING" && <Button disabled={cancelRequest.isPending} onClick={() => cancelRequest.mutate(item.id)}>Hủy yêu cầu</Button>}
+          </Space>
         </div>
-      </Space>}
-    </Modal>
+      </List.Item>} />
+    </Card>}
+    {inviteOpen && canAddChild && <ParentJoinFamilyModal close={() => setInviteOpen(false)} sent={() => {
+      setInviteOpen(false);
+      setRequestSent(true);
+      void refresh();
+    }} />}
   </div>;
 }
+
+const requestLabels = { PENDING: "Chờ học sinh xác nhận", LINKED: "Đã chấp nhận", DECLINED: "Đã từ chối", CANCELLED: "Đã hủy", REMOVED: "Đã bỏ liên kết" };
 
 function SelectedChild({ studentId, links, onRemove }: { studentId: string; links: LinkItem[]; onRemove: (id: string) => void }) {
   const userId = useAuthStore((state) => state.user?.userId);
@@ -135,26 +191,17 @@ function SelectedChild({ studentId, links, onRemove }: { studentId: string; link
     refetchInterval: 10_000, retry: false,
   });
   if (missingChild(query.error)) return <ReturnToLinkedChildren studentId={studentId} />;
+  if (query.isError) return <LoadError error={query.error} fallback="Không tải được thông tin của con." retry={() => void query.refetch()} />;
   const link = query.data?.link ?? links.find((item) => item.student?.id === studentId);
   return <>
     {link && <ChildProfile studentId={studentId} link={link} links={links} onRemove={() => onRemove(link.id)}
       onChange={(id) => navigate(childUrl(id))} />}
-    {query.isError && <LoadError error={query.error} fallback="Không tải được thông tin của con." retry={() => void query.refetch()} />}
     {query.isPending && <Card loading className={panelClass} />}
     {query.isSuccess && <>
+      <ChildCancellationChoicesCard studentId={studentId} />
       <PendingTuitionRefunds studentId={studentId} />
       <ChildActions studentId={studentId} studentName={childName(query.data.link.student?.fullName)} />
-      <div className="grid items-start gap-4 lg:grid-cols-5">
-        <Card className={panelClass + " lg:col-span-3"} title={<SectionTitle icon={<CalendarOutlined />}>Lịch học sắp tới</SectionTitle>}>
-          <ScheduleRows sessions={query.data.sessions} />
-          {query.data.sessions.length > 0 && <div className="mt-4 border-t border-teal-50 pt-3">
-            <Link className={secondaryLink} to={childUrl(studentId, ROUTES.PARENT.CHILD_SCHEDULE)}>
-              Xem toàn bộ lịch <RightOutlined className="text-xs" />
-            </Link>
-          </div>}
-        </Card>
-        <ChildClasses classes={query.data.classes} />
-      </div>
+      <ParentChildDashboard studentId={studentId} />
     </>}
   </>;
 }
@@ -198,6 +245,10 @@ function ChildProfile({ studentId, link, links, onRemove, onChange }: {
     </div>
     <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-teal-50 pt-3 text-sm">
       <Link className={secondaryLink} to={childUrl(studentId, ROUTES.PARENT.CHILD_PROGRESS)}><LineChartOutlined /> Tiến độ học tập</Link>
+      <Link className={secondaryLink} to={childUrl(studentId, ROUTES.PARENT.CHILD_SCHEDULE)}><CalendarOutlined /> Lịch học</Link>
+      {can("parent.learning") && can("parent.payment") && <Link className={secondaryLink} to={`${childUrl(studentId, ROUTES.PARENT.CHILD_PROGRESS)}#chi-phi`}>
+        <WalletOutlined /> Chi phí học tập
+      </Link>}
       <Link className={secondaryLink} to={childUrl(studentId, can("parent.payment") ? ROUTES.PARENT.CHILD_PAYMENTS : ROUTES.PARENT.REFUND_HISTORY)}>
         <WalletOutlined /> {can("parent.payment") ? "Thanh toán & Hoàn tiền" : "Hoàn học phí"}
       </Link>
@@ -311,23 +362,7 @@ function ScheduleRows({ sessions }: { sessions: ChildSession[] }) {
   </div>;
 }
 
-function ChildClasses({ classes }: { classes: ChildClass[] }) {
-  const completed = (cls: ChildClass) => cls.enrollmentStatus === "COMPLETED" || cls.status === "COMPLETED";
-  const items = (data: ChildClass[], emptyText: string) => data.length ? <ul className="m-0 list-none divide-y divide-teal-50 p-0">
-    {data.map((cls) => <li key={cls._id}>
-      <Link to={ROUTES.CLASS_DETAIL.replace(":classId", cls._id)}
-        className="flex items-center justify-between gap-3 rounded-md px-2 py-2.5 font-medium text-slate-800 hover:bg-teal-50 hover:text-teal-800">
-        <span className="min-w-0 break-words">{className(cls)}</span><RightOutlined aria-hidden="true" className="shrink-0 text-xs text-teal-700" />
-      </Link>
-    </li>)}
-  </ul> : <p className="m-0 pb-1 text-slate-600">{emptyText}</p>;
-  return <Card className={panelClass + " lg:col-span-2"} title={<SectionTitle icon={<TeamOutlined />}>Lớp của con</SectionTitle>}>
-    <Tabs defaultActiveKey="current" size="small" className="[&_.ant-tabs-nav]:!mb-2" items={[
-      { key: "current", label: "Đang học", children: items(classes.filter((cls) => !completed(cls)), "Chưa có lớp đang học") },
-      { key: "done", label: "Đã hoàn thành", children: items(classes.filter(completed), "Chưa có lớp đã hoàn thành") },
-    ]} />
-  </Card>;
-}
+
 
 function Paging({ page, total, onChange }: { page: number; total: number; onChange: (page: number) => void }) {
   return total <= pageSize ? null : <Pagination className="mt-3" size="small" current={page} total={total} pageSize={pageSize}
@@ -335,53 +370,107 @@ function Paging({ page, total, onChange }: { page: number; total: number; onChan
 }
 
 function BackToChild({ studentId }: { studentId: string }) {
-  return <Link className={secondaryLink} to={childUrl(studentId)}><ArrowLeftOutlined /> Con đã liên kết</Link>;
+  return <Link className={secondaryLink} to={childUrl(studentId)}><ArrowLeftOutlined /> Thông tin của con</Link>;
 }
-
-const attendanceLabels: Record<AttendanceResult, string> = {
-  PRESENT: "Có mặt", LATE: "Đi muộn", ABSENT: "Vắng", EXCUSED: "Vắng có phép", NOT_EVALUATED: "Chưa có kết quả",
-};
 
 export function ParentChildProgressPage() {
   const { studentId = "" } = useParams();
   const userId = useAuthStore((state) => state.user?.userId);
-  const query = useQuery({ queryKey: [...familyKeys, userId, "progress", studentId],
-    queryFn: () => familyApi.childProgress(studentId), retry: false });
-  if (missingChild(query.error)) return <ReturnToLinkedChildren studentId={studentId} />;
+  const navigate = useNavigate();
+  const { can } = usePermissions();
+  const links = useQuery({ queryKey: [...familyKeys, userId, "parent"], queryFn: familyApi.parentLinks,
+    refetchInterval: 10_000, retry: false, enabled: can("parent.children") });
+  const children = (links.data ?? []).flatMap((item) => item.status === "LINKED" && item.student ? [item.student] : []);
+
   return <div className="space-y-4">
-    <BackToChild studentId={studentId} />
-    <div>
-      <Typography.Title level={2} className="!mb-1">Tiến độ học tập</Typography.Title>
-      {query.data && <Typography.Text>{childName(query.data.student.fullName)}</Typography.Text>}
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <BackToChild studentId={studentId} />
+      {children.length > 1 && <Select aria-label="Chọn con" className="min-w-48" value={studentId}
+        options={children.map(({ id, fullName }) => ({ value: id, label: childName(fullName) }))}
+        onChange={(id) => navigate(childUrl(id, ROUTES.PARENT.CHILD_PROGRESS))} />}
     </div>
-    {query.isError && <LoadError error={query.error} fallback="Không tải được tiến độ học tập." retry={() => void query.refetch()} />}
-    {query.isPending && <Card loading className={panelClass} />}
-    {query.isSuccess && query.data.classes.length === 0 && <Card className={panelClass}>Chưa có lớp học để theo dõi.</Card>}
-    {query.isSuccess && <div className="grid items-start gap-4 md:grid-cols-2">
-      {query.data.classes.map((cls) => <Card key={cls._id} className={panelClass} title={<div className="whitespace-normal py-2">{className(cls)}</div>}
-        extra={<Tag color={cls.status === "COMPLETED" || cls.enrollmentStatus === "COMPLETED" ? "success" : "cyan"}>
-          {cls.status === "COMPLETED" || cls.enrollmentStatus === "COMPLETED" ? "Hoàn thành" : cls.status === "OPEN" ? "Sắp học" : "Đang học"}
-        </Tag>}>
-        <dl className="m-0 grid grid-cols-2 gap-3">
-          <div className="rounded-lg bg-teal-50 px-3 py-2">
-            <dt className="text-sm text-slate-600">Buổi đã diễn ra</dt><dd className="m-0 text-2xl font-semibold text-teal-900">{cls.completed}</dd>
-          </div>
-          <div className="rounded-lg bg-slate-50 px-3 py-2">
-            <dt className="text-sm text-slate-600">Buổi sắp tới</dt><dd className="m-0 text-2xl font-semibold text-slate-800">{cls.upcoming}</dd>
-          </div>
-        </dl>
-        {cls.completed > 0 && <div className="mt-4">
-          <Typography.Text strong>Điểm danh</Typography.Text>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {(Object.keys(attendanceLabels) as AttendanceResult[]).filter((key) => cls.attendance[key] > 0).map((key) =>
-              <Tag className="!m-0" key={key} color={key === "PRESENT" ? "success" : key === "ABSENT" ? "error" : key === "LATE" ? "gold" : "default"}>
-                {attendanceLabels[key]} {cls.attendance[key]}
-              </Tag>)}
-          </div>
-        </div>}
-      </Card>)}
-    </div>}
+    <Suspense fallback={<Card loading className={panelClass} />}><LearningProgressDashboard key={studentId} studentId={studentId} /></Suspense>
   </div>;
+}
+
+function ChildCancellationChoicesCard({ studentId }: { studentId: string }) {
+  const userId = useAuthStore((state) => state.user?.userId);
+  const query = useQuery({
+    queryKey: [...familyKeys, userId, "cancellation-choices", studentId],
+    queryFn: () => familyApi.childCancellationChoices(studentId),
+    refetchInterval: 15_000,
+    retry: false,
+  });
+  if (query.isError) return <LoadError error={query.error} fallback="Không tải được trạng thái lớp hủy 48 giờ." retry={() => void query.refetch()} />;
+  const items = query.data?.items ?? [];
+  if (!items.length) return null;
+  const tagColorMap: Record<ChildCancellationChoiceItem["choiceStatus"], string> = {
+    PENDING_CHOICE: "gold",
+    TRANSFERRED: "green",
+    REFUND_SELECTED: "blue",
+    EXPIRED_AUTO_REFUND: "orange",
+  };
+  return (
+    <Card
+      className="min-w-0 border-amber-200 bg-amber-50/40 shadow-sm"
+      title={<SectionTitle icon={<WalletOutlined />}>Lớp hủy thiếu sĩ số &amp; Lựa chọn 48 giờ của con</SectionTitle>}
+    >
+      <p className="mb-3 mt-0 text-xs text-slate-600">
+        Học sinh trực tiếp xác nhận chuyển lớp hoặc chọn hoàn trả trong vòng 48 giờ kể từ thời điểm hủy lớp. Phụ huynh theo dõi trạng thái và tiến độ hoàn tiền tại đây.
+      </p>
+      <List
+        dataSource={items}
+        rowKey="enrollmentId"
+        renderItem={(item) => (
+          <List.Item>
+            <div className="flex w-full flex-col gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-sm text-slate-900">{item.sourceClass?.className || "Lớp học đã hủy"}</strong>
+                  <Tag color={tagColorMap[item.choiceStatus]} className="border-none font-semibold">
+                    {item.choiceStatusLabel}
+                  </Tag>
+                </div>
+                {item.choiceStatus === "PENDING_CHOICE" && (
+                  <ServerSyncedCountdown deadlineAt={item.deadlineAt} serverNow={item.serverNow} />
+                )}
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+                <span>Hạn chọn 48 giờ: {item.deadlineAt ? time(item.deadlineAt) : "—"}</span>
+                {item.paymentSummary.paidViaPayment > 0 && (
+                  <span>Đã thanh toán: <strong>{formatVND(item.paymentSummary.paidViaPayment)}</strong></span>
+                )}
+                {item.paymentSummary.paidViaScholarship > 0 && (
+                  <span>Học bổng: <strong>{formatVND(item.paymentSummary.paidViaScholarship)}</strong></span>
+                )}
+              </div>
+              {item.transferredTo && (
+                <div className="text-emerald-700 font-medium">
+                  Lớp học mới: <strong>{item.transferredTo.className}</strong> (GV: {item.transferredTo.teacherName})
+                </div>
+              )}
+              {item.refundCase && (
+                <div className="flex flex-wrap items-center gap-2 text-slate-700">
+                  <span>
+                    Hồ sơ hoàn tiền #{item.refundCase.caseNumber}: <strong>{item.refundStatusLabel || item.refundCase.status}</strong>{" "}
+                    ({formatVND(item.refundCase.approvedAmount ?? item.refundCase.eligibleAmount)})
+                  </span>
+                  {item.refundCase.id && item.refundCase.canViewOwnRefundDetail && (
+                    <Link
+                      className={secondaryLink}
+                      to={ROUTES.PARENT.REFUND_CASE.replace(":refundId", encodeURIComponent(item.refundCase.id))}
+                    >
+                      Xem hồ sơ hoàn tiền
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+          </List.Item>
+        )}
+      />
+    </Card>
+  );
 }
 
 function PendingTuitionRefunds({ studentId }: { studentId: string }) {

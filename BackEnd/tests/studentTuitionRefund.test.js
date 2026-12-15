@@ -49,9 +49,9 @@ async function fixture() {
 }
 
 async function link(parent, student) {
-  const invite = data(await http(parent, "post", "/parent/family/invites").expect(201));
-  const sent = data(await http(student, "post", "/student/family/requests", { code: invite.code, parentId: parent.id }).expect(201));
-  await http(parent, "post", `/parent/family/requests/${sent.id}/respond`, { decision: "LINKED" }).expect(200);
+  const invite = data(await http(student, "post", "/student/family/invites").expect(201));
+  const { link: sent } = data(await http(parent, "post", "/parent/family/requests", { code: invite.code }).expect(201));
+  await http(student, "post", `/student/family/requests/${sent.id}/respond`, { decision: "LINKED" }).expect(200);
   return sent.id;
 }
 
@@ -88,7 +88,9 @@ test("the student and linked parent reuse one checkout while tuition history sta
   const intent = await intentFor(student, id);
   expect(intent.qrCode).toBeTruthy();
   expect(await intentFor(student, id)).toMatchObject({ paymentId: intent.paymentId, holdExpiresAt: first.holdExpiresAt });
-  await http(student, "get", "/me/payments").expect(403);
+  expect(data(await http(student, "get", "/me/payments").expect(200).expect("Cache-Control", "private, no-store")))
+    .toEqual([expect.objectContaining({ id: intent.paymentId, paidByParent: false })]);
+  expect(data(await http(otherStudent, "get", "/me/payments").expect(200))).toEqual([]);
   await http(student, "get", `/enrollments/${id}/payments`).expect(403);
   await http(student, "get", `/parent/children/${student.id}/payments`).expect(403);
   await link(parent, student);

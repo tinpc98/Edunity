@@ -26,9 +26,14 @@ const declaredRoutes = () =>
     const router = require(path.join(ROUTES_DIR, file));
     return router.stack
       .filter((layer) => layer.route)
-      .flatMap((layer) =>
-        Object.keys(layer.route.methods).map((method) => ({ method, path: `${MOUNTS[file] || "/api"}${layer.route.path}` }))
-      );
+      .flatMap((layer) => {
+        const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
+        return paths.flatMap((routePath) =>
+          Object.keys(layer.route.methods)
+            .flatMap((method) => (method === "_all" ? ["get", "post"] : [method]))
+            .map((method) => ({ method, path: `${MOUNTS[file] || "/api"}${routePath}` }))
+        );
+      });
   });
 
 // Deliberately reachable without a token. Anything else must answer 401, so adding to this list is a conscious decision.
@@ -254,7 +259,7 @@ describe("Another student's data", () => {
     expect((await call(OTHER, "get", `/api/enrollments/${id}`)).statusCode).toBe(404);
     expect((await call(OTHER, "post", `/api/enrollments/${data.pendingA._id}/cancel`)).statusCode).toBe(404);
     expect((await Enrollment.findById(data.pendingA._id)).enrollmentStatus).toBe("PENDING_PAYMENT");
-    expect((await call(OTHER, "get", `/api/enrollments/${id}/payments`)).statusCode).toBe(404);
+    expect((await call(OTHER, "get", `/api/enrollments/${id}/payments`)).statusCode).toBe(403);
     expect((await call(OTHER, "post", `/api/enrollments/${data.pendingA._id}/payments`)).statusCode).toBe(404);
     expect((await call(OTHER, "post", `/api/enrollments/${data.pendingA._id}/scholarship-payment`).send({})).statusCode).toBe(404);
   });
@@ -519,7 +524,6 @@ describe("Responses do not leak", () => {
     ["studentA", "/api/me/enrollments?include=class"],
     ["studentA", `/api/enrollments/${data.enrollmentA._id}`],
     ["studentA", "/api/me/sessions"],
-    ["studentA", "/api/me/payments"],
     ["studentA", `/api/payments/${data.payment._id}`],
     ["studentA", "/api/me/scholarship-applications"],
     ["studentA", "/api/me/scholarships"],

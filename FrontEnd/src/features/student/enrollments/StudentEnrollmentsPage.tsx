@@ -23,10 +23,16 @@ import {
   CalendarOutlined,
   ArrowRightOutlined,
   StarFilled,
+  SwapOutlined,
+  RollbackOutlined,
 } from "@ant-design/icons";
 import { CreateReviewModal } from "../../reviews/components/CreateReviewModal";
 import StudentScheduleConfirmations from "./StudentScheduleConfirmations";
 import StudentSessionChanges from "../../family/StudentSessionChanges";
+import {
+  StudentCancellationChoiceModal,
+  ServerSyncedCountdown,
+} from "./StudentCancellationChoiceModal";
 import { usePermissions } from "../../family/permissions";
 import { enrollmentService, enrollmentKeys } from "../../../services/enrollment.service";
 import { classKeys } from "../../../services/class.service";
@@ -79,6 +85,8 @@ export default function StudentEnrollmentsPage() {
   const [activeTab, setActiveTab] = useState<StatusTab>("ALL");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [reviewTarget, setReviewTarget] = useState<{ classId: string; className: string } | null>(null);
+  const [choiceModal, setChoiceModal] = useState<{ enrollmentId: string; mode: "TRANSFER" | "REFUND" } | null>(null);
+  const [fallbackNowMs] = useState(() => Date.now());
   const pageSize = 10;
 
   // 1. Fetch real student enrollments
@@ -195,6 +203,15 @@ export default function StudentEnrollmentsPage() {
             const isPending = enrollment.enrollmentStatus === "PENDING_PAYMENT";
             const isConfirmed = enrollment.enrollmentStatus === "CONFIRMED";
             const isCompleted = enrollment.enrollmentStatus === "COMPLETED";
+            const isCancelled = enrollment.enrollmentStatus === "CANCELLED";
+            const choiceStatus = enrollment.cancellationChoiceStatus || "NONE";
+            const hasPendingChoice = isCancelled && choiceStatus === "PENDING_CHOICE";
+            const choiceExpired = Boolean(
+              hasPendingChoice &&
+                enrollment.cancellationChoiceDeadlineAt &&
+                new Date(enrollment.cancellationChoiceDeadlineAt).getTime() <=
+                  (enrollment.serverNow ? new Date(enrollment.serverNow).getTime() : fallbackNowMs)
+            );
             const isFree = enrollment.paymentSource === "FREE";
 
             return (
@@ -290,6 +307,89 @@ export default function StudentEnrollmentsPage() {
                           </span>
                         </div>
                       )}
+
+                      {/* 48h Low-enrollment choice banner & status */}
+                      {isCancelled && choiceStatus !== "NONE" && (
+                        <div className="pt-2 space-y-2">
+                          {choiceStatus === "PENDING_CHOICE" && (
+                            <Alert
+                              type="warning"
+                              showIcon
+                              className="rounded-xl"
+                              message="Lớp học chưa đủ số lượng học sinh để khai giảng. Bạn có thể chuyển sang lớp học phù hợp hoặc yêu cầu hoàn trả học phí trong vòng 48 giờ."
+                              description={
+                                <div className="mt-1 flex flex-wrap items-center gap-3 text-xs">
+                                  <ServerSyncedCountdown
+                                    deadlineAt={enrollment.cancellationChoiceDeadlineAt}
+                                    serverNow={enrollment.serverNow}
+                                    onExpire={() => void queryClient.invalidateQueries({ queryKey: enrollmentKeys.all })}
+                                  />
+                                  {enrollment.cancellationChoiceDeadlineAt && (
+                                    <span className="text-slate-600">
+                                      Hạn lựa chọn:{" "}
+                                      <strong>
+                                        {new Date(enrollment.cancellationChoiceDeadlineAt).toLocaleString("vi-VN", {
+                                          timeZone: "Asia/Ho_Chi_Minh",
+                                        })}
+                                      </strong>
+                                    </span>
+                                  )}
+                                </div>
+                              }
+                            />
+                          )}
+                          {choiceStatus === "TRANSFERRED" && (
+                            <Alert
+                              type="success"
+                              showIcon
+                              className="rounded-xl"
+                              message={
+                                enrollment.transferredToClass
+                                  ? `Đã chuyển sang lớp "${enrollment.transferredToClass.className}"`
+                                  : "Đã hoàn tất chuyển sang lớp học mới"
+                              }
+                              description={
+                                enrollment.transferredToClass ? (
+                                  <span className="text-xs">
+                                    Giáo viên: {enrollment.transferredToClass.teacherName} • Không phát sinh thanh toán thêm.
+                                  </span>
+                                ) : undefined
+                              }
+                            />
+                          )}
+                          {(choiceStatus === "REFUND_SELECTED" || choiceStatus === "EXPIRED_AUTO_REFUND") && (
+                            <Alert
+                              type="info"
+                              showIcon
+                              className="rounded-xl"
+                              message={
+                                choiceStatus === "EXPIRED_AUTO_REFUND"
+                                  ? "Đã hết hạn lựa chọn 48 giờ — hệ thống tự động lập phương án hoàn trả"
+                                  : "Đã tiếp nhận yêu cầu hoàn trả quyền lợi"
+                              }
+                              description={
+                                enrollment.cancellationRefundSummary ? (
+                                  <span className="text-xs">
+                                    Mã hồ sơ #{enrollment.cancellationRefundSummary.caseNumber} •{" "}
+                                    {enrollment.cancellationRefundSummary.status === "COMPLETED"
+                                      ? "Đã hoàn tiền thành công"
+                                      : enrollment.cancellationRefundSummary.status === "WAITING_SOURCE_ACCOUNT"
+                                      ? "Chờ đối soát tài khoản gốc để hoàn tiền"
+                                      : "Đang xử lý hoàn tiền"}
+                                    {enrollment.cancellationRefundSummary.recipientIsParent
+                                      ? " (Hoàn về tài khoản phụ huynh thanh toán ban đầu)"
+                                      : ""}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs">
+                                    Quyền lợi học bổng (nếu có) và đóng ghi danh đã được xử lý.
+                                  </span>
+                                )
+                              }
+                            />
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -351,6 +451,31 @@ export default function StudentEnrollmentsPage() {
                       </>
                     )}
 
+                    {hasPendingChoice && !choiceExpired && (
+                      <>
+                        <Button
+                          type="primary"
+                          icon={<SwapOutlined />}
+                          onClick={() =>
+                            setChoiceModal({ enrollmentId: enrollment.id, mode: "TRANSFER" })
+                          }
+                          className="bg-teal-600 hover:bg-teal-500 text-xs font-semibold h-9 rounded-xl border-none shadow-2xs"
+                        >
+                          Chọn lớp học khác
+                        </Button>
+                        <Button
+                          danger
+                          icon={<RollbackOutlined />}
+                          onClick={() =>
+                            setChoiceModal({ enrollmentId: enrollment.id, mode: "REFUND" })
+                          }
+                          className="text-xs font-semibold h-9 rounded-xl"
+                        >
+                          Yêu cầu hoàn trả
+                        </Button>
+                      </>
+                    )}
+
                     <Link to={`/classes/${enrollment.classId}`}>
                       <Button className="text-xs font-semibold h-9 rounded-xl">
                         Chi tiết lớp
@@ -382,6 +507,16 @@ export default function StudentEnrollmentsPage() {
           onClose={() => setReviewTarget(null)}
           classId={reviewTarget.classId}
           className={reviewTarget.className}
+        />
+      )}
+
+      {choiceModal && (
+        <StudentCancellationChoiceModal
+          key={`${choiceModal.enrollmentId}:${choiceModal.mode}`}
+          open={Boolean(choiceModal)}
+          enrollmentId={choiceModal.enrollmentId}
+          initialMode={choiceModal.mode}
+          onClose={() => setChoiceModal(null)}
         />
       )}
     </div>

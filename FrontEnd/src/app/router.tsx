@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
+import { Skeleton } from "antd";
 import { createBrowserRouter, RouterProvider, Navigate } from "react-router-dom";
 import { ConfigProvider } from "antd";
 import { publicThemeConfig } from "../components/layout/publicTheme";
@@ -14,6 +15,10 @@ import SponsorContributionsPage from "../features/sponsor/contributions/SponsorC
 import StudentFamilyPage from "../features/family/StudentFamilyPage";
 import { ParentLayout, ParentRefundCasePage, ParentRefundPage } from "../features/family/ParentPortal";
 import ParentPaymentsPage from "../features/family/ParentPaymentsPage";
+import ParentClassDetailPage from "../features/family/ParentClassDetailPage";
+import ParentOverviewPage from "../features/family/ParentOverviewPage";
+import ParentClassesPage from "../features/family/ParentClassesPage";
+import ParentAccountPage from "../features/family/ParentAccountPage";
 import { ParentChildrenPage, ParentChildProgressPage, ParentChildSchedulePage, ParentRefundHistoryPage } from "../features/family/ParentChildrenPage";
 import ParentRefundVerificationPage from "../features/family/ParentRefundVerificationPage";
 import AdminFamilyPage, { AdminFamilyDetailPage } from "../features/family/AdminFamilyPage";
@@ -28,6 +33,8 @@ const Jade = ({ children }: { children: ReactNode }) => (
 );
 import StudentHomePage from "../features/student/home/StudentHomePage";
 import StudentClassSessionsPage from "../features/student/classes/StudentClassSessionsPage";
+import StudentSessionDetailPage from "../features/student/classes/StudentSessionDetailPage";
+import StudentAssessmentsPage from "../features/learning/StudentAssessmentsPage";
 import StudentSchedulePage from "../features/student/schedule/StudentSchedulePage";
 import StudentProfilePage from "../features/student/profile/StudentProfilePage";
 import StudentPaymentHistoryPage from "../features/student/payment/StudentPaymentHistoryPage";
@@ -44,6 +51,9 @@ import TeacherHomePage from "../features/teacher/home/TeacherHomePage";
 import TeacherClassesPage from "../features/teacher/classes/TeacherClassesPage";
 import CreateTeacherClassPage from "../features/teacher/classes/create/CreateTeacherClassPage";
 import TeacherClassDetailPage from "../features/teacher/classes/detail/TeacherClassDetailPage";
+import TeacherSessionDetailPage from "../features/teacher/classes/detail/TeacherSessionDetailPage";
+import TeacherQuestionBankPage from "../features/learning/TeacherQuestionBankPage";
+import StudentAssignmentsPage from "../features/learning/StudentAssignmentsPage";
 import TeacherCourseProposalsPage from "../features/teacher/courses/TeacherCourseProposalsPage";
 import TeacherSchedulePage from "../features/teacher/schedule/TeacherSchedulePage";
 import TeacherProfilePage from "../features/teacher/profile/TeacherProfilePage";
@@ -88,6 +98,7 @@ import TeacherRegisterPage from "../features/auth/TeacherRegisterPage";
 import TeacherQualificationPage from "../features/auth/TeacherQualificationPage";
 import TeacherPendingPage from "../features/auth/TeacherPendingPage";
 import { ROUTES } from "../routes/routePaths";
+import ParentSessionDetailPage from "../features/family/ParentSessionDetailPage";
 import ClassDetailPage from "../features/class/ClassDetailPage";
 import CoursesPage from "../features/course/CoursesPage";
 import CourseDetailPage from "../features/course/CourseDetailPage";
@@ -117,6 +128,8 @@ import VerifierBatchDetailPage from "../features/verifier/VerifierBatchDetailPag
 import VerifierNominationsPage from "../features/verifier/VerifierNominationsPage";
 import AdminCampaignVerificationResultsPage from "../features/admin/campaigns/AdminCampaignVerificationResultsPage";
 import AdminCampaignAwardPage from "../features/admin/campaigns/AdminCampaignAwardPage";
+
+const LearningProgressDashboard = lazy(() => import("../features/learning/LearningProgressDashboard"));
 
 const router = createBrowserRouter([
   {
@@ -268,6 +281,22 @@ const router = createBrowserRouter([
         element: <StudentClassSessionsPage />,
       },
       {
+        path: "classes/:classId/sessions/:sessionId",
+        element: <StudentSessionDetailPage />,
+      },
+      {
+        path: "learning",
+        element: <PermissionGate permission="student.learning"><Suspense fallback={<Skeleton active />}><LearningProgressDashboard /></Suspense></PermissionGate>,
+      },
+      {
+        path: "assignments",
+        element: <StudentAssignmentsPage />,
+      },
+      {
+        path: "assessments",
+        element: <StudentAssessmentsPage />,
+      },
+      {
         path: "schedule",
         element: <StudentSchedulePage />,
       },
@@ -332,6 +361,14 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: ROUTES.TEACHER.QUESTION_BANK,
+        element: (
+          <RequireVerifiedTeacher>
+            <TeacherQuestionBankPage />
+          </RequireVerifiedTeacher>
+        ),
+      },
+      {
         path: "classes/create",
         element: (
           <RequireVerifiedTeacher>
@@ -344,6 +381,14 @@ const router = createBrowserRouter([
         element: (
           <RequireVerifiedTeacher>
             <TeacherClassDetailPage />
+          </RequireVerifiedTeacher>
+        ),
+      },
+      {
+        path: "classes/:classId/sessions/:sessionId",
+        element: (
+          <RequireVerifiedTeacher>
+            <TeacherSessionDetailPage />
           </RequireVerifiedTeacher>
         ),
       },
@@ -538,8 +583,14 @@ const router = createBrowserRouter([
     ],
   },
   { path: ROUTES.PARENT.HOME, element: <Jade><ParentLayout /></Jade>, errorElement: <RouteErrorBoundary />, children: [
-    { index: true, element: <ParentChildrenPage /> },
+    { index: true, element: <ParentOverviewPage /> },
+    { path: "children", element: <ParentChildrenPage /> },
+    { path: "classes", element: <PermissionGate permission="parent.children"><ParentClassesPage /></PermissionGate> },
+    { path: "schedule", element: <PermissionGate permission="parent.children"><ParentChildrenPage /></PermissionGate> },
+    { path: "account", element: <ParentAccountPage /> },
     { path: "children/:studentId", element: <PermissionGate permission="parent.children"><ParentChildrenPage /></PermissionGate> },
+    { path: "children/:studentId/classes/:classId", element: <PermissionGate permission="parent.children"><ParentClassDetailPage /></PermissionGate> },
+    { path: "children/:studentId/classes/:classId/sessions/:sessionId", element: <PermissionGate permission="parent.children"><ParentSessionDetailPage /></PermissionGate> },
     { path: "children/:studentId/schedule", element: <PermissionGate permission="parent.children"><ParentChildSchedulePage /></PermissionGate> },
     { path: "children/:studentId/progress", element: <PermissionGate permission="parent.children"><ParentChildProgressPage /></PermissionGate> },
     { path: "children/:studentId/payments", element: <PermissionGate permission="parent.payment"><ParentPaymentsPage /></PermissionGate> },

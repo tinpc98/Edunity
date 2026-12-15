@@ -62,6 +62,7 @@ exports.getTeacherEarnings = async (teacherId) => {
   let totalCommission = 0;
   let totalNet = 0;
   let pending = 0;
+  let held = 0;
   let available = 0;
   let paidOut = 0;
 
@@ -70,11 +71,14 @@ exports.getTeacherEarnings = async (teacherId) => {
     const comm = parseFloat(e.commissionAmount.toString());
     const net = parseFloat(e.netAmount.toString());
 
-    totalGross += gross;
-    totalCommission += comm;
-    totalNet += net;
+    if (!["CANCELLED", "HELD"].includes(e.status)) {
+      totalGross += gross;
+      totalCommission += comm;
+      totalNet += net;
+    }
 
     if (e.status === "PENDING") pending += net;
+    if (e.status === "HELD") held += net;
     if (e.status === "AVAILABLE") available += net;
     if (e.status === "PAID_OUT") paidOut += net;
 
@@ -83,6 +87,8 @@ exports.getTeacherEarnings = async (teacherId) => {
       classId: e.classId?._id?.toString() || e.classId?.toString(),
       className: e.classId?.className,
       enrollmentId: e.enrollmentId.toString(),
+      transferredFromEnrollmentId: e.transferredFromEnrollmentId ? e.transferredFromEnrollmentId.toString() : null,
+      sourcePaymentId: e.sourcePaymentId ? e.sourcePaymentId.toString() : null,
       grossAmount: e.grossAmount.toString(),
       commissionRate: e.commissionRate,
       commissionAmount: e.commissionAmount.toString(),
@@ -99,6 +105,7 @@ exports.getTeacherEarnings = async (teacherId) => {
       totalCommission: totalCommission.toString(),
       totalNet: totalNet.toString(),
       pending: pending.toString(),
+      held: held.toString(),
       available: available.toString(),
       paidOut: paidOut.toString(),
     },

@@ -1,141 +1,118 @@
-import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Input, List, Popconfirm, Space, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Collapse, List, Popconfirm, QRCode, Space, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import jsQR from "jsqr";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
-import { familyApi, familyKeys, type InviteSecret, time } from "./familyApi";
+import { familyApi, familyKeys, time } from "./familyApi";
 import { usePermissions } from "./permissions";
-
-const labels = { PENDING: "Chờ phụ huynh xác nhận", LINKED: "Đã liên kết", DECLINED: "Phụ huynh đã từ chối", CANCELLED: "Đã hủy", REMOVED: "Đã bỏ liên kết" };
-
-function tokenFromQRCode(value: string) {
-  try {
-    const url = new URL(value);
-    if (url.origin === location.origin && url.pathname === ROUTES.STUDENT.FAMILY) return tokenFromHash(url.hash);
-  } catch { /* QR codes from other applications are ignored. */ }
-  return undefined;
-}
-
-function tokenFromHash(hash: string) {
-  const token = new URLSearchParams(hash.slice(1)).get("invite");
-  return token && /^[\w-]{32}$/.test(token) ? token : undefined;
-}
-
-function CameraScanner({ onDetected, onUnavailable }: { onDetected: (token: string) => void; onUnavailable: () => void }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const callbacks = useRef({ onDetected, onUnavailable });
-  useEffect(() => { callbacks.current = { onDetected, onUnavailable }; }, [onDetected, onUnavailable]);
-  useEffect(() => {
-    let cancelled = false;
-    let stream: MediaStream | undefined;
-    let frame = 0;
-    const canvas = document.createElement("canvas");
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    const scan = () => {
-      if (cancelled) return;
-      const source = video.current;
-      if (context && source?.videoWidth && source.readyState >= 2) {
-        canvas.width = Math.min(640, source.videoWidth);
-        canvas.height = Math.round(source.videoHeight * canvas.width / source.videoWidth);
-        context.drawImage(source, 0, 0, canvas.width, canvas.height);
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-        const code = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: "dontInvert" });
-        const token = code && tokenFromQRCode(code.data);
-        if (token) {
-          callbacks.current.onDetected(token);
-          return;
-        }
-      }
-      frame = requestAnimationFrame(scan);
-    };
-    async function openCamera() {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia || !context) throw new Error("Camera unavailable");
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
-        if (cancelled || !video.current) { stream.getTracks().forEach((track) => track.stop()); return; }
-        video.current.srcObject = stream;
-        await video.current.play();
-        frame = requestAnimationFrame(scan);
-      } catch {
-        if (!cancelled) callbacks.current.onUnavailable();
-      }
-    }
-    void openCamera();
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-      stream?.getTracks().forEach((track) => track.stop());
-    };
-  }, []);
-  return <video ref={video} className="mt-3 max-w-full rounded-xl bg-slate-900" muted playsInline aria-label="Camera quét QR" />;
-}
 
 export default function StudentFamilyPage() {
   const userId = useAuthStore((state) => state.user?.userId);
   const client = useQueryClient();
-  const location = useLocation();
-  const refundPayment = new URLSearchParams(location.search).get("refundPayment");
-  const navigate = useNavigate();
+  const { message } = App.useApp();
+  const [search] = useSearchParams();
+  const refundPayment = search.get("refundPayment");
+  const highlighted = search.get("request");
   const { can } = usePermissions();
   const canLink = can("student.link");
-  const [code, setCode] = useState("");
-  const [scanning, setScanning] = useState(false);
-  const [cameraError, setCameraError] = useState(false);
-  const [preview, setPreview] = useState<{ secret: InviteSecret; parentId: string; name: string; expiresAt: string }>();
-  const consumedHash = useRef<string>("");
-  const links = useQuery({ queryKey: [...familyKeys, userId, "student"], queryFn: familyApi.studentLinks });
-  const open = useMutation({ mutationFn: familyApi.preview, onMutate: () => setPreview(undefined),
-    onSuccess: (result, secret) => setPreview({ secret, parentId: result.parent.id, name: result.parent.fullName, expiresAt: result.expiresAt }) });
-  const { mutate: openInvite } = open;
-  const send = useMutation({ mutationFn: ({ secret, parentId }: NonNullable<typeof preview>) => familyApi.request(secret, parentId),
-    onSuccess: () => { setPreview(undefined); setCode(""); void client.invalidateQueries({ queryKey: familyKeys }); } });
+  const flow = useQuery({ queryKey: [...familyKeys, userId, "flow"], queryFn: familyApi.flow, refetchInterval: 30_000 });
+  const accepting = flow.data?.acceptingV4Requests === true;
+  const links = useQuery({ queryKey: [...familyKeys, userId, "student"], queryFn: familyApi.studentLinks, refetchInterval: 10_000 });
+  const codeKey = [...familyKeys, userId, "fixed-code", accepting];
+  const code = useQuery({
+    queryKey: codeKey,
+    enabled: canLink && flow.data?.v4 === true,
+    queryFn: async () => {
+      const { activeInvite } = await familyApi.currentStudentInvite();
+      return activeInvite ?? (accepting ? familyApi.ensureStudentInvite() : null);
+    },
+  });
+  const rotate = useMutation({ mutationFn: familyApi.rotateStudentInvite,
+    onMutate: () => client.cancelQueries({ queryKey: codeKey }),
+    onSuccess: (invite) => client.setQueryData(codeKey, invite),
+    onError: () => void client.invalidateQueries({ queryKey: codeKey }),
+  });
   const remove = useMutation({ mutationFn: (id: string) => familyApi.remove("student", id),
-    onSuccess: () => client.invalidateQueries({ queryKey: familyKeys }) });
-  useEffect(() => {
-    const token = tokenFromHash(location.hash);
-    if (canLink && token && consumedHash.current !== token) {
-      consumedHash.current = token;
-      openInvite({ token });
-      navigate(location.pathname + location.search, { replace: true });
+    onSettled: () => client.invalidateQueries({ queryKey: [...familyKeys, userId] }),
+  });
+  const rows = links.data ?? [];
+  const history = rows.filter(({ status }) => ["DECLINED", "CANCELLED", "REMOVED"].includes(status));
+  const error = links.error || flow.error || code.error || rotate.error || remove.error;
+  const invite = code.data;
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      void message.success("Đã sao chép mã liên kết.");
+    } catch {
+      void message.warning("Bạn có thể chọn và sao chép mã nhập tay.");
     }
-  }, [canLink, location.hash, location.pathname, location.search, navigate, openInvite]);
-  const error = open.error || send.error || remove.error || links.error;
+  };
+
   return <div className="mx-auto max-w-3xl space-y-4">
     {refundPayment && <Link to={`${ROUTES.STUDENT.PAYMENTS}?refundPayment=${encodeURIComponent(refundPayment)}`}>
       Quay lại giao dịch đề nghị hoàn học phí
     </Link>}
-    <Typography.Title level={2}>Phụ huynh</Typography.Title>
-    {error && <Alert type="error" showIcon title={getFriendlyErrorMessage(error, "Không thể xử lý liên kết.")} />}
-    {canLink && <Card title="Liên kết với phụ huynh">
-      <Space.Compact className="max-w-full">
-        <Input value={code} maxLength={6} inputMode="numeric" aria-label="Mã liên kết 6 chữ số" placeholder="Mã 6 chữ số"
-          onChange={(event) => { setCode(event.target.value.replace(/\D/g, "")); setPreview(undefined); }} />
-        <Button disabled={code.length !== 6 || send.isPending} loading={open.isPending} onClick={() => open.mutate({ code })}>Kiểm tra mã</Button>
-      </Space.Compact>
-      <Button className="ml-2" onClick={() => { setScanning(!scanning); setCameraError(false); }}> {scanning ? "Tắt camera" : "Quét QR"}</Button>
-      {scanning && <CameraScanner onDetected={(token) => { setScanning(false); open.mutate({ token }); }}
-        onUnavailable={() => { setScanning(false); setCameraError(true); }} />}
-      {cameraError && <Alert className="mt-3" type="warning" showIcon title="Không mở được camera. Hãy nhập mã 6 chữ số." />}
-      {preview && <div className="mt-4 space-y-2">
-        <p>Phụ huynh <strong>{preview.name}</strong> · Hạn dùng {time(preview.expiresAt)}</p>
-        <Button type="primary" loading={send.isPending} onClick={() => send.mutate(preview)}>Gửi yêu cầu liên kết</Button>
-      </div>}
+    <Typography.Title level={2}>Gia đình</Typography.Title>
+    {error && <Alert showIcon type="error" title={getFriendlyErrorMessage(error, "Không thể tải hoặc cập nhật liên kết.")} />}
+    {canLink && flow.isSuccess && !accepting && <Alert showIcon type="info"
+      title={flow.data.v4 ? "Edunity đang tạm dừng nhận yêu cầu liên kết mới." : "Luồng liên kết bằng mã của học sinh chưa đến thời điểm mở."} />}
+    {canLink && flow.data?.v4 && <Card className="border-teal-100" title="Mã liên kết của tôi" loading={code.isPending}>
+      {invite ? <>
+        <p className="mb-4 text-slate-600">Để phụ huynh quét QR hoặc nhập mã bên dưới. Bạn xác nhận yêu cầu trước khi liên kết.</p>
+        <div className="flex flex-wrap items-start gap-5">
+          <QRCode aria-label="Mã QR liên kết gia đình" value={JSON.stringify({ v: 4, type: "EDU_FAMILY_LINK", token: invite.qrToken })} />
+          <div className="space-y-3">
+            <div>Mã nhập tay</div>
+            <strong className="block select-all text-2xl tracking-widest text-teal-900" aria-label="Mã liên kết">{invite.code}</strong>
+            <Space wrap>
+              <Button onClick={() => void copy(invite.code)}>Sao chép mã</Button>
+              {accepting && <Popconfirm title="Đổi mã liên kết?" description="Mã và QR hiện tại sẽ mất hiệu lực."
+                okText="Đổi mã" cancelText="Giữ mã" onConfirm={() => rotate.mutateAsync(invite.inviteId)}>
+                <Button loading={rotate.isPending}>Đổi mã</Button>
+              </Popconfirm>}
+            </Space>
+          </div>
+        </div>
+      </> : code.isError && <Button onClick={() => void code.refetch()}>Tải lại mã</Button>}
     </Card>}
-    <Card title="Liên kết của tôi">
-      <List loading={links.isPending} dataSource={links.data ?? []} rowKey="id" locale={{ emptyText: "Chưa có liên kết phụ huynh" }} renderItem={(link) => (
-        <List.Item actions={link.status === "PENDING" || link.status === "LINKED" ? [<Popconfirm key="remove"
-          title={link.status === "PENDING" ? "Hủy yêu cầu đang chờ?" : "Bỏ liên kết với phụ huynh này?"} onConfirm={() => remove.mutateAsync(link.id)}>
-          <Button>{link.status === "PENDING" ? "Hủy yêu cầu" : "Bỏ liên kết"}</Button>
-        </Popconfirm>] : []}>
-          <Space wrap><strong>{link.parent?.fullName}</strong><Tag>{labels[link.status]}</Tag>
-            {link.status === "LINKED" && <Tag color={link.financialVerified ? "success" : "warning"}>
-              {link.financialVerified ? "Đã xác minh quyền hoàn tiền" : "Chờ xác minh quyền hoàn tiền"}</Tag>}
-          </Space>
-        </List.Item>
-      )} />
+    <Card className="border-teal-100" title="Phụ huynh đã liên kết">
+      <List loading={links.isPending} dataSource={rows.filter(({ status }) => status === "LINKED")} rowKey="id"
+        locale={{ emptyText: "Chưa có phụ huynh đã liên kết" }} renderItem={(link) => <List.Item>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <Space wrap><strong>{link.parent?.fullName}</strong>
+              <Tag color={link.financialVerified ? "success" : "default"}>
+                {link.financialVerified ? "Đã xác minh quyền hoàn tiền" : "Chờ xác minh quyền hoàn tiền"}
+              </Tag>
+            </Space>
+            <Popconfirm title="Bỏ liên kết với phụ huynh này?" okText="Bỏ liên kết" cancelText="Giữ liên kết"
+              onConfirm={() => remove.mutateAsync(link.id)}><Button danger loading={remove.isPending}>Bỏ liên kết</Button></Popconfirm>
+          </div>
+        </List.Item>} />
     </Card>
+    <Card className="border-teal-100" title="Yêu cầu đang chờ xác nhận">
+      <List loading={links.isPending} dataSource={rows.filter(({ status }) => status === "PENDING")} rowKey="id"
+        locale={{ emptyText: "Chưa có yêu cầu đang chờ" }} renderItem={(link) => <List.Item
+          className={highlighted === link.id ? "!rounded-lg !bg-teal-50 !px-3" : ""}>
+          <div className="flex w-full flex-wrap items-center justify-between gap-3">
+            <div><strong>{link.parent?.fullName || "Tài khoản phụ huynh"}</strong>
+              {link.parentEmailMasked && <div>{link.parentEmailMasked}</div>}
+              <div className="text-sm text-slate-600">Đã gửi {time(link.createdAt)}</div>
+            </div>
+            {link.initiatedByRole === "PARENT_CLAIM" ? <Tag>Chờ học sinh xác nhận</Tag> : <Space wrap>
+              <Tag>Chờ phụ huynh xác nhận</Tag>
+              <Button onClick={() => remove.mutate(link.id)} loading={remove.isPending}>Hủy yêu cầu</Button>
+            </Space>}
+          </div>
+        </List.Item>} />
+    </Card>
+    {history.length > 0 && <Collapse defaultActiveKey={history.some(({ id }) => id === highlighted) ? ["history"] : []}
+      items={[{ key: "history", label: "Lịch sử liên kết", children: <List dataSource={history} rowKey="id" renderItem={(link) => <List.Item
+        className={highlighted === link.id ? "!rounded-lg !bg-teal-50 !px-3" : ""}>
+        <Space wrap><strong>{link.parent?.fullName || "Tài khoản phụ huynh"}</strong>
+          <Tag>{link.closedReason ? "Đã hết hạn" : link.status === "DECLINED" ? "Đã từ chối" : link.status === "REMOVED" ? "Đã bỏ liên kết" : "Đã hủy"}</Tag>
+          <span className="text-sm text-slate-600">{time(link.respondedAt || link.createdAt)}</span>
+        </Space>
+      </List.Item>} /> }]} />}
   </div>;
 }

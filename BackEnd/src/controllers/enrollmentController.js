@@ -1,7 +1,9 @@
 const enrollmentService = require("../services/enrollmentService");
+const enrollmentTransferService = require("../services/enrollmentTransferService");
 const { serializeDecimal128 } = require("../utils/serialize");
-const { ENROLLMENT_NOT_FOUND } = require("../utils/errors");
+const { ENROLLMENT_NOT_FOUND, FORBIDDEN } = require("../utils/errors");
 const { parsePaging } = require("../utils/http");
+const clock = require("../utils/clock");
 const { getPendingScholarshipUsages } = require("../services/settlementService");
 const { assertLinkedChild, notifyLinkedParents } = require("../services/familyLinkService");
 const { assertPermission } = require("../services/rolePermissionService");
@@ -109,10 +111,82 @@ const getClassAvailability = async (req, res, next) => {
   }
 };
 
+const getTransferOptions = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== "STUDENT") throw FORBIDDEN("Chỉ học viên được xem lựa chọn chuyển lớp.");
+    const data = await enrollmentTransferService.getTransferOptions(req.user.id, req.params.enrollmentId, clock.getNow());
+    res.status(200).json({ success: true, data: serializeDecimal128(data) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const confirmTransfer = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== "STUDENT") throw FORBIDDEN("Chỉ học viên được xác nhận chuyển lớp.");
+    const idempotencyKey = req.headers["idempotency-key"] || req.body?.idempotencyKey || null;
+    const data = await enrollmentTransferService.confirmTransfer(
+      req.user.id,
+      req.params.enrollmentId,
+      { targetClassId: req.body?.targetClassId, idempotencyKey },
+      clock.getNow()
+    );
+    res.status(200).json({ success: true, data: serializeDecimal128(data) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const requestCancellationRefund = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== "STUDENT") throw FORBIDDEN("Chỉ học viên được yêu cầu hoàn trả.");
+    const idempotencyKey = req.headers["idempotency-key"] || req.body?.idempotencyKey || null;
+    const data = await enrollmentTransferService.requestCancellationRefund(
+      req.user.id,
+      req.params.enrollmentId,
+      { reason: req.body?.reason, idempotencyKey },
+      clock.getNow()
+    );
+    res.status(200).json({ success: true, data: serializeDecimal128(data) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const getParentChildrenCancellationChoices = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== "PARENT") throw FORBIDDEN("Chỉ phụ huynh được truy cập.");
+    const data = await enrollmentTransferService.getParentChildrenCancellationChoices(
+      req.user.id,
+      req.params.studentId,
+      req.query || {},
+      clock.getNow()
+    );
+    res.status(200).json({ success: true, data: serializeDecimal128(data) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const getAdminEnrollmentTransfers = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== "ADMIN") throw FORBIDDEN("Chỉ Admin được truy cập.");
+    const data = await enrollmentTransferService.listAdminEnrollmentTransfers(req.query || {}, clock.getNow());
+    res.status(200).json({ success: true, data: serializeDecimal128(data) });
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   createEnrollment,
   getMyEnrollments,
   getEnrollmentById,
   cancelEnrollment,
-  getClassAvailability
+  getClassAvailability,
+  getTransferOptions,
+  confirmTransfer,
+  requestCancellationRefund,
+  getParentChildrenCancellationChoices,
+  getAdminEnrollmentTransfers,
 };

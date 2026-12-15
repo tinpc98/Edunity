@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { 
   Typography, Tabs, Tag, Button, Row, Col, Card, 
-  Modal, Form, Input, Skeleton, Alert, message, List, Popconfirm, Table, Progress,
+  Modal, Form, Input, Skeleton, Alert, message, Dropdown, DatePicker, Popconfirm, Table,
   Avatar, Empty, Tooltip
 } from 'antd';
 import { 
@@ -9,18 +9,17 @@ import {
   TeamOutlined, 
   ClockCircleOutlined, 
   EditOutlined, 
+  EllipsisOutlined,
   StarFilled, 
   SendOutlined,
   BookOutlined,
-  StopOutlined,
-  PoweroffOutlined,
   UserOutlined,
-  VideoCameraOutlined,
   MessageOutlined,
-  PaperClipOutlined,
+  DownOutlined,
+  RightOutlined,
 } from '@ant-design/icons';
 
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { ROUTES } from '../../../../routes/routePaths';
@@ -31,24 +30,31 @@ import type { UpdateClassPayload, ClassStudentRosterItem, PaymentSourceType, Sch
 import { CLASS_STATUS_LABELS, CLASS_STATUS_COLORS } from '../../../../types/class';
 import { deriveScheduleText } from '../../../../api/classAdapters';
 import type { Session } from '../../../../types/session';
-import TeacherAttendanceModal from '../../../classroom/components/TeacherAttendanceModal';
 import { 
   SESSION_STATUS_LABELS, 
   SESSION_STATUS_COLORS 
 } from '../../../../types/session';
-import { formatOpensAt, formatSessionTimeRange, JOIN_EARLY_MINUTES, roomOpensLater } from '../../../../api/sessionAdapters';
+import { formatOpensAt, formatSessionTimeRange, getTeacherRoomGate, isSessionOverdueNotHosted, JOIN_EARLY_MINUTES } from '../../../../api/sessionAdapters';
 import { useNow } from '../../../../hooks/useNow';
 import {
   getVerificationGuidanceMessage,
   useTeacherVerification,
 } from '../../../../hooks/useTeacherVerification';
 import { getFriendlyErrorMessage } from '../../../../utils/apiErrorMap';
-import { sessionPlanNotice } from '../../../../utils/classForm';
+import { classScheduleDate, sessionPlanNotice } from '../../../../utils/classForm';
 import ClassReadinessCard from '../../../../components/common/ClassReadinessCard';
 import ClassRecommendationStatusCard from '../../../../components/common/ClassRecommendationStatusCard';
-import SessionMaterials from '../../../../components/common/SessionMaterials';
 import AiSessionTools from '../../../ai-assist/AiSessionTools';
 import AiCourseCommentButton from '../../../ai-assist/AiCourseCommentButton';
+import TeacherAssignmentsTab from '../../../learning/TeacherAssignmentsTab';
+import TeacherAssessmentsTab from '../../../learning/TeacherAssessmentsTab';
+import TeacherEvaluationsTab from '../../../learning/TeacherEvaluationsTab';
+import TeacherGradebookTab from '../../../learning/TeacherGradebookTab';
+import { usePermissions } from '../../../family/permissions';
+import { learningApi, learningKeys } from '../../../learning/learningApi';
+import { evaluationKeys, sessionEvaluationApi } from '../../../learning/sessionEvaluationApi';
+import { useAuthStore } from '../../../../stores/auth.store';
+import { formatSessionHeading, partitionTeacherSessions, sessionErrorMessage } from './sessionListHelpers';
 import ClassConfigForm from '../components/ClassConfigForm';
 import EndSessionModal from '../../../../components/common/EndSessionModal';
 import ClassEnrollmentPolicyCard from '../../../../components/common/ClassEnrollmentPolicyCard';
@@ -56,25 +62,27 @@ import { CLASS_FORM_DEFAULTS, classFormPayload, planBlocker, useClassPlan } from
 
 const { Title, Text, Paragraph } = Typography;
 
-// Scheduling rules enforced by the backend (C02-C04), in the teacher's language
-const SESSION_ERROR_MESSAGES: Record<string, string> = {
-  SESSION_TIME_CONFLICT: "Thời gian buổi học bị trùng với một buổi học khác của bạn.",
-  SESSION_IN_PAST: "Không thể xếp buổi học vào thời điểm đã qua.",
-  RESCHEDULE_REQUIRED: "Lớp đã mở tuyển sinh: muốn đổi giờ hoặc hủy buổi học, hãy gửi yêu cầu dời lịch để quản trị viên duyệt.",
-  SESSION_OUT_OF_CLASS_RANGE: "Buổi học phải nằm trong thời gian khai giảng - kết thúc của lớp.",
-};
-const sessionErrorMessage = (err: any, fallback: string) =>
-  SESSION_ERROR_MESSAGES[err?.code] || err?.message || fallback;
-
 export default function TeacherClassDetailPage() {
   const { classId } = useParams<{ classId: string }>();
+  const { can } = usePermissions();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { isVerified, verificationStatus } = useTeacherVerification();
   const lockTooltip = getVerificationGuidanceMessage(verificationStatus);
 
-  const [activeTab, setActiveTab] = useState('overview');
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab');
+  const activeTab = tab && ['sessions', 'students', 'assignments', 'assessments',
+    ...(can('teacher.evaluation') ? ['evaluations'] : []), ...(can('teacher.gradebook') ? ['gradebook'] : []),
+    'overview',
+  ].includes(tab) ? tab : 'sessions';
   const now = useNow(30_000);
+  const viewerId = useAuthStore((state) => state.user?.userId);
+  const sessionSummaries = useQuery({ queryKey: [...learningKeys, 'session-summaries', classId, viewerId],
+    queryFn: () => learningApi.sessionSummaries(classId!), enabled: Boolean(classId && activeTab === 'sessions'), retry: false });
+  const evaluationSummary = useQuery({ queryKey: [...evaluationKeys, 'teacher-summary', classId],
+    queryFn: () => sessionEvaluationApi.getClassSummary(classId!, 'teacher'),
+    enabled: Boolean(classId && activeTab === 'sessions' && can('teacher.evaluation')), retry: false });
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editForm] = Form.useForm();
   const [editSchedule, setEditSchedule] = useState<ScheduleEntry[]>([]);
@@ -113,9 +121,6 @@ export default function TeacherClassDetailPage() {
 
   // Session management state
 
-  // Attendance state
-  const [attendanceSession, setAttendanceSession] = useState<Session | null>(null);
-
   // 1. Fetch Class Detail via React Query
   const { 
     data: cls, 
@@ -134,6 +139,14 @@ export default function TeacherClassDetailPage() {
 
   // Conditions still to meet, for a class that is not open yet
   const editPlan = useClassPlan(editForm, editSchedule, classId, cls?.standardSessionCount);
+  const isEditableStatus = cls?.status === 'DRAFT' || cls?.status === 'NEED_CHANGES';
+  const policyQuery = useQuery({
+    queryKey: classKeys.teacherPolicy(),
+    queryFn: () => classService.getTeacherEnrollmentPolicy(),
+    enabled: Boolean(isVerified && isEditableStatus),
+    staleTime: 60_000,
+  });
+  const policyConfig = policyQuery.data;
   const showReadiness = ['DRAFT', 'NEED_CHANGES', 'PENDING_APPROVAL'].includes(cls?.status ?? '');
   const readinessQuery = useQuery({
     queryKey: classKeys.teacherReadiness(classId!),
@@ -186,7 +199,16 @@ export default function TeacherClassDetailPage() {
 
   // Renaming a session: only its title changes, its time stays as planned
   const [renamingSession, setRenamingSession] = useState<Session | null>(null);
-  const [materialsSession, setMaterialsSession] = useState<Session | null>(null);
+  const [historyExpanded, setHistoryExpanded] = useState<boolean | null>(null);
+  const [reschedulingSession, setReschedulingSession] = useState<Session | null>(null);
+  const rescheduleMutation = useMutation({
+    mutationFn: ({ id, range, reason }: { id: string; range: [dayjs.Dayjs, dayjs.Dayjs]; reason: string }) =>
+      sessionService.requestSessionReschedule(id, { proposedStartDatetime: range[0].toISOString(), proposedEndDatetime: range[1].toISOString(), reason }),
+    onSuccess: () => {
+      setReschedulingSession(null);
+      message.success('Đã gửi đề xuất đổi lịch để quản trị viên xét duyệt.');
+    },
+  });
   const [sessionTitle, setSessionTitle] = useState('');
   const renameSessionMutation = useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) => sessionService.updateSession(id, { title }),
@@ -246,23 +268,33 @@ export default function TeacherClassDetailPage() {
   const isClassActiveForLive = isVerified && (cls.status === 'OPEN' || cls.status === 'IN_PROGRESS');
   const scheduleDisplay = cls.schedule.length ? deriveScheduleText(cls.schedule) : 'Chưa thiết lập';
   const recruiting = cls.status === 'OPEN' && Boolean(cls.enrollmentPolicy);
-  const displayCount = recruiting ? cls.enrollmentPolicy?.confirmedCount : cls.enrolledCount;
-  const progressPercent = cls.capacity > 0 
-    ? Math.min(100, Math.round((cls.enrolledCount / cls.capacity) * 100))
-    : 0;
+  const confirmedSeats = cls.enrollmentPolicy?.confirmedCount ?? cls.confirmedCount ?? 0;
+  const reservedSeats = cls.enrollmentPolicy?.reservedCount ?? cls.reservedCount ?? 0;
+  const displayCount = recruiting ? confirmedSeats : cls.enrolledCount;
+  const needsV4DraftUpgrade = Boolean(
+    isEditable &&
+      policyConfig?.v4PolicyEnabled &&
+      (cls.minimumEnrollment !== policyConfig.limits.PAID.minimumEnrollment ||
+        cls.capacity < (cls.classType === 'FREE' ? policyConfig.limits.FREE.minCapacity : policyConfig.limits.PAID.minCapacity) ||
+        (policyConfig.limits[cls.classType]?.maxCapacity != null &&
+          cls.capacity > policyConfig.limits[cls.classType].maxCapacity!))
+  );
 
   const handleOpenEdit = () => {
     const planned = (cls.sessions || []).filter((session) => session.status !== 'CANCELLED').length;
+    const v4TargetMin = policyConfig?.v4PolicyEnabled
+      ? policyConfig.limits[cls.classType].minimumEnrollment
+      : undefined;
     editForm.setFieldsValue({
       className: cls.className,
       classType: cls.classType,
       description: cls.description,
       capacity: cls.capacity,
-      minimumEnrollment: cls.minimumEnrollment ?? undefined,
+      minimumEnrollment: v4TargetMin ?? cls.minimumEnrollment ?? undefined,
       price: cls.price,
-      enrollmentStart: cls.enrollmentStart ? dayjs(cls.enrollmentStart) : null,
-      enrollmentEnd: cls.enrollmentEnd ? dayjs(cls.enrollmentEnd) : null,
-      startDate: cls.startDate ? dayjs(cls.startDate) : null,
+      enrollmentStart: cls.enrollmentStart ? classScheduleDate(cls.enrollmentStart) : null,
+      enrollmentEnd: cls.enrollmentEnd ? classScheduleDate(cls.enrollmentEnd) : null,
+      startDate: cls.startDate ? classScheduleDate(cls.startDate) : null,
       sessionCount: planned || CLASS_FORM_DEFAULTS.sessionCount,
     });
     setEditSchedule(cls.schedule);
@@ -288,6 +320,15 @@ export default function TeacherClassDetailPage() {
   // ---------------- Tab 1: Overview ----------------
   const renderOverview = () => (
     <div className="flex flex-col gap-6 mt-6">
+      {needsV4DraftUpgrade && (
+        <Alert
+          type="warning"
+          showIcon
+          className="rounded-xl border-amber-300 bg-amber-50"
+          message="Cần cập nhật sĩ số lớp trước khi gửi duyệt"
+          description="Lớp đang sử dụng mức sĩ số cũ. Bấm Chỉnh sửa lớp để đặt sĩ số tối thiểu 5 học viên và sĩ số tối đa 5–20 (lớp có phí) hoặc 5–35 (lớp miễn phí) trước khi gửi Admin duyệt."
+        />
+      )}
       {showReadiness && (
         <ClassReadinessCard
           readiness={readinessQuery.data}
@@ -307,17 +348,17 @@ export default function TeacherClassDetailPage() {
         <Col xs={12} md={6}>
           <Card className="rounded-2xl shadow-sm border-gray-100 bg-white">
             <div className="flex justify-between items-start mb-2">
-              <Text className="text-gray-500 text-xs font-bold uppercase tracking-wider">{recruiting ? 'Chỗ đã đăng ký hoặc đang giữ' : 'Sĩ số lớp'}</Text>
+              <Text className="text-gray-500 text-xs font-bold uppercase tracking-wider">{recruiting ? 'Đã xác nhận / Tối đa' : 'Sĩ số lớp'}</Text>
               <div className="w-8 h-8 rounded bg-teal-50 flex items-center justify-center text-teal-500">
                 <TeamOutlined />
               </div>
             </div>
             <div className="flex items-end gap-2 mb-2">
-              <Title level={2} className="!text-2xl !m-0 text-gray-900">{cls.enrolledCount}</Title>
+              <Title level={2} className="!text-2xl !m-0 text-gray-900">{displayCount}</Title>
               <span className="text-gray-500 text-lg mb-1">/ {cls.capacity}</span>
             </div>
-            <div className="flex items-center justify-between text-xs font-medium">
-              <span className="text-teal-600 font-semibold">{progressPercent}% Đầy chỗ</span>
+            <div className="flex items-center justify-between text-xs font-medium gap-2 flex-wrap">
+              <span className="text-amber-600 font-semibold">Giữ chỗ: {reservedSeats}</span>
               <span className="text-gray-500">Còn {cls.seatsLeft} chỗ</span>
             </div>
           </Card>
@@ -327,8 +368,8 @@ export default function TeacherClassDetailPage() {
           <Card className="rounded-2xl shadow-sm border-gray-100 bg-white">
             <div className="flex justify-between items-start mb-2">
               <Text className="text-gray-500 text-xs font-bold uppercase tracking-wider">Loại hình</Text>
-              <div className="w-8 h-8 rounded bg-emerald-50 flex items-center justify-center text-emerald-600 font-bold text-xs">
-                {cls.classType}
+              <div className="px-2.5 py-0.5 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-700 font-semibold text-xs whitespace-nowrap">
+                {classTypeLabel}
               </div>
             </div>
             <div className="flex items-end gap-2 mb-2">
@@ -419,252 +460,177 @@ export default function TeacherClassDetailPage() {
 
   // ---------------- Tab 2: Sessions List ----------------
   const sessionsList = (cls.sessions || []) as Session[];
-  const countedSessions = sessionsList.filter((session) => session.status !== 'CANCELLED').length;
-  const completedCount = sessionsList.filter((session) => session.status === 'COMPLETED').length;
-  const progressOfTeaching = countedSessions ? Math.round((completedCount / countedSessions) * 100) : 0;
+  const { upcoming: upcomingSessions, history: historySessions, nearestUpcomingId } = partitionTeacherSessions(sessionsList, now);
+  const showHistory = historyExpanded ?? (upcomingSessions.length === 0 || historySessions.length <= 3);
+  const summariesById = new Map(sessionSummaries.data?.sessions.map((session) => [session.id, session]));
+  const evaluationsById = new Map(evaluationSummary.data?.sessions.map((session) => [session.sessionId, session]));
+  const classTypeLabel = cls.classType === 'FREE' ? 'Miễn phí' : 'Có học phí';
   // Same rule as the Backend: a scheduled session of a class that is not waiting for approval or closed
   const canRenameSessions = isVerified && !['PENDING_APPROVAL', 'REJECTED', 'COMPLETED', 'CANCELLED'].includes(cls.status);
-  // Materials can be added before approval too, and after a session took place
-  const canManageMaterials = isVerified && !['REJECTED', 'COMPLETED', 'CANCELLED'].includes(cls.status);
+
+  const renderSessionCard = (session: Session, number: number) => {
+    const scheduled = session.status === 'SCHEDULED';
+    const live = session.status === 'IN_PROGRESS';
+    const completed = session.status === 'COMPLETED';
+    const cancelled = session.status === 'CANCELLED';
+    const roomGate = getTeacherRoomGate(session, now);
+    const overdueNotHosted = isSessionOverdueNotHosted(session, now);
+    const canEnterRoom = scheduled || live || session.status === 'WAITING' || (session.status === 'INTERRUPTED' && session.roomState !== 'ENDED');
+    const opensAt = roomGate.opensAt;
+    const timing = formatSessionTimeRange(session.startDatetime, session.endDatetime);
+    const heading = formatSessionHeading(number, session.title);
+    const displayLabel = heading ? `Buổi ${number} · ${heading}` : `Buổi ${number}`;
+    const isNearestUpcoming = session.id === nearestUpcomingId;
+    const summary = summariesById.get(session.id);
+    const evaluation = evaluationsById.get(session.id);
+    const menuItems = [
+      ...(canRenameSessions && scheduled ? [{ key: 'rename', label: 'Đổi tên', onClick: () => {
+        setRenamingSession(session);
+        setSessionTitle(session.title || '');
+      } }] : []),
+      ...(isClassActiveForLive && scheduled && can('teacher.schedule') ? [{
+        key: 'reschedule', label: 'Đề xuất đổi lịch', onClick: () => {
+          rescheduleMutation.reset();
+          setReschedulingSession(session);
+        },
+      }] : []),
+      ...(isClassActiveForLive && live ? [{ key: 'end', label: 'Kết thúc buổi', danger: true,
+        onClick: () => setEndingSessionId(session.id) }] : []),
+      ...(isClassActiveForLive && scheduled ? [{ key: 'cancel', label: 'Hủy buổi', danger: true, onClick: () => {
+        Modal.confirm({
+          title: 'Hủy buổi học',
+          content: 'Học viên sẽ thấy buổi học ở trạng thái Đã hủy.',
+          okText: 'Hủy buổi',
+          cancelText: 'Đóng',
+          okButtonProps: { danger: true },
+          onOk: () => cancelSessionMutation.mutateAsync(session.id),
+        });
+      } }] : []),
+    ];
+
+    return <Card key={session.id} size="small"
+      className={`min-w-0 rounded-2xl shadow-2xs transition-colors ${live ? 'border-teal-400 bg-teal-50/40' : isNearestUpcoming ? 'border-teal-300 bg-teal-50/20' : 'border-teal-100 bg-white'}`}
+      styles={{ body: { padding: '14px 16px' } }}>
+      <section aria-label={displayLabel}>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="inline-flex items-center rounded-md bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-800 border border-teal-100">
+                Buổi {number}
+              </span>
+              {heading && <Title level={5} className="!m-0 !text-[15px] !font-semibold text-slate-900 break-words">{heading}</Title>}
+              <Tag className="!m-0" color={overdueNotHosted ? 'volcano' : SESSION_STATUS_COLORS[session.status]}>
+                {overdueNotHosted ? 'Quá giờ — chưa tổ chức' : (SESSION_STATUS_LABELS[session.status] || session.status)}
+              </Tag>
+              {isNearestUpcoming && !live && (
+                <Tag className="!m-0 border-teal-200 bg-teal-50 text-teal-700">Buổi gần nhất</Tag>
+              )}
+            </div>
+            <p className="mb-0 mt-1 text-xs sm:text-sm text-slate-600">
+              {session.startDatetime ? new Date(session.startDatetime).toLocaleDateString('vi-VN') : 'Chưa có lịch'} · {timing}
+            </p>
+          </div>
+          {menuItems.length > 0 && <Dropdown menu={{ items: menuItems }} trigger={['click']}>
+            <Button size="small" aria-label={`Thao tác buổi ${number}`} icon={<EllipsisOutlined />} />
+          </Dropdown>}
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Tag className="!m-0 border-teal-100 bg-teal-50/50 text-teal-800">{summary?.materialsCount ?? session.contents?.filter((item) => item.type === 'MATERIAL').length ?? 0} tài liệu</Tag>
+            <Tag className="!m-0 border-slate-200 bg-slate-50 text-slate-700">{summary?.assignmentsCount ?? '—'} bài tập</Tag>
+            <Tag className="!m-0 border-slate-200 bg-slate-50 text-slate-700">{summary?.assessmentsCount ?? '—'} bài kiểm tra</Tag>
+            {can('teacher.evaluation') && !cancelled && !overdueNotHosted && <Tag className="!m-0" color={evaluation?.completed ? 'green' : 'default'}>
+              {evaluation ? `Đã đánh giá ${evaluation.evaluatedCount}/${evaluation.eligibleCount}`
+                : completed ? 'Chưa đánh giá' : 'Đánh giá sau buổi'}
+            </Tag>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canEnterRoom && (isClassActiveForLive && roomGate.canEnter
+              ? <Link className="rounded-lg bg-teal-700 px-3 py-1 text-xs font-semibold text-white hover:bg-teal-800 hover:text-white transition-colors"
+                to={`/classroom/${session.id}`}>{live ? 'Vào lớp (LIVE)' : 'Vào lớp học'}</Link>
+              : <Tooltip title={!isVerified ? lockTooltip : !isClassActiveForLive
+                ? 'Lớp học cần được Quản trị viên phê duyệt và mở hoạt động trước khi vào phòng học trực tuyến.'
+                : roomGate.expired
+                  ? 'Buổi học đã quá thời gian giảng dạy nên phòng học đã đóng.'
+                  : `Phòng học mở ${JOIN_EARLY_MINUTES} phút trước giờ học.`}>
+                <Button type="primary" size="small" disabled>{roomGate.expired
+                  ? 'Đã quá giờ'
+                  : live
+                    ? 'Vào lớp (LIVE)'
+                    : isClassActiveForLive && opensAt
+                      ? `Mở lúc ${formatOpensAt(opensAt)}`
+                      : 'Vào lớp học'}</Button>
+              </Tooltip>)}
+            {isVerified && !cancelled && <AiSessionTools sessionId={session.id} sessionLabel={displayLabel} completed={completed} />}
+            <Link
+              to={`/teacher/classes/${cls.id}/sessions/${session.id}`}
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-teal-500 hover:text-teal-700 transition-colors"
+            >
+              Xem chi tiết
+            </Link>
+          </div>
+        </div>
+      </section>
+    </Card>;
+  };
 
   const renderSessions = () => (
-    <div className="mt-6 flex flex-col gap-6">
-      {/* Teaching progress and the weekly schedule */}
-      <Card className="rounded-2xl border border-gray-100 shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-          <div>
-            <Title level={4} className="!text-base !m-0">Tiến độ giảng dạy</Title>
-            <Text className="text-gray-500 text-sm">
-              <CalendarOutlined className="mr-1" />
-              Lịch học: <strong className="text-gray-800">{scheduleDisplay}</strong>
-              {cls.startDate && cls.endDate &&
-                ` · ${new Date(cls.startDate).toLocaleDateString('vi-VN')} – ${new Date(cls.endDate).toLocaleDateString('vi-VN')}`}
-            </Text>
-          </div>
-        </div>
-        <div className="flex items-end justify-between mt-4 mb-1">
-          <div>
-            <span className="text-2xl font-bold text-gray-900">{completedCount}/{countedSessions}</span>
-            <span className="ml-2 text-gray-500">buổi đã hoàn thành</span>
-          </div>
-          <span className="font-semibold text-gray-800">{progressOfTeaching}%</span>
-        </div>
-        <Progress percent={progressOfTeaching} showInfo={false} strokeColor="#0d9488" aria-label="Tiến độ giảng dạy" />
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
-          <div>
-            <div className="text-sm text-gray-500">Đã hoàn thành</div>
-            <div className="text-xl font-bold text-emerald-600">{completedCount}</div>
-          </div>
-          <div>
-            <div className="text-sm text-gray-500">Sắp diễn ra</div>
-            <div className="text-xl font-bold text-gray-900">{countedSessions - completedCount}</div>
-          </div>
-          <div>
-            <div className="text-sm text-gray-500">Đã hủy</div>
-            <div className="text-xl font-bold text-gray-500">{sessionsList.length - countedSessions}</div>
-          </div>
-        </div>
-        <Text className="text-gray-500 text-sm block mt-4">
-          Buổi học được tạo tự động theo lịch học. Bạn có thể đổi tên từng buổi.
-          {isEditable && ' Muốn đổi ngày giờ, hãy bấm "Chỉnh sửa lớp" và cập nhật lịch học.'}
-        </Text>
-      </Card>
-
+    <div className="mt-3 flex flex-col gap-5">
       {sessionsList.length === 0 ? (
-        <Card className="rounded-2xl text-center py-16 border-dashed border-gray-300">
-          <ClockCircleOutlined className="text-5xl text-gray-300 mb-4" />
+        <Card className="rounded-2xl text-center py-12 border-dashed border-teal-200 bg-white">
+          <ClockCircleOutlined className="text-4xl text-teal-300 mb-3" />
           <Title level={4} className="!text-base text-gray-700 !mb-2">Chưa có buổi học nào</Title>
-          <Paragraph className="text-gray-500 text-sm max-w-md mx-auto mb-6">
+          <Paragraph className="text-gray-500 text-sm max-w-md mx-auto mb-0">
             Buổi học sẽ được tạo tự động khi lớp có lịch học hàng tuần, ngày khai giảng và ngày kết thúc.
             {isEditable && ' Bấm "Chỉnh sửa lớp" để bổ sung.'}
           </Paragraph>
         </Card>
       ) : (
-        <List
-          dataSource={sessionsList}
-          renderItem={(session: Session, index: number) => {
-            const isScheduled = session.status === 'SCHEDULED';
-            const isInProgress = session.status === 'IN_PROGRESS';
-            // WAITING = Teacher already in the room but not started; INTERRUPTED = Teacher can return and resume
-            const canEnterRoom = isScheduled || isInProgress || session.status === 'WAITING' || session.status === 'INTERRUPTED';
-            const isCompleted = session.status === 'COMPLETED';
-            const isCancelled = session.status === 'CANCELLED';
-            const opensAt = roomOpensLater(session, now);
-
-            return (
-              <Card 
-                key={session.id || index} 
-                className={`rounded-2xl border transition-all mb-3.5 shadow-2xs hover:shadow-xs ${
-                  isInProgress ? 'border-amber-300 bg-amber-50/20' : 'border-gray-200 bg-white'
-                }`}
-              >
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div className="flex items-start gap-4">
-                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-base shrink-0 ${
-                      isInProgress 
-                        ? 'bg-amber-100 text-amber-700' 
-                        : isCompleted 
-                        ? 'bg-emerald-100 text-emerald-700' 
-                        : isCancelled 
-                        ? 'bg-gray-100 text-gray-400' 
-                        : 'bg-teal-50 text-teal-600'
-                    }`}>
-                      {index + 1}
-                    </div>
-
-                    <div>
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <Title level={5} className="!m-0 text-gray-900 font-semibold">
-                          {session.title || `Buổi học ${index + 1}`}
-                        </Title>
-                        <Tag color={SESSION_STATUS_COLORS[session.status]} className="font-bold rounded-md">
-                          {SESSION_STATUS_LABELS[session.status] || session.status}
-                        </Tag>
-                      </div>
-
-                      {session.description && (
-                        <Text className="text-gray-500 text-xs block mt-1 line-clamp-2">
-                          {session.description}
-                        </Text>
-                      )}
-
-                      <div className="flex items-center gap-4 text-xs text-gray-500 mt-2 flex-wrap">
-                        <span className="flex items-center gap-1 font-medium text-gray-700">
-                          <CalendarOutlined className="text-teal-500" />
-                          {session.startDatetime ? new Date(session.startDatetime).toLocaleDateString('vi-VN') : '-'}
-                        </span>
-                        <span>•</span>
-                        <span className="flex items-center gap-1 font-medium text-gray-700">
-                          <ClockCircleOutlined className="text-teal-500" />
-                          {formatSessionTimeRange(session.startDatetime, session.endDatetime)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Actions per session */}
-                  <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
-                    {/* Join Classroom button if SCHEDULED or IN_PROGRESS */}
-                    {canEnterRoom && (
-                      isClassActiveForLive && !opensAt ? (
-                        <Link to={`/classroom/${session.id}`}>
-                          <Button
-                            type="primary"
-                            size="small"
-                            icon={<VideoCameraOutlined />}
-                            className="bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold"
-                          >
-                            {isInProgress ? "Vào lớp (LIVE)" : "Vào lớp"}
-                          </Button>
-                        </Link>
-                      ) : (
-                        <Tooltip
-                          title={
-                            !isVerified
-                              ? lockTooltip
-                              : !isClassActiveForLive
-                              ? "Lớp học cần được Quản trị viên phê duyệt và mở hoạt động trước khi vào phòng học trực tuyến."
-                              : `Phòng học mở ${JOIN_EARLY_MINUTES} phút trước giờ học.`
-                          }
-                        >
-                          <Button
-                            type="primary"
-                            size="small"
-                            disabled
-                            icon={<VideoCameraOutlined />}
-                            className="rounded-lg text-xs font-semibold"
-                          >
-                            {isInProgress ? "Vào lớp (LIVE)" : isClassActiveForLive && opensAt ? `Mở lúc ${formatOpensAt(opensAt)}` : "Vào lớp"}
-                          </Button>
-                        </Tooltip>
-                      )
-                    )}
-
-                    {!isCancelled && (
-                      <Button
-                        size="small"
-                        icon={<PaperClipOutlined />}
-                        aria-label={`Tài liệu ${session.title || `buổi ${index + 1}`}`}
-                        onClick={() => setMaterialsSession(session)}
-                        className="rounded-lg text-xs"
-                      >
-                        Tài liệu ({(session.contents || []).length})
-                      </Button>
-                    )}
-
-                    {isVerified && !isCancelled && session.id && (
-                      <AiSessionTools sessionId={session.id} sessionLabel={session.title || `Buổi ${index + 1}`} completed={isCompleted} />
-                    )}
-
-                    {canRenameSessions && isScheduled && (
-                      <Button
-                        size="small"
-                        icon={<EditOutlined />}
-                        aria-label={`Đổi tên ${session.title || `buổi ${index + 1}`}`}
-                        onClick={() => {
-                          setRenamingSession(session);
-                          setSessionTitle(session.title || '');
-                        }}
-                        className="rounded-lg text-xs"
-                      >
-                        Đổi tên
-                      </Button>
-                    )}
-
-                    {isVerified && (isInProgress || isCompleted || session.roomState === 'ENDED') && (
-                      <Button
-                        size="small"
-                        icon={<TeamOutlined />}
-                        onClick={() => setAttendanceSession(session)}
-                        className="rounded-lg text-xs"
-                      >
-                        Điểm danh
-                      </Button>
-                    )}
-
-
-                    {/* End session button if IN_PROGRESS */}
-                    {isClassActiveForLive && isInProgress && (
-                      <Button
-                        size="small"
-                        danger
-                        icon={<PoweroffOutlined />}
-                        loading={endSessionMutation.isPending}
-                        onClick={() => setEndingSessionId(session.id)}
-                        className="rounded-lg text-xs font-semibold"
-                      >
-                        Kết thúc buổi
-                      </Button>
-                    )}
-
-                    {/* Cancel session if SCHEDULED */}
-                    {isClassActiveForLive && isScheduled && (
-                      <Popconfirm
-                        title="Hủy buổi học"
-                        description="Bạn có chắc chắn muốn hủy buổi học này không? Học viên sẽ thấy trạng thái Đã hủy."
-                        onConfirm={() => cancelSessionMutation.mutate(session.id)}
-                        okText="Hủy buổi"
-                        cancelText="Đóng"
-                        okButtonProps={{ loading: cancelSessionMutation.isPending, danger: true }}
-                      >
-                        <Button
-                          size="small"
-                          danger
-                          icon={<StopOutlined />}
-                          loading={cancelSessionMutation.isPending}
-                          className="rounded-lg text-xs"
-                        >
-                          Hủy
-                        </Button>
-                      </Popconfirm>
-                    )}
-
-                  </div>
-                </div>
+        <>
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <Text className="text-xs font-bold uppercase tracking-wider text-teal-800">
+                Buổi học hiện tại và sắp tới ({upcomingSessions.length})
+              </Text>
+            </div>
+            {upcomingSessions.length === 0 ? (
+              <Card size="small" className="rounded-2xl border-dashed border-slate-200 bg-slate-50/50 text-center py-4">
+                <Text className="text-sm text-slate-500">Không còn buổi học nào sắp diễn ra.</Text>
               </Card>
-            );
-          }}
-        />
+            ) : (
+              <div className="flex flex-col gap-3">
+                {upcomingSessions.map(({ session, sessionNumber }) => renderSessionCard(session, sessionNumber))}
+              </div>
+            )}
+          </div>
+
+          {historySessions.length > 0 && (
+            <div className="flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() => setHistoryExpanded(!showHistory)}
+                aria-expanded={showHistory}
+                className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2 text-left hover:bg-slate-100/80 transition-colors"
+              >
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Lịch sử buổi học ({historySessions.length})
+                </span>
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-teal-700">
+                  {showHistory ? (
+                    <>Thu gọn <DownOutlined /></>
+                  ) : (
+                    <>Mở rộng <RightOutlined /></>
+                  )}
+                </span>
+              </button>
+              {showHistory && (
+                <div className="flex flex-col gap-3">
+                  {historySessions.map(({ session, sessionNumber }) => renderSessionCard(session, sessionNumber))}
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -864,7 +830,7 @@ export default function TeacherClassDetailPage() {
           <Title level={2} className="!text-2xl !m-0 mb-3 text-gray-900">{cls.className}</Title>
           <div className="flex flex-wrap items-center gap-3">
             <Tag color={cls.classType === 'PAID' ? 'cyan' : 'green'} className="!m-0 px-2.5 py-0.5 rounded font-bold">
-              {cls.classType}
+              {classTypeLabel}
             </Tag>
             <Tag color={CLASS_STATUS_COLORS[cls.status]} className="!m-0 px-2.5 py-0.5 rounded font-bold">
               {CLASS_STATUS_LABELS[cls.status] || cls.status}
@@ -932,13 +898,73 @@ export default function TeacherClassDetailPage() {
 
       <Tabs
         activeKey={activeTab}
-        onChange={setActiveTab}
+        onChange={(key) => setParams({ tab: key })}
        
         className="font-medium"
         items={[
-          { key: 'overview', label: `Tổng quan`, children: renderOverview() },
           { key: 'sessions', label: `Buổi học (${sessionsList.length})`, children: renderSessions() },
           { key: 'students', label: `Học viên (${students.length})`, children: renderStudents() },
+          {
+            key: 'assignments',
+            label: `Bài tập`,
+            children: (
+              <TeacherAssignmentsTab
+                key={params.get('assignmentId') ?? 'assignments'}
+                initialAssignmentId={params.get('assignmentId')}
+                classId={cls.id}
+                classStatus={cls.status}
+                sessions={sessionsList.map((s) => ({
+                  id: s.id,
+                  title: s.title,
+                  sessionNumber: s.sessionNumber,
+                  status: s.status,
+                }))}
+                canManage={isVerified}
+              />
+            ),
+          },
+          {
+            key: 'assessments',
+            label: `Kiểm tra`,
+            children: (
+              <TeacherAssessmentsTab
+                key={params.get('assessmentId') ?? 'assessments'}
+                initialAssessmentId={params.get('assessmentId')}
+                classId={cls.id}
+                classStatus={cls.status}
+                sessions={sessionsList.map((s) => ({
+                  id: s.id,
+                  title: s.title,
+                  sessionNumber: s.sessionNumber,
+                  status: s.status,
+                }))}
+                canManage={isVerified}
+              />
+            ),
+          },
+          ...(can('teacher.evaluation') ? [{
+            key: 'evaluations',
+            label: `Đánh giá`,
+            children: (
+              <TeacherEvaluationsTab
+                key={params.get('sessionId') ?? 'evaluations'}
+                initialSessionId={params.get('sessionId')}
+                classId={cls.id}
+                canManage={isVerified}
+              />
+            ),
+          }] : []),
+          ...(can('teacher.gradebook') ? [{
+            key: 'gradebook',
+            label: `Bảng điểm`,
+            children: (
+              <TeacherGradebookTab
+                classId={cls.id}
+                canManage={isVerified}
+              />
+            ),
+          }] : []),
+          { key: 'overview', label: `Tổng quan`, children: renderOverview() },
         ]}
       />
 
@@ -958,9 +984,27 @@ export default function TeacherClassDetailPage() {
         forceRender
       >
         <div className="mt-4">
-          <ClassConfigForm form={editForm} schedule={editSchedule} onScheduleChange={setEditSchedule} plan={editPlan}
-            lockClassType createdOn={cls.createdAt ? dayjs(cls.createdAt) : undefined} managedEnrollment={cls.minimumEnrollment != null}
-            standardSessionCount={cls.standardSessionCount} />
+          {needsV4DraftUpgrade && (
+            <Alert
+              type="info"
+              showIcon
+              className="mb-4 rounded-xl"
+              message="Áp dụng quy định sĩ số mới khi lưu"
+              description="Sĩ số tối thiểu sẽ cố định là 5 học viên. Kiểm tra lại sĩ số tối đa (5–20 cho lớp trả phí, 5–35 cho lớp miễn phí) trước khi lưu."
+            />
+          )}
+          <ClassConfigForm
+            form={editForm}
+            schedule={editSchedule}
+            onScheduleChange={setEditSchedule}
+            plan={editPlan}
+            lockClassType
+            createdOn={cls.createdAt ? classScheduleDate(cls.createdAt) : undefined}
+            managedEnrollment={cls.minimumEnrollment != null}
+            standardSessionCount={cls.standardSessionCount}
+            policyConfig={policyConfig}
+            classPolicyVersion={cls.enrollmentPolicyVersion}
+          />
         </div>
       </Modal>
 
@@ -993,26 +1037,19 @@ export default function TeacherClassDetailPage() {
         />
       </Modal>
 
-      <Modal
-        title={`Tài liệu: ${materialsSession?.title || ''}`}
-        open={Boolean(materialsSession)}
-        onCancel={() => setMaterialsSession(null)}
-        footer={null}
-        destroyOnHidden
-        width={640}
-      >
-        {materialsSession && <SessionMaterials sessionId={materialsSession.id} canManage={canManageMaterials} />}
-      </Modal>
-
-      {attendanceSession && (
-        <TeacherAttendanceModal
-          open
-          sessionId={attendanceSession.id}
-          sessionTitle={attendanceSession.title}
-          isSessionActive={attendanceSession.status === 'IN_PROGRESS'}
-          onClose={() => setAttendanceSession(null)}
-        />
-      )}
+      {reschedulingSession && <Modal open title={`Đề xuất đổi lịch · ${reschedulingSession.title}`} footer={null}
+        onCancel={() => !rescheduleMutation.isPending && setReschedulingSession(null)}>
+        <Form layout="vertical" onFinish={({ range, reason }) => rescheduleMutation.mutate({ id: reschedulingSession.id, range, reason })}>
+          <Form.Item name="range" label="Giờ bắt đầu và kết thúc mới" rules={[{ required: true, message: 'Chọn thời gian đề xuất.' }]}>
+            <DatePicker.RangePicker showTime format="DD/MM/YYYY HH:mm" className="w-full" />
+          </Form.Item>
+          <Form.Item name="reason" label="Lý do" rules={[{ required: true, whitespace: true, message: 'Nhập lý do đổi lịch.' }]}>
+            <Input.TextArea rows={3} maxLength={500} />
+          </Form.Item>
+          {rescheduleMutation.error && <Alert className="mb-3" type="error" showIcon title={sessionErrorMessage(rescheduleMutation.error, 'Không thể gửi đề xuất đổi lịch.')} />}
+          <Button type="primary" htmlType="submit" loading={rescheduleMutation.isPending}>Gửi đề xuất</Button>
+        </Form>
+      </Modal>}
     </div>
   );
 }

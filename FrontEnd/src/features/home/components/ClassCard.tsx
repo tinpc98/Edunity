@@ -31,6 +31,8 @@ export default function ClassCard({
     schedule,
     seatsLeft,
     capacity,
+    confirmedCount,
+    minimumEnrollment,
   } = classItem;
 
   const nearlyFull = seatsLeft <= 3;
@@ -112,6 +114,7 @@ export default function ClassCard({
             <span>
               {nearlyFull && seatsLeft > 0 && "Sắp đầy • "}
               Còn {seatsLeft}/{capacity} chỗ
+              {minimumEnrollment != null && ` · Đã XN ${confirmedCount ?? 0}/${minimumEnrollment}`}
             </span>
           </div>
         </div>

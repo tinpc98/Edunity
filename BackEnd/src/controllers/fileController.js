@@ -7,6 +7,7 @@ const {
   VerificationAssignment,
 } = require("../models");
 const { getVerifiedTeacher } = require("../services/teacherClassService");
+const { assertPermission } = require("../services/rolePermissionService");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { handle, validationError } = require("../utils/http");
 const { getAllowedOrigins } = require("../config/env");
@@ -25,7 +26,7 @@ exports.uploadPrivate = handle(async (req) => {
     if (purpose === "SCHOLARSHIP_PROOF") {
       throw FORBIDDEN("TEACHER cannot upload scholarship proof documents");
     }
-    if (purpose === "SESSION_MATERIAL") await getVerifiedTeacher(req.user.id);
+    if (purpose === "SESSION_MATERIAL" || purpose === "ASSIGNMENT_ATTACHMENT") await getVerifiedTeacher(req.user.id);
     if (purpose === "IDENTITY" || purpose === "QUALIFICATION") {
       const teacher = await User.findById(req.user.id)
         .select("role status isDeleted teacherProfile.verificationStatus teacherProfile.verificationRevision teacherProfile.verifiedUntil teacherProfile.reverificationStatus teacherProfile.identity")
@@ -64,6 +65,17 @@ exports.uploadPrivate = handle(async (req) => {
     throw FORBIDDEN("Only TEACHER can upload session materials");
   }
 
+  if (purpose === "ASSIGNMENT_ATTACHMENT" && req.user.role !== "TEACHER") {
+    throw FORBIDDEN("Only TEACHER can upload assignment attachments");
+  }
+
+  if (purpose === "SUBMISSION_FILE") {
+    if (req.user.role !== "STUDENT") {
+      throw FORBIDDEN("Only STUDENT can upload assignment submission files");
+    }
+    await assertPermission("student.learning", req.user.role);
+  }
+
   if (purpose === "VERIFICATION_DOCUMENT") {
     if (req.user.role !== "ADMIN" && req.user.role !== "VERIFIER") {
       throw FORBIDDEN("Only ADMIN or VERIFIER can upload verification documents");
@@ -95,7 +107,7 @@ exports.uploadPublic = handle(async (req) => {
 exports.createSignedUrl = handle(async (req) => {
   const { storageKey } = req.body || {};
   const parsed = storage.parsePrivateKey(storageKey);
-  if (!parsed || parsed.purpose === "FAMILY_REFUND_IDENTITY") {
+  if (!parsed || storage.requiresAuthenticatedDownload(parsed.purpose)) {
     throw new AppError("File not found", "FILE_NOT_FOUND", 404);
   }
 

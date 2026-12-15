@@ -1,54 +1,165 @@
 import { Alert, Button, Card, Descriptions, Popconfirm, Space, Spin, Typography } from "antd";
+import { useEffect, useMemo, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation, useParams } from "react-router-dom";
+import {
+  BellOutlined,
+  BookOutlined,
+  CalendarOutlined,
+  DashboardOutlined,
+  DollarOutlined,
+  MessageOutlined,
+  TeamOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
 import { getRoleHome } from "../auth/authRedirect";
-import { logoutUser } from "../../services/auth.service";
-import { NotificationPopover } from "../notifications/components/NotificationPopover";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import { formatVND, REFUND_STATUS_LABELS } from "../../types/payment";
 import { familyApi, familyKeys, time, type RefundRequest } from "./familyApi";
+import ParentShell, { type ParentNavGroup } from "./ParentShell";
 
 import { usePermissions } from "./permissions";
 import { RefundState } from "./RefundRequestList";
 import AiChatWidget from "../ai-chat/AiChatWidget";
+import { purgeParentLearningCache } from "./parentLearningCache";
 
 export function ParentLayout() {
-  const { user, isAuthenticated, logout } = useAuthStore();
+  const { user, isAuthenticated } = useAuthStore();
   const location = useLocation();
-  const navigate = useNavigate();
   const { can } = usePermissions();
-  const inPayments = location.pathname.endsWith("/payments") || location.pathname.startsWith("/parent/checkout/");
-  if (!isAuthenticated || !user) return <Navigate to={`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`} replace />;
-  if (user.role !== "PARENT") return <Navigate to={getRoleHome(user.role)} replace />;
-  return <div className="min-h-screen bg-[#f4faf8]">
-    <header className="border-b border-teal-100 bg-white">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3">
-        <Link className="text-xl font-bold text-teal-900" to={ROUTES.PARENT.HOME}>Edunity <span className="text-sm font-medium text-teal-700">Phụ huynh</span></Link>
-        <Space wrap><span>{user.fullName?.trim() && user.fullName !== "Chưa cập nhật họ tên" ? user.fullName : "Tài khoản của tôi"}</span><NotificationPopover />
-          <Button type="text" onClick={async () => {
-            try { await logoutUser(useAuthStore.getState().refreshToken); } catch { /* Local sign-out still applies. */ }
-            navigate(ROUTES.HOME, { replace: true });
-            logout();
-          }}>Đăng xuất</Button></Space>
-      </div>
-      <nav aria-label="Cổng phụ huynh" className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 px-5">
-        <ParentNavLink to={ROUTES.PARENT.HOME} active={!inPayments && !location.pathname.match(/\/(messages|notifications)$/)}>Con đã liên kết</ParentNavLink>
-        {can("parent.payment") && <ParentNavLink to={ROUTES.PARENT.PAYMENTS} active={inPayments}>Thanh toán &amp; Hoàn tiền</ParentNavLink>}
-        {can("parent.messaging") && <ParentNavLink to={ROUTES.PARENT.MESSAGES}>Hộp thư</ParentNavLink>}
-        <ParentNavLink to={ROUTES.PARENT.NOTIFICATIONS}>Thông báo</ParentNavLink>
-      </nav>
-    </header>
-    <main className="mx-auto max-w-6xl px-5 py-7"><Outlet /></main>
-    <AiChatWidget />
-  </div>;
-}
+  const client = useQueryClient();
+  const viewerId = user?.userId;
+  const linked = useQuery({
+    queryKey: [...familyKeys, viewerId, "parent"],
+    queryFn: familyApi.parentLinks,
+    enabled: Boolean(isAuthenticated && user?.role === "PARENT" && can("parent.children")),
+    refetchInterval: 10_000,
+    retry: false,
+  });
 
-function ParentNavLink({ to, children, active }: { to: string; children: string; active?: boolean }) {
-  return <NavLink end to={to} className={({ isActive }) => `border-b-2 px-3 py-2.5 text-sm font-semibold ${
-    (active ?? isActive) ? "border-teal-600 text-teal-800" : "border-transparent text-slate-600 hover:text-teal-800"
-  }`}>{children}</NavLink>;
+  const previous = useRef<{ viewerId?: string; ids: Set<string> } | undefined>(undefined);
+  useEffect(() => {
+    if (!linked.data) return;
+    const ids = new Set(linked.data.flatMap((item) => item.status === "LINKED" && item.student ? [item.student.id] : []));
+    if (previous.current?.viewerId === viewerId) {
+      for (const id of previous.current?.ids || []) if (!ids.has(id)) purgeParentLearningCache(client, viewerId, id);
+    }
+    previous.current = { viewerId, ids };
+  }, [client, linked.data, viewerId]);
+
+  const activeChildId = useMemo(() => {
+    const match = location.pathname.match(/^\/parent\/children\/([^/]+)/);
+    if (match?.[1]) return decodeURIComponent(match[1]);
+    return linked.data?.find((item) => item.status === "LINKED" && item.student)?.student?.id ?? null;
+  }, [linked.data, location.pathname]);
+
+  const childRoute = (template: string) =>
+    activeChildId ? template.replace(":studentId", encodeURIComponent(activeChildId)) : ROUTES.PARENT.HOME;
+
+  const navGroups = useMemo<ParentNavGroup[]>(() => {
+    const scheduleHref = activeChildId ? childRoute(ROUTES.PARENT.CHILD_SCHEDULE) : ROUTES.PARENT.CHILDREN;
+    return [
+      {
+        groupTitle: "TỔNG QUAN",
+        items: [
+          {
+            key: ROUTES.PARENT.HOME,
+            icon: <DashboardOutlined className="text-[17px]" />,
+            label: "Tổng quan",
+            path: ROUTES.PARENT.HOME,
+          },
+        ],
+      },
+      {
+        groupTitle: "THEO DÕI CON",
+        items: [
+          {
+            key: ROUTES.PARENT.CHILDREN,
+            icon: <TeamOutlined className="text-[17px]" />,
+            label: "Thông tin của con",
+            path: ROUTES.PARENT.CHILDREN,
+            matchPrefixes: ["/parent/children/"],
+          },
+          {
+            key: ROUTES.PARENT.CLASSES,
+            icon: <BookOutlined className="text-[17px]" />,
+            label: "Lớp học của con",
+            path: ROUTES.PARENT.CLASSES,
+          },
+          {
+            key: scheduleHref,
+            icon: <CalendarOutlined className="text-[17px]" />,
+            label: "Lịch học",
+            path: scheduleHref,
+          },
+        ],
+      },
+      ...(can("parent.payment")
+        ? [
+            {
+              groupTitle: "TÀI CHÍNH",
+              items: [
+                {
+                  key: ROUTES.PARENT.PAYMENTS,
+                  icon: <DollarOutlined className="text-[17px]" />,
+                  label: "Thanh toán & Hoàn tiền",
+                  path: ROUTES.PARENT.PAYMENTS,
+                },
+              ],
+            },
+          ]
+        : []),
+      {
+        groupTitle: "TƯƠNG TÁC",
+        items: [
+          ...(can("parent.messaging")
+            ? [
+                {
+                  key: ROUTES.PARENT.MESSAGES,
+                  icon: <MessageOutlined className="text-[17px]" />,
+                  label: "Hộp thư",
+                  path: ROUTES.PARENT.MESSAGES,
+                },
+              ]
+            : []),
+          {
+            key: ROUTES.PARENT.NOTIFICATIONS,
+            icon: <BellOutlined className="text-[17px]" />,
+            label: "Thông báo",
+            path: ROUTES.PARENT.NOTIFICATIONS,
+          },
+        ],
+      },
+      {
+        groupTitle: "TÀI KHOẢN",
+        items: [
+          {
+            key: ROUTES.PARENT.ACCOUNT,
+            icon: <UserOutlined className="text-[17px]" />,
+            label: "Tài khoản phụ huynh",
+            path: ROUTES.PARENT.ACCOUNT,
+          },
+        ],
+      },
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeChildId, can]);
+
+  if (!isAuthenticated || !user) {
+    return <Navigate to={`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+  }
+  if (user.role !== "PARENT") {
+    return <Navigate to={getRoleHome(user.role)} replace />;
+  }
+
+  return (
+    <ParentShell navGroups={navGroups}>
+      <Outlet />
+      <AiChatWidget />
+    </ParentShell>
+  );
 }
 
 export function ParentRefundPage() {
@@ -63,7 +174,7 @@ export function ParentRefundPage() {
   const error = query.error || decide.error;
   const item = query.isSuccess ? query.data : undefined;
   return <div className="mx-auto max-w-3xl space-y-4">
-    <Link to={item ? `/parent/children/${item.studentId}` : ROUTES.PARENT.HOME}>Quay lại Con đã liên kết</Link>
+    <Link to={item ? `/parent/children/${item.studentId}` : ROUTES.PARENT.HOME}>Quay lại Thông tin của con</Link>
     <Typography.Title level={2}>Yêu cầu hoàn tiền</Typography.Title>
     {error && <Alert type="error" showIcon title={getFriendlyErrorMessage(error, "Không thể xử lý yêu cầu.")} />}
     {query.isPending && <Spin />}
@@ -88,12 +199,12 @@ export function ParentRefundCasePage() {
 function ParentRefundCase({ refundId }: { refundId: string }) {
   const userId = useAuthStore((state) => state.user?.userId);
   const client = useQueryClient();
-  const query = useQuery({ queryKey: [...familyKeys, userId, "refund-case", refundId], queryFn: () => familyApi.parentRefundCase(refundId) });
+  const query = useQuery({ queryKey: [...familyKeys, userId, "refund-case", refundId], queryFn: () => familyApi.parentRefundCase(refundId), refetchInterval: 10_000 });
   const decision = useMutation({ mutationFn: (action: "APPROVE" | "DECLINE") => familyApi.decideTuitionRefund(refundId, action),
     onSuccess: () => client.invalidateQueries({ queryKey: [...familyKeys, userId] }) });
-  const item = query.data;
+  const item = query.isSuccess ? query.data : undefined;
   return <div className="mx-auto max-w-3xl space-y-4">
-    <Link to={item?.studentId ? ROUTES.PARENT.REFUND_HISTORY.replace(":studentId", encodeURIComponent(item.studentId)) : ROUTES.PARENT.HOME}>
+    <Link to={item?.studentId ? ROUTES.PARENT.REFUND_HISTORY.replace(":studentId", encodeURIComponent(item.studentId)) : ROUTES.PARENT.PAYMENTS}>
       Quay lại hồ sơ hoàn tiền
     </Link>
     <Typography.Title level={2}>Hồ sơ hoàn học phí</Typography.Title>

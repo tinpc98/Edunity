@@ -76,7 +76,7 @@ export default function ParentRefundVerificationPage() {
   const query = useQuery({ queryKey: key, queryFn: () => familyApi.parentVerification(studentId!), refetchInterval: 10_000 });
   return <div className="mx-auto max-w-4xl space-y-4">
     <div className="flex flex-wrap items-center gap-4">
-      <Link className="inline-flex items-center gap-2 font-medium text-teal-700" to={`/parent/children/${studentId}`}><ArrowLeftOutlined /> Con đã liên kết</Link>
+      <Link className="inline-flex items-center gap-2 font-medium text-teal-700" to={`/parent/children/${studentId}`}><ArrowLeftOutlined /> Thông tin của con</Link>
       {requestId && query.isSuccess && <Link className="font-medium text-teal-700"
         to={ROUTES.PARENT.REFUND.replace(":requestId", encodeURIComponent(requestId))}>Quay lại yêu cầu hoàn tiền</Link>}
     </div>

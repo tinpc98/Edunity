@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { CreateClassPayload } from "../src/types/class";
 
+test.use({ timezoneId: "Asia/Tokyo" });
+
 test("teacher selects weekly times and saves the selected minutes in a new class", async ({ page }) => {
   const teacher = { userId: "teacher-one", email: "teacher@example.test", fullName: "Giáo viên", role: "TEACHER", status: "ACTIVE" };
   const course = {
@@ -12,10 +14,21 @@ test("teacher selects weekly times and saves the selected minutes in a new class
     "/api/auth/me": teacher,
     "/api/teacher/verification": { verificationStatus: "VERIFIED" },
     "/api/teacher/contracts": [{ status: "ACTIVE", effectiveFrom: "2026-01-01", expiresAt: "2028-01-01" }],
+    "/api/teacher/classes/enrollment-policy": {
+      policyVersion: "V3",
+      v4PolicyEnabled: false,
+      v4AutoCancelEnabled: false,
+      cutoffHours: 24,
+      holdMinutes: 10,
+      limits: {
+        PAID: { minimumEnrollment: 3, minimumFixed: false, minCapacity: 3, maxCapacity: null },
+        FREE: { minimumEnrollment: 3, minimumFixed: false, minCapacity: 3, maxCapacity: null },
+      },
+    },
     "/api/teacher/subject-authorizations": paged([{ _id: "auth-one", subjectId: course.subjectId, gradeLevel: "GRADE_8", status: "APPROVED" }]),
     "/api/courses": paged([course]),
   };
-  await page.clock.setFixedTime(new Date("2026-11-26T10:00:00+07:00"));
+  await page.clock.setFixedTime(new Date("2026-11-26T23:30:00+07:00"));
   await page.addInitScript((account) => {
     localStorage.setItem("edunity-auth", JSON.stringify({
       state: { user: account, accessToken: "test-access", refreshToken: "test-refresh", isAuthenticated: true, rememberMe: true },
@@ -69,6 +82,7 @@ test("teacher selects weekly times and saves the selected minutes in a new class
   await startDate.fill("30/11/2026");
   await startDate.press("Tab");
   await expect(page.getByLabel("Hạn chót tuyển sinh")).toHaveValue("09:15 29/11/2026");
+  await expect(page.getByLabel("Mở tuyển sinh từ")).toHaveValue("26/11/2026");
   await expect(page.getByLabel("Sĩ số tối thiểu")).toHaveValue("3");
   await page.getByLabel("Sĩ số tối thiểu").fill("4");
   await page.getByLabel("Mô tả lớp học & Mục tiêu đào tạo").fill("Lớp luyện tập Toán lớp 8.");
@@ -80,4 +94,7 @@ test("teacher selects weekly times and saves the selected minutes in a new class
     { dayOfWeek: 2, startTime: "14:05", endTime: "15:00" },
   ]);
   expect(saved?.minimumEnrollment).toBe(4);
+  expect(saved?.enrollmentStart).toBe("2026-11-25T17:00:00.000Z");
+  expect(saved?.startDate).toBe("2026-11-29T17:00:00.000Z");
+  expect(saved?.endDate).toBe("2027-01-05T16:59:59.999Z");
 });

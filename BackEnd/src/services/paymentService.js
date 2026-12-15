@@ -3,8 +3,10 @@ const crypto = require("crypto");
 const Enrollment = require("../models/Enrollment");
 const Class = require("../models/Class");
 const Payment = require("../models/Payment");
+const RefundCase = require("../models/RefundCase");
 const SponsorContribution = require("../models/SponsorContribution");
 const ScholarshipCampaign = require("../models/ScholarshipCampaign");
+const BankTransferEvent = require("../models/BankTransferEvent");
 const PaymentReconciliation = require("../models/PaymentReconciliation");
 const Transaction = require("../models/Transaction");
 const TeacherEarning = require("../models/TeacherEarning");
@@ -676,15 +678,24 @@ const processWebhook = async (gatewayReference, status) => {
           session
         );
         const totalPaid = toDec(toNum(updatedPayment.amount) + scholarshipHeld);
+        const isLiveDb = mongoose.connection && mongoose.connection.readyState === 1;
+        let enrollmentFilter = {
+          _id: updatedPayment.enrollmentId,
+          enrollmentStatus: "PENDING_PAYMENT",
+          holdExpiresAt: { $gt: now },
+          $expr: { $lte: ["$tuitionAmount", totalPaid] },
+        };
+        if (isLiveDb) {
+          const targetSeat = await Enrollment.findById(updatedPayment.enrollmentId).select("classId enrollmentStatus").session(session).lean();
+          const clsOpen = targetSeat && await Class.exists({ _id: targetSeat.classId, status: "OPEN", isDeleted: { $ne: true } }).session(session);
+          if (!clsOpen) {
+            enrollmentFilter = { _id: null };
+          }
+        }
 
         // Cập nhật trạng thái Enrollment có điều kiện
         const updateRes = await Enrollment.updateOne(
-          {
-            _id: updatedPayment.enrollmentId,
-            enrollmentStatus: "PENDING_PAYMENT",
-            holdExpiresAt: { $gt: now },
-            $expr: { $lte: ["$tuitionAmount", totalPaid] },
-          },
+          enrollmentFilter,
           {
             $set: {
               enrollmentStatus: "CONFIRMED",
@@ -751,8 +762,9 @@ const processWebhook = async (gatewayReference, status) => {
           // Webhook đến muộn, thời gian giữ chỗ của Enrollment đã hết hạn hoặc bị hủy
           // TIN-FIN-PR5: Ghi nhận 2 bút toán độc lập: UNAPPLIED_TUITION_RECEIPT (COMPLETED) và REFUND (PENDING)
           const isLiveDb = mongoose.connection && mongoose.connection.readyState === 1;
+          let receiptTx = null;
           if (isLiveDb) {
-            const receiptTx = new Transaction({
+            receiptTx = new Transaction({
               transactionType: "UNAPPLIED_TUITION_RECEIPT",
               sourceUserId: updatedPayment.payerUserId,
               destinationUserId: null,
@@ -778,6 +790,93 @@ const processWebhook = async (gatewayReference, status) => {
           const currentEnrollment = await Enrollment.findById(
             updatedPayment.enrollmentId
           ).session(session);
+
+          if (isLiveDb && currentEnrollment && currentEnrollment.enrollmentStatus === "CANCELLED") {
+            const clsDoc = await Class.findById(currentEnrollment.classId).select("className status enrollmentCancellation").session(session).lean();
+            const isPolicyCancel =
+              ["CLASS_CANCELLED_LOW_ENROLLMENT", "SCHEDULE_CHANGE_DECLINED", "SCHEDULE_CHANGE_EXPIRED", "SCHEDULE_CHANGE_SUPERSEDED"].includes(currentEnrollment.cancellationReason) ||
+              (clsDoc?.status === "CANCELLED" && clsDoc?.enrollmentCancellation?.reason === "LOW_ENROLLMENT");
+            if (isPolicyCancel) {
+              const refunds = require("./refundService");
+              let bankEvent = await BankTransferEvent.findOne({
+                linkedPaymentId: updatedPayment._id,
+              })
+                .sort({ createdAt: -1 })
+                .session(session);
+              if (!bankEvent) {
+                const orderCodeNum =
+                  Number.isSafeInteger(updatedPayment.orderCode) && updatedPayment.orderCode > 0
+                    ? updatedPayment.orderCode
+                    : ORDER_CODE_BASE.TUITION + (Date.now() % 90000000) + 1;
+                [bankEvent] = await BankTransferEvent.create(
+                  [
+                    {
+                      provider: updatedPayment.provider === "PAYOS" ? "PAYOS" : "SANDBOX",
+                      channelKey: updatedPayment.channelKey || "TUITION",
+                      purpose: "TUITION",
+                      orderCode: orderCodeNum,
+                      providerReference:
+                        updatedPayment.gatewayReference || `LATE-${updatedPayment._id}`,
+                      paymentLinkId: updatedPayment.paymentLinkId || null,
+                      amount: updatedPayment.amount,
+                      currency: "VND",
+                      eventStatus: "EXPIRED_PAYMENT",
+                      dispatchStatus: "RECONCILIATION_REQUIRED",
+                      linkedPaymentId: updatedPayment._id,
+                      fingerprint: `late-webhook:${updatedPayment._id}`,
+                      normalizedError: "Verified tuition received after cancellation",
+                    },
+                  ],
+                  { session }
+                );
+              }
+              let recon = await PaymentReconciliation.findOne({
+                eventId: bankEvent._id,
+              }).session(session);
+              if (!recon) {
+                [recon] = await PaymentReconciliation.create(
+                  [
+                    {
+                      eventId: bankEvent._id,
+                      purpose: "TUITION",
+                      channelKey: updatedPayment.channelKey || "TUITION",
+                      orderCode: bankEvent.orderCode,
+                      paymentId: updatedPayment._id,
+                      enrollmentId: currentEnrollment._id,
+                      reason: "LATE_PAYMENT_REVIEW",
+                      expectedAmount: updatedPayment.amount,
+                      receivedAmount: updatedPayment.amount,
+                      status: "NEEDS_REVIEW",
+                      notes: [
+                        {
+                          note: "Thanh toán đến muộn sau khi lớp hoặc đăng ký đã hủy theo chính sách.",
+                          createdAt: now,
+                        },
+                      ],
+                    },
+                  ],
+                  { session }
+                );
+              }
+              if (clsDoc) {
+                await refunds.queueTuitionRefund(
+                  {
+                    enrollment: currentEnrollment,
+                    cls: clsDoc,
+                    payment: updatedPayment,
+                    receipt: receiptTx,
+                    amount: toNum(updatedPayment.amount),
+                    reason: "LATE_PAYMENT_AFTER_CANCELLATION",
+                    eventId: bankEvent._id,
+                    reconciliationId: recon._id,
+                    obligationId: refundTx._id,
+                    now,
+                  },
+                  session
+                );
+              }
+            }
+          }
 
           result = {
             paymentStatus: "COMPLETED",
@@ -822,6 +921,7 @@ const getPaymentById = async (user, paymentId) => {
 
   const payment = await Payment.findById(paymentId).lean();
   if (payment) {
+    let sharedCheckout = false;
     if (payment.purpose !== "DONATION" && user.role !== "ADMIN") {
       if (user.role === "STUDENT") {
         const ownEnrollment = await Enrollment.exists({ _id: payment.enrollmentId, studentId: user.id });
@@ -830,7 +930,13 @@ const getPaymentById = async (user, paymentId) => {
         await assertPermission("parent.payment", user.role);
         const enrollment = await Enrollment.findById(payment.enrollmentId).select("studentId").lean();
         if (!enrollment) throw PAYMENT_NOT_FOUND();
-        await family.assertLinkedChild(user.id, enrollment.studentId);
+        try {
+          await family.assertLinkedChild(user.id, enrollment.studentId);
+          sharedCheckout = payment.paymentStatus === "PENDING" && String(payment.payerUserId) === String(enrollment.studentId);
+        } catch (error) {
+          if (error.statusCode !== 404 || String(payment.payerUserId) !== String(user.id)) throw error;
+          return tuitionHistoryItem(payment, user.id);
+        }
       } else {
         throw PAYMENT_NOT_FOUND();
       }
@@ -919,6 +1025,8 @@ const getPaymentById = async (user, paymentId) => {
     }
 
     const { providerMetadata, payerUserId, ...safePayment } = currentPayment;
+    const privatePayment = ["PARENT", "STUDENT"].includes(user.role) && String(payerUserId) !== String(user.id) &&
+      (!sharedCheckout || currentPayment.paymentStatus !== "PENDING");
     const expiredAt = currentPayment.expiredAt || null;
     const holdExpiresAt = currentEnrollment ? currentEnrollment.holdExpiresAt : expiredAt;
 
@@ -949,8 +1057,8 @@ const getPaymentById = async (user, paymentId) => {
       !["CONFIRMED", "COMPLETED"].includes(currentEnrollment.enrollmentStatus);
 
     return {
-      ...safePayment,
-      ...(user.role !== "STUDENT" || String(payerUserId) === String(user.id) ? { payerUserId } : {}),
+      ...(privatePayment ? tuitionHistoryItem(currentPayment, user.id) : safePayment),
+      ...(!privatePayment && (user.role !== "STUDENT" || String(payerUserId) === String(user.id)) ? { payerUserId } : {}),
       paymentId: currentPayment._id,
       purpose: currentPayment.purpose || "TUITION",
       channelKey: currentPayment.channelKey || "TUITION",
@@ -1069,22 +1177,76 @@ const getPaymentHistory = async (studentId, enrollmentId) => {
   return payments;
 };
 
+function tuitionHistoryItem(payment, viewerId) {
+  const { _id, enrollmentId, amount, paymentStatus, purpose, currency, gateway, gatewayReference, paidAt, createdAt } = payment;
+  const isOwnPayment = String(payment.payerUserId) === String(viewerId);
+  return { _id, paymentId: _id, enrollmentId, amount, paymentStatus, purpose, currency, gateway, paidAt, createdAt,
+    gatewayReference: isOwnPayment ? gatewayReference : null, isOwnPayment };
+}
+
+async function listOwnTuitionPayments(parentId, paging) {
+  const refundedPayments = await RefundCase.distinct("sourcePaymentId", { purpose: "TUITION", recipientUserId: parentId });
+  const filter = { payerUserId: parentId, purpose: { $ne: "DONATION" },
+    $or: [{ paymentStatus: { $in: ["COMPLETED", "REFUNDED"] } }, { _id: { $in: refundedPayments } }] };
+  const [payments, total] = await Promise.all([
+    Payment.find(filter).sort({ createdAt: -1, _id: -1 }).skip(paging.skip).limit(paging.pageSize)
+      .select("enrollmentId payerUserId amount paymentStatus purpose currency gateway gatewayReference paidAt createdAt").lean(),
+    Payment.countDocuments(filter),
+  ]);
+  const cases = await RefundCase.find({ purpose: "TUITION", sourcePaymentId: { $in: payments.map(({ _id }) => _id) } })
+    .select("sourcePaymentId caseNumber status").sort({ createdAt: -1 }).lean();
+  const byPayment = new Map();
+  for (const item of cases) {
+    const key = String(item.sourcePaymentId);
+    const list = byPayment.get(key) || [];
+    list.push({ id: item._id, caseNumber: item.caseNumber, status: item.status });
+    byPayment.set(key, list);
+  }
+  const items = payments.map((payment) => ({ ...tuitionHistoryItem(payment, parentId), refundCases: byPayment.get(String(payment._id)) || [] }));
+  return paged(items, total, paging);
+}
+
 const listChildPayments = async (parentId, studentId, paging, now = new Date()) => {
   const link = await family.assertLinkedChild(parentId, studentId);
   const enrollments = await Enrollment.find({ studentId })
-    .select("classId enrollmentStatus tuitionAmount holdExpiresAt")
+    .select("classId enrollmentStatus cancellationChoiceStatus transferOutToEnrollmentId tuitionAmount holdExpiresAt")
     .populate("classId", "className courseTitle").lean();
   const byEnrollment = new Map(enrollments.map((enrollment) => [String(enrollment._id), enrollment]));
   const label = (cls) => cls?.className || cls?.courseTitle || "Lớp học";
+  const resolveTerminalEnrollment = (start) => {
+    let curr = start;
+    const seen = new Set();
+    while (curr?.transferOutToEnrollmentId && !seen.has(String(curr._id))) {
+      seen.add(String(curr._id));
+      const next = byEnrollment.get(String(curr.transferOutToEnrollmentId));
+      if (!next) break;
+      curr = next;
+    }
+    return curr;
+  };
   const filter = { purpose: { $ne: "DONATION" }, enrollmentId: { $in: enrollments.map(({ _id }) => _id) } };
   const [rows, total] = await Promise.all([
-    Payment.find(filter).select("enrollmentId amount paymentStatus gatewayReference gateway purpose paidAt createdAt")
+    Payment.find(filter).select("enrollmentId payerUserId amount paymentStatus gatewayReference gateway purpose paidAt createdAt")
       .sort({ createdAt: -1, _id: -1 }).skip(paging.skip).limit(paging.pageSize).lean(),
     Payment.countDocuments(filter),
   ]);
   const items = rows.map((payment) => {
     const enrollment = byEnrollment.get(String(payment.enrollmentId));
-    return { ...payment, paymentId: payment._id, className: label(enrollment?.classId), enrollmentStatus: enrollment?.enrollmentStatus };
+    const terminal = enrollment ? resolveTerminalEnrollment(enrollment) : null;
+    const isTransferredChain = Boolean(terminal && enrollment && String(terminal._id) !== String(enrollment._id));
+    return {
+      ...tuitionHistoryItem(payment, parentId),
+      className: label(enrollment?.classId),
+      enrollmentStatus: enrollment?.enrollmentStatus,
+      cancellationChoiceStatus: enrollment?.cancellationChoiceStatus || "NONE",
+      ...(isTransferredChain
+        ? {
+            effectiveEnrollmentId: terminal._id,
+            effectiveEnrollmentStatus: terminal.enrollmentStatus,
+            transferredToClassName: label(terminal.classId),
+          }
+        : {}),
+    };
   });
   const pending = enrollments.filter(({ enrollmentStatus, holdExpiresAt }) => enrollmentStatus === "PENDING_PAYMENT" && holdExpiresAt > now)
     .sort((a, b) => a.holdExpiresAt - b.holdExpiresAt);
@@ -1149,6 +1311,8 @@ module.exports = {
   createSandboxPayment,
   processWebhook,
   getPaymentHistory,
+  tuitionHistoryItem,
+  listOwnTuitionPayments,
   listChildPayments,
   getPaymentById,
   adminSyncProviderOrder,

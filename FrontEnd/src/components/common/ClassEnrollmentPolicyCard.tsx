@@ -76,21 +76,91 @@ export default function ClassEnrollmentPolicyCard({ cls, admin = false }: { cls:
     : action === "REJECT" ? "Từ chối dời lịch"
       : action && actionLabels[action];
 
+  const summaryStats = {
+    minimumEnrollment: cls.minimumEnrollment ?? policy.minimumEnrollment,
+    confirmedCount: confirmed,
+    reservedCount: policy.reservedCount ?? cls.reservedCount ?? 0,
+    availableCount: policy.availableCount ?? cls.seatsLeft,
+    missingToStart: Math.max(0, (policy.minimumEnrollment || 0) - confirmed),
+  };
   return (
     <Card title="Sĩ số tối thiểu và chốt tuyển sinh" className="mb-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <strong>{confirmed}/{cls.capacity} học viên hợp lệ</strong>
-        <span>Tối thiểu {policy.minimumEnrollment} học viên</span>
-        {cls.status === "OPEN" && Boolean(policy.missingCount) && <span>Cần thêm {policy.missingCount} học viên</span>}
-        {Boolean(policy.pendingConfirmations) && <span>{policy.pendingConfirmations} học viên đang xác nhận lịch mới</span>}
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-3">
+        <div className="rounded-xl bg-[#F0FDFA] border border-[#99F6E4] px-3 py-2.5">
+          <div className="text-xs text-slate-500">Đã xác nhận</div>
+          <div className="text-base font-bold text-[#0F766E]">
+            {confirmed}/{policy.minimumEnrollment} học sinh
+          </div>
+        </div>
+        <div className="rounded-xl bg-amber-50/70 border border-amber-200 px-3 py-2.5">
+          <div className="text-xs text-slate-500">Đang giữ chỗ (10 phút)</div>
+          <div className="text-base font-bold text-amber-700">{summaryStats.reservedCount} học sinh</div>
+        </div>
+        <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5">
+          <div className="text-xs text-slate-500">Chỗ còn trống</div>
+          <div className="text-base font-bold text-slate-800">
+            {summaryStats.availableCount}/{cls.capacity}
+          </div>
+        </div>
+        <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5">
+          <div className="text-xs text-slate-500">Sĩ số tối đa</div>
+          <div className="text-base font-bold text-slate-800">{cls.capacity} học sinh</div>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
         {cls.status === "OPEN" && (
           <Tag color={confirmed >= policy.minimumEnrollment ? "success" : "warning"}>
-            {confirmed >= policy.minimumEnrollment ? "Đủ sĩ số" : "Thiếu sĩ số"}
+            {confirmed >= policy.minimumEnrollment ? "Đủ điều kiện khai giảng" : "Chưa đủ điều kiện khai giảng"}
           </Tag>
         )}
-        {policy.cutoff && <span>Chốt tuyển sinh lúc {formatTime(policy.cutoff)}</span>}
+        {cls.status === "OPEN" && summaryStats.missingToStart > 0 && (
+          <span className="text-amber-800 font-medium">
+            Cần thêm {summaryStats.missingToStart} học sinh đăng ký thành công để đủ điều kiện khai giảng.
+          </span>
+        )}
+        {Boolean(policy.pendingConfirmations) && <span>{policy.pendingConfirmations} học sinh đang xác nhận lịch mới</span>}
+        {policy.cutoff && <span>Hạn chốt tuyển sinh: <strong>{formatTime(policy.cutoff)}</strong></span>}
       </div>
-      {cls.enrollmentCancellation && <Alert className="mt-3" showIcon type="warning" title="Đã hủy lớp trước khai giảng do thiếu sĩ số" />}
+      {policy.enrollmentCancellation && (
+        <Alert
+          className="mt-3"
+          showIcon
+          type="warning"
+          title="Đã hủy lớp trước khai giảng do thiếu sĩ số"
+          description={
+            <div className="text-xs space-y-1">
+              <div>
+                Sĩ số tại thời điểm chốt:{" "}
+                <strong>
+                  {policy.enrollmentCancellation.confirmedCount ?? confirmed}/{policy.minimumEnrollment} học sinh
+                </strong>
+                {policy.enrollmentCancellation.cancelledAt && (
+                  <> · Thời điểm hủy: <strong>{formatTime(policy.enrollmentCancellation.cancelledAt)}</strong></>
+                )}
+              </div>
+              {policy.enrollmentCancellation.choiceDeadlineAt && (
+                <div>
+                  Hạn cửa sổ chọn lớp/hoàn tiền 48 giờ:{" "}
+                  <strong>{formatTime(policy.enrollmentCancellation.choiceDeadlineAt)}</strong>
+                </div>
+              )}
+              {policy.choiceSummary && (
+                <div className="flex flex-wrap gap-3 pt-0.5 text-slate-700">
+                  <span>Đang chờ học sinh chọn: <strong>{policy.choiceSummary.pendingChoiceCount}</strong></span>
+                  <span>Đã chuyển lớp: <strong>{policy.choiceSummary.transferredCount}</strong></span>
+                  <span>
+                    Đã chuyển hoàn tiền:{" "}
+                    <strong>{policy.choiceSummary.refundSelectedCount + policy.choiceSummary.expiredAutoRefundCount}</strong>
+                  </span>
+                </div>
+              )}
+            </div>
+          }
+        />
+      )}
+      {!policy.enrollmentCancellation && cls.enrollmentCancellation && (
+        <Alert className="mt-3" showIcon type="warning" title="Đã hủy lớp trước khai giảng do thiếu sĩ số" />
+      )}
       {plan && (
         <div className="mt-3 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -107,11 +177,23 @@ export default function ClassEnrollmentPolicyCard({ cls, admin = false }: { cls:
       )}
       {!admin && policy.canChoosePlan && (
         <>
-          <p className="mt-3 text-slate-600">Nếu thiếu sĩ số khi chốt, lớp cần quyết định tiếp tục dạy với ít nhất một học viên hoặc lịch dời đã được duyệt trước hạn.</p>
+          <p className="mt-3 text-slate-600">
+            {policy.isV4Policy
+              ? "Lớp phải đạt tối thiểu 5 học sinh đã xác nhận trước hạn chốt để khai giảng. Giữ chỗ chờ thanh toán không được tính vào sĩ số tối thiểu."
+              : "Nếu thiếu sĩ số khi chốt, lớp cần quyết định tiếp tục dạy với ít nhất một học viên hoặc lịch dời đã được duyệt trước hạn."}
+          </p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => open("CONTINUE")} disabled={!policy.canContinue}>Tiếp tục dạy</Button>
-            {canReschedule && <Button onClick={() => open("RESCHEDULE")} disabled={!policy.canReschedule || cutoffReached || plan?.status === "PENDING"}>Đề nghị dời lịch và gia hạn</Button>}
-            <Button danger onClick={() => open("CANCEL")}>{cutoffReached ? "Hủy lớp" : "Hủy nếu thiếu sĩ số lúc chốt"}</Button>
+            {!policy.isV4Policy && (
+              <Button onClick={() => open("CONTINUE")} disabled={!policy.canContinue}>Tiếp tục dạy</Button>
+            )}
+            {canReschedule && (
+              <Button onClick={() => open("RESCHEDULE")} disabled={!policy.canReschedule || cutoffReached || plan?.status === "PENDING"}>
+                Đề nghị dời lịch và gia hạn
+              </Button>
+            )}
+            {(!policy.isV4Policy || policy.canCancelUnderfilled) && (
+              <Button danger onClick={() => open("CANCEL")}>{cutoffReached ? "Hủy lớp" : "Hủy nếu thiếu sĩ số lúc chốt"}</Button>
+            )}
           </div>
         </>
       )}

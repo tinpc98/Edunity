@@ -24,6 +24,7 @@ test.describe('E2E Browser Test Suite: Payment, Finance & PayOS Gates', () => {
     const user = { id: 'student-history', userId: 'student-history', email: 'history@example.test', fullName: 'History Student', role: 'STUDENT', status: 'ACTIVE' };
     await setupAuth(page, user);
     await page.route('**/api/auth/me', (route) => route.fulfill({ json: { success: true, data: user } }));
+    await page.route('**/api/family/flow', (route) => route.fulfill({ json: { success: true, data: { v4: true, legacyOpen: false } } }));
     let returnError = true;
     const requestedPages: number[] = [];
     await page.route((url) => url.pathname === '/api/me/payments', async (route) => {
@@ -283,6 +284,14 @@ test.describe('E2E Browser Test Suite: Payment, Finance & PayOS Gates', () => {
       '/api/auth/me': teacher,
       '/api/teacher/verification': { verificationStatus: 'VERIFIED' },
       '/api/teacher/classes': { items: [], page: 1, pageSize: 50, total: 0 },
+      '/api/teacher/learning/work-items': {
+        items: [], page: 1, pageSize: 10, total: 0, totalPages: 0, filters: [],
+        metrics: {
+          activeClasses: 0, activeStudents: 0, assignments: 0, pendingAssignments: 0,
+          assessments: 0, pendingAssessments: 0, incompleteEvaluations: 0, overdueEvaluations: 0,
+          incompleteFinalizations: 0, finalizationsNeedingUpdate: 0,
+        },
+      },
       '/api/teacher/earnings': {
         summary,
         items: [

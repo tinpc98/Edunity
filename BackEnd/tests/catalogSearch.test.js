@@ -8,7 +8,7 @@ if (!process.env.STORAGE_DIR) {
 const mongoose = require("mongoose");
 const request = require("supertest");
 const app = require("../src/app");
-const { User, Category, Subject, Course, Class, Session, Enrollment, SessionAttendance, Payment } = require("../src/models");
+const { User, Category, Subject, Course, Class, Session, Enrollment, SessionAttendance, Payment, FamilyLink } = require("../src/models");
 const studentService = require("../src/services/studentService");
 const { hashPassword } = require("../src/utils/password");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
@@ -222,6 +222,20 @@ describe("TIN-04A: Catalog Search, Filtering, Pagination & Stable Sorting Test S
   });
 
   it("paginates the student's complete tuition history and preserves the unpaged response", async () => {
+    const parent = await User.create({
+      email: "parent-history@example.test",
+      passwordHash: hashPassword("password123"),
+      role: "PARENT",
+      parentProfile: { fullName: "Parent History" },
+    });
+    await FamilyLink.create({
+      studentId: student._id,
+      parentId: parent._id,
+      inviteId: new mongoose.Types.ObjectId(),
+      status: "LINKED",
+      respondedAt: new Date(),
+    });
+
     const fixture = { classId: classFree1._id, teacherId: teacher._id, courseId: courseNode._id, studentId: student._id, enrollmentStatus: "EXPIRED", paymentSource: "DIRECT_PAYMENT", tuitionAmount: 100000 };
     const enrollments = await Enrollment.insertMany(Array.from({ length: 102 }, () => fixture));
     await Payment.insertMany(enrollments.map((enrollment, index) => ({
@@ -230,15 +244,31 @@ describe("TIN-04A: Catalog Search, Filtering, Pagination & Stable Sorting Test S
       createdAt: new Date("2026-01-01T00:00:00Z"),
     })));
     const other = await User.create({ email: "other-history@example.test", passwordHash: hashPassword("password123"), role: "STUDENT" });
-    await Payment.create({ enrollmentId: enrollments[0]._id, payerUserId: other._id, gateway: "SANDBOX", gatewayReference: "other-history", amount: 100000 });
-    const list = (query) => request(app).get("/api/me/payments").set(as(student)).query(query);
-    const [one, two, legacy] = await Promise.all([list({ page: 1, pageSize: 100 }), list({ page: 2, pageSize: 100 }), list({})]);
-    for (const response of [one, two, legacy]) expect(response.status).toBe(200);
+    const otherEnrollment = await Enrollment.create({
+      classId: classFree1._id,
+      teacherId: teacher._id,
+      courseId: courseNode._id,
+      studentId: other._id,
+      enrollmentStatus: "EXPIRED",
+      paymentSource: "DIRECT_PAYMENT",
+      tuitionAmount: 100000,
+    });
+    await Payment.create({ enrollmentId: otherEnrollment._id, payerUserId: other._id, gateway: "SANDBOX", gatewayReference: "other-history", amount: 100000 });
+
+    // Student direct access to /api/me/payments is forbidden in favor of parent payment management;
+    // linked parent paginates the exact tuition history via /api/parent/children/:studentId/payments.
+    const studentDenied = await request(app).get("/api/me/payments").set(as(student));
+    expect(studentDenied.status).toBe(403);
+
+    const list = (query) => request(app).get(`/api/parent/children/${student._id}/payments`).set(as(parent)).query(query);
+    const [one, two] = await Promise.all([list({ page: 1, pageSize: 100 }), list({ page: 2, pageSize: 100 })]);
+    for (const response of [one, two]) expect(response.status).toBe(200);
     expect(one.body.data).toMatchObject({ total: 102, page: 1, totalPages: 2 });
     expect(two.body.data.items).toHaveLength(2);
     expect(two.body.data.items[0].className).toBe(classFree1.className);
-    expect([...one.body.data.items, ...two.body.data.items].map(({ _id }) => _id)).toEqual(legacy.body.data.map(({ _id }) => _id));
-    expect(new Set(legacy.body.data.map(({ _id }) => _id)).size).toBe(102);
+    const legacy = await studentService.getMyPayments(student._id);
+    expect([...one.body.data.items, ...two.body.data.items].map(({ _id }) => _id)).toEqual(legacy.map(({ _id }) => String(_id)));
+    expect(new Set(legacy.map(({ _id }) => String(_id))).size).toBe(102);
   });
 
   it.each(["teacherId", "categoryId", "subjectId"])("shows a deleted class with a missing %s but blocks its restoration", async (field) => {

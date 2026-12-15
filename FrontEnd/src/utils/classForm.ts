@@ -1,6 +1,16 @@
 import type { FormRule } from "antd";
-import type { Dayjs } from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
+import utc from "dayjs/plugin/utc";
 import type { ScheduleEntry } from "../types/class";
+
+dayjs.extend(utc);
+
+export const classScheduleInstant = (value: string | Date) => dayjs.utc(value).utcOffset(7);
+
+export const classScheduleDate = (value: string | Date = new Date()) => dayjs(classScheduleInstant(value).format("YYYY-MM-DD"));
+
+export const classScheduleTime = (date: Dayjs, time: string) =>
+  classScheduleInstant(`${date.format("YYYY-MM-DD")}T${time}+07:00`);
 
 // Same limits as BackEnd classCreationGateService: tuition per student for the whole course
 export const MIN_CLASS_PRICE = 1_000;
@@ -101,8 +111,7 @@ export const planSessions = (startDate: Dayjs | null | undefined, schedule: Sche
   for (let day = startDate.startOf("day"); sessions.length < target; day = day.add(1, "day")) {
     for (const slot of slots) {
       if (slot.dayOfWeek !== day.day() || sessions.length >= target) continue;
-      const [hour, minute] = slot.startTime.split(":").map(Number);
-      if (day.hour(hour).minute(minute).toDate() <= now) continue;
+      if (classScheduleTime(day, slot.startTime).toDate() <= now) continue;
       sessions.push({ index: sessions.length + 1, date: day, slot });
     }
   }

@@ -8,9 +8,13 @@ const { requirePermission } = require("../services/rolePermissionService");
 
 const router = express.Router();
 const student = [authMiddleware, requireRole("STUDENT"), requirePermission("student.schedule")];
+const studentRefund = [authMiddleware, requireRole("STUDENT"), requirePermission("student.refund")];
 router.get("/student/schedule-confirmations", student, handle((req) => scheduleConsent.listPending(req.user.id)));
 router.post("/student/schedule-confirmations/:id/respond", student,
   handle((req) => scheduleConsent.respond(req.user.id, req.params.id, req.body || {})));
+router.get("/student/enrollments/:enrollmentId/transfer-options", student, enrollmentController.getTransferOptions);
+router.post("/student/enrollments/:enrollmentId/transfer", student, enrollmentController.confirmTransfer);
+router.post("/student/enrollments/:enrollmentId/cancellation-refund", studentRefund, enrollmentController.requestCancellationRefund);
 
 // GET /api/classes/:classId/availability (Public)
 router.get("/classes/:classId/availability", enrollmentController.getClassAvailability);

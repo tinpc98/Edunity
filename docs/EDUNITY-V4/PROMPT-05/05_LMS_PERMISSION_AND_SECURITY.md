@@ -1,0 +1,7 @@
+# 05. Phân quyền và bảo mật LMS
+
+- `learningAccess` dùng chung cho đề cương và các màn học tập. Giáo viên được quản lý nội dung của lớp mình phụ trách. Tài khoản học sinh cần `student.learning` và ghi danh `CONFIRMED` hoặc `COMPLETED` để đọc nội dung riêng. Quyền động mới bật mặc định, nên tài khoản hợp lệ hiện tại tiếp tục truy cập theo ghi danh.
+- Phụ huynh cung cấp `studentId`. Backend kiểm tra `parent.children`, `parent.learning`, `assertLinkedChild` và ghi danh của học sinh vào lớp. Các endpoint đọc nội dung, danh sách tài liệu và tải file đều kiểm tra lại. Thu hồi liên kết cắt quyền kể từ request kế tiếp.
+- Admin quản lý giáo trình và gắn snapshot thiếu. Admin có thể đọc nội dung đã công bố, còn ghi bản nháp thuộc quyền giáo viên phụ trách. Đối tác xác minh học bổng không có quyền đọc dữ liệu LMS riêng. Đề cương công khai dùng chính sách hiển thị lớp hiện hành.
+- API tải file LMS dùng Bearer token và `Cache-Control: private, no-store`. Tệp do giáo viên tải lên qua storage hiện hành có kiểm tra loại, dung lượng và quyền sở hữu. API phụ huynh không cấp URL ký. Tài liệu legacy vẫn hỗ trợ URL ký đối với các vai trò đã có để tương thích. Tài liệu mới tải trong trình biên tập dùng đường dẫn được kiểm tra trên từng request.
+- Trường nháp và ảnh chụp nội dung không được lấy theo truy vấn `Session` mặc định. Lịch học cá nhân không trả mảng nội dung lưu file. API học tập trả thông tin đã chọn theo quyền và trạng thái công bố.

@@ -181,7 +181,7 @@ export interface SessionAttendanceItem {
       avatarUrl?: string;
     };
   };
-  attendanceStatus: AttendanceStatus;
+  attendanceStatus: AttendanceStatus | null;
   joinedAt?: string;
   leftAt?: string;
   hasVerifiedConnection?: boolean;

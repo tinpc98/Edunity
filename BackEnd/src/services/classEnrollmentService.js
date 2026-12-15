@@ -2,14 +2,25 @@ const mongoose = require("mongoose");
 const { Class, ClassScheduleChange, ClassScheduleConsent, Enrollment, Session, User } = require("../models");
 const { AppError, CLASS_NOT_FOUND, FORBIDDEN } = require("../utils/errors");
 const { validationError } = require("../utils/http");
-const { HOUR_MS, enrollmentCutoff, firstSessionStart, hasEnrollmentPolicy, policyFor } = require("../utils/classEnrollmentPolicy");
+const {
+  HOUR_MS,
+  V4_MINIMUM_ENROLLMENT,
+  enrollmentCutoff,
+  firstSessionStart,
+  hasEnrollmentPolicy,
+  policyFor,
+  isV4Class,
+  isV4AutoCancelEnabled,
+  resolveClassPolicyVersion,
+  computeSeatMetrics,
+} = require("../utils/classEnrollmentPolicy");
 const { getZonedParts, parseDateTimeInZone } = require("../utils/timezone");
 const { runInTeacherScheduleTx } = require("../utils/teacherScheduleLock");
 const { audit } = require("./auditService");
 const { notify, notifyAdmins } = require("./notificationService");
 const { notifyLinkedParents } = require("./familyLinkService");
 const { releaseReservation } = require("./reservationService");
-const { queueClassCancellationRefund, restoreConsumedScholarship, holdCancelledEnrollmentEarning } = require("./refundService");
+const { queueClassCancellationRefund, restoreConsumedScholarship, holdCancelledEnrollmentEarning, holdV4ChoiceWindowEarning, confirmedTuition } = require("./refundService");
 
 const notDeleted = { isDeleted: { $ne: true } };
 const plannedStatuses = ["SCHEDULED", "WAITING"];
@@ -20,9 +31,27 @@ const confirmed = (cls) => ({
   ...(cls.scheduleVersion > 0 && { scheduleVersion: cls.scheduleVersion }),
 });
 const confirmedCountOf = (cls, session = null) => Enrollment.countDocuments(confirmed(cls)).session(session);
+const reservedCountOf = (cls, session = null, now = new Date()) =>
+  Enrollment.countDocuments({
+    classId: cls._id,
+    enrollmentStatus: "PENDING_PAYMENT",
+    holdExpiresAt: { $gt: now },
+    ...(cls.scheduleVersion > 0 && { scheduleVersion: cls.scheduleVersion }),
+  }).session(session);
+const seatMetricsOf = async (cls, session = null, now = new Date()) => {
+  const [confirmedCount, reservedCount] = await Promise.all([
+    confirmedCountOf(cls, session),
+    reservedCountOf(cls, session, now),
+  ]);
+  return computeSeatMetrics(cls, { confirmedCount, reservedCount, now });
+};
 const pendingConsent = (cls) => ({ classId: cls._id, version: cls.scheduleVersion, status: "PENDING" });
-const canContinue = (cls, count) =>
-  count >= cls.minimumEnrollment || (count > 0 && cls.enrollmentPlan?.action === "CONTINUE" && cls.enrollmentPlan.status === "CHOSEN");
+const canContinue = (cls, count) => {
+  if (isV4Class(cls)) {
+    return count >= (cls.minimumEnrollment || V4_MINIMUM_ENROLLMENT);
+  }
+  return count >= cls.minimumEnrollment || (count > 0 && cls.enrollmentPlan?.action === "CONTINUE" && cls.enrollmentPlan.status === "CHOSEN");
+};
 const hasBegun = (sessions) => sessions.some((item) => item.actualStartAt || beganStatuses.includes(item.status));
 const plannedSessions = (sessions) => sessions.filter(
   ({ status, lifecycleState }) => plannedStatuses.includes(status) && lifecycleState !== "RESCHEDULED"
@@ -34,21 +63,59 @@ const activeClassFilter = (cls) => ({ _id: cls._id, status: "OPEN", updatedAt: c
 const describeEnrollmentPolicy = async (cls, sessions, now = new Date()) => {
   if (!hasEnrollmentPolicy(cls)) return null;
   const firstSessionAt = firstSessionStart(plannedSessions(sessions));
-  const confirmedCount = await confirmedCountOf(cls);
+  const metrics = await seatMetricsOf(cls, null, now);
+  const { confirmedCount, reservedCount, occupiedCount, availableCount, isReadyToStart, enrollmentPolicyVersion } = metrics;
   const cutoff = cls.status === "OPEN" || cls.status === "CANCELLED" || cls.status === "IN_PROGRESS" || cls.status === "COMPLETED"
     ? cls.enrollmentEnd
     : firstSessionAt && enrollmentCutoff(firstSessionAt, policyFor(cls));
+  const v4 = isV4Class(cls);
+  const autoCancelEnabled = isV4AutoCancelEnabled();
+  const minRequired = v4 ? V4_MINIMUM_ENROLLMENT : cls.minimumEnrollment;
   return {
-    minimumEnrollment: cls.minimumEnrollment,
+    minimumEnrollment: minRequired,
+    enrollmentPolicyVersion,
+    isV4Policy: v4,
+    autoCancelEnabled: v4 ? autoCancelEnabled : true,
     confirmedCount,
-    missingCount: Math.max(0, cls.minimumEnrollment - confirmedCount),
+    reservedCount,
+    occupiedCount,
+    availableCount,
+    isReadyToStart,
+    underfilledAtCutoff: Boolean(
+      !cls.isDemo && cls.status === "OPEN" && cutoff && new Date(cutoff) <= now && confirmedCount < minRequired
+    ),
+    missingCount: Math.max(0, minRequired - confirmedCount),
     cutoff,
     firstSessionAt,
     canReschedule: (cls.scheduleVersion ?? 0) < policyFor(cls).maxReschedules && !!cutoff && now < cutoff,
-    canContinue: confirmedCount > 0 || (!!cutoff && now < cutoff),
+    canContinue: v4 ? false : (confirmedCount > 0 || (!!cutoff && now < cutoff)),
+    canCancelUnderfilled: v4 ? autoCancelEnabled : true,
+    enrollmentCancellation: cls.enrollmentCancellation ? {
+      reason: cls.enrollmentCancellation.reason || null,
+      cancelledAt: cls.enrollmentCancellation.cancelledAt || null,
+      confirmedCount: cls.enrollmentCancellation.confirmedCount ?? null,
+      choiceWindowHours: cls.enrollmentCancellation.choiceWindowHours ?? null,
+      choiceDeadlineAt: cls.enrollmentCancellation.choiceDeadlineAt || null,
+      mode: cls.enrollmentCancellation.mode || null,
+    } : null,
+    ...(cls.status === "CANCELLED" && v4 ? await (async () => {
+      const counts = await Enrollment.aggregate([
+        { $match: { classId: cls._id, enrollmentStatus: "CANCELLED", cancellationChoiceStatus: { $in: ["PENDING_CHOICE", "TRANSFERRED", "REFUND_SELECTED", "EXPIRED_AUTO_REFUND"] } } },
+        { $group: { _id: "$cancellationChoiceStatus", count: { $sum: 1 } } },
+      ]);
+      const byStatus = Object.fromEntries(counts.map((c) => [c._id, c.count]));
+      return {
+        choiceSummary: {
+          pendingChoiceCount: byStatus.PENDING_CHOICE || 0,
+          transferredCount: byStatus.TRANSFERRED || 0,
+          refundSelectedCount: byStatus.REFUND_SELECTED || 0,
+          expiredAutoRefundCount: byStatus.EXPIRED_AUTO_REFUND || 0,
+        },
+      };
+    })() : {}),
     policy: policyFor(cls),
     pendingConfirmations: cls.scheduleVersion > 0 ? await ClassScheduleConsent.countDocuments(pendingConsent(cls)) : 0,
-    canChoosePlan: cls.status === "OPEN" && firstSessionAt > now && !hasBegun(sessions) && confirmedCount < cls.minimumEnrollment,
+    canChoosePlan: cls.status === "OPEN" && firstSessionAt > now && !hasBegun(sessions) && confirmedCount < minRequired,
   };
 };
 
@@ -149,6 +216,104 @@ const cancelClass = async (cls, confirmedCount, now, session, requestedBy = null
   await record(cls, "CLASS_CANCELLED_LOW_ENROLLMENT", { ...cancellation, minimumEnrollment: cls.minimumEnrollment }, session);
 };
 
+const cancelUnderfilledV4Class = async (cls, confirmedCount, now, session, requestedBy = null, plan = cls.enrollmentPlan) => {
+  const CHOICE_HOURS = 48;
+  const choiceDeadlineAt = new Date(now.getTime() + CHOICE_HOURS * HOUR_MS);
+  const cancellation = {
+    reason: "LOW_ENROLLMENT",
+    cancelledAt: now,
+    confirmedCount,
+    requestedBy,
+    choiceWindowHours: CHOICE_HOURS,
+    choiceDeadlineAt,
+    mode: "CHOICE_WINDOW",
+  };
+  const fields = { status: "CANCELLED", enrollmentCancellation: cancellation, enrolledCount: 0 };
+  if (requestedBy) fields.updatedBy = requestedBy;
+  if (plan) {
+    fields.enrollmentPlan = plan.status === "PENDING"
+      ? { ...plan, status: "EXPIRED", reviewedAt: now }
+      : plan;
+  }
+  await saveClass(cls, fields, session);
+  await require("./adminClassService").cancelUnstartedSessions(cls._id, session);
+  await ClassScheduleConsent.updateMany(
+    { classId: cls._id, status: "PENDING" }, { $set: { status: "CANCELLED", respondedAt: now } }, { session }
+  );
+  await require("./scheduleRefundService").supersede({ classId: cls._id }, session);
+
+  const enrollments = await Enrollment.find({
+    classId: cls._id,
+    enrollmentStatus: { $in: ["CONFIRMED", "PENDING_PAYMENT"] },
+  }).session(session).lean();
+
+  for (const enrollment of enrollments) {
+    if (enrollment.enrollmentStatus === "PENDING_PAYMENT") {
+      if (await releaseReservation(enrollment._id, "CANCELLED", { session })) {
+        await Enrollment.updateOne(
+          { _id: enrollment._id },
+          { $set: { cancellationReason: "CLASS_CANCELLED_LOW_ENROLLMENT" } },
+          { session }
+        );
+      }
+      await notifyClassMember(
+        enrollment.studentId, cls, "CLASS_CANCELLED_LOW_ENROLLMENT",
+        "Lớp học đã hủy do thiếu sĩ số",
+        `Lớp "${cls.className}" đã hủy trước khai giảng. Giữ chỗ thanh toán của bạn đã được giải phóng.`,
+        `pending:${enrollment._id}`, session
+      );
+      continue;
+    }
+
+    const tuitionSource = await confirmedTuition(enrollment, session);
+    const updated = await Enrollment.updateOne(
+      { _id: enrollment._id, enrollmentStatus: "CONFIRMED" },
+      {
+        $set: {
+          enrollmentStatus: "CANCELLED",
+          holdExpiresAt: null,
+          cancellationReason: "CLASS_CANCELLED_LOW_ENROLLMENT",
+          cancellationChoiceStatus: "PENDING_CHOICE",
+          cancellationChoiceOpenedAt: now,
+          cancellationChoiceDeadlineAt: choiceDeadlineAt,
+          cancellationChosenAt: null,
+          ...(tuitionSource?.payment?._id && !enrollment.sourcePaymentId
+            ? { sourcePaymentId: tuitionSource.payment._id }
+            : {}),
+        },
+      },
+      { session }
+    );
+    if (updated.modifiedCount !== 1) continue;
+
+    // Hold teacher earning without cancelling until student settles or 48h expires; DO NOT refund or restore scholarship yet.
+    await holdV4ChoiceWindowEarning(enrollment, "CLASS_CANCELLED_LOW_ENROLLMENT", now, session);
+
+    await notifyClassMember(
+      enrollment.studentId, cls, "CLASS_CANCELLED_LOW_ENROLLMENT",
+      "Lớp học đã hủy - Chọn lớp mới hoặc hoàn tiền trong 48 giờ",
+      `Lớp "${cls.className}" chưa đủ 5 học sinh nên đã bị hủy. Bạn có 48 giờ để chọn chuyển sang lớp phù hợp hoặc yêu cầu hoàn trả.`,
+      `choice:${enrollment._id}`, session
+    );
+    await notifyLinkedParents(
+      enrollment.studentId,
+      "Lớp học của con đã hủy do thiếu sĩ số",
+      `Lớp "${cls.className}" đã hủy do chưa đủ 5 học sinh. Học sinh có 48 giờ để chọn chuyển lớp hoặc yêu cầu hoàn trả.`,
+      "FAMILY_CLASS_CANCELLED_48H",
+      `${cls._id}:${enrollment._id}`,
+      { session }
+    );
+  }
+
+  await Class.updateOne({ _id: cls._id }, { $set: { enrolledCount: 0 } }, { session });
+  await notifyClassMember(
+    cls.teacherId, cls, "CLASS_CANCELLED_LOW_ENROLLMENT", "Lớp học đã hủy do thiếu sĩ số",
+    `Lớp "${cls.className}" đã hủy với ${confirmedCount}/${V4_MINIMUM_ENROLLMENT} học viên xác nhận. Học viên có 48 giờ chọn chuyển lớp hoặc hoàn trả.`,
+    "teacher", session
+  );
+  await record(cls, "CLASS_CANCELLED_LOW_ENROLLMENT_V4_CHOICE", { ...cancellation, minimumEnrollment: V4_MINIMUM_ENROLLMENT }, session);
+};
+
 const proposedDates = (cls, first, body, now) => {
   const policy = policyFor(cls);
   if ((cls.scheduleVersion ?? 0) >= policy.maxReschedules) throw planError("Lớp đã hết số lần dời khai giảng.");
@@ -186,8 +351,53 @@ const chooseEnrollmentPlan = async (teacherId, classId, body, now = new Date()) 
     if (!beforeTeaching || !hasEnrollmentPolicy(cls) || !cls.enrollmentEnd || first <= now) {
       throw planError("Chỉ xử lý lớp áp dụng sĩ số tối thiểu trước khi bắt đầu giảng dạy.");
     }
+    const v4 = isV4Class(cls);
+    const minRequired = v4 ? V4_MINIMUM_ENROLLMENT : cls.minimumEnrollment;
     const confirmedCount = await confirmedCountOf(cls, session);
-    if (confirmedCount >= cls.minimumEnrollment) throw planError("Lớp đã đủ sĩ số tối thiểu.");
+    if (confirmedCount >= minRequired) throw planError("Lớp đã đủ sĩ số tối thiểu.");
+    if (v4 && action === "CONTINUE") {
+      throw new AppError(
+        "Chính sách sĩ số mới không cho phép khai giảng khi chưa đủ 5 học sinh đã xác nhận.",
+        "V4_FORCE_CONTINUE_DISABLED",
+        409
+      );
+    }
+    if (v4 && action === "CANCEL") {
+      if (!isV4AutoCancelEnabled()) {
+        throw new AppError(
+          "Cơ chế hủy lớp thiếu sĩ số và lựa chọn chuyển lớp/hoàn tiền 48 giờ chưa được kích hoạt.",
+          "V4_AUTO_CANCEL_DISABLED",
+          409
+        );
+      }
+      if (now < cls.enrollmentEnd) {
+        await saveClass(cls, {
+          enrollmentPlan: {
+            _id: new mongoose.Types.ObjectId(),
+            action: "CANCEL",
+            status: "CHOSEN",
+            reason,
+            confirmedCount,
+            minimumEnrollment: minRequired,
+            firstSessionAt: first,
+            requestedAt: now,
+          },
+        }, session);
+        return { status: cls.status, className: cls.className, plan: cls.enrollmentPlan };
+      }
+      const plan = {
+        _id: new mongoose.Types.ObjectId(),
+        action: "CANCEL",
+        status: "CHOSEN",
+        reason,
+        confirmedCount,
+        minimumEnrollment: minRequired,
+        firstSessionAt: first,
+        requestedAt: now,
+      };
+      await cancelUnderfilledV4Class(cls, confirmedCount, now, session, teacherId, plan);
+      return { status: "CANCELLED", plan };
+    }
     if (action === "CONTINUE" && confirmedCount === 0 && now >= cls.enrollmentEnd) {
       throw planError("Cần ít nhất một học viên hợp lệ để tiếp tục dạy.");
     }
@@ -334,19 +544,63 @@ const reviewEnrollmentPlan = async (adminId, classId, planId, body, now = new Da
   });
 };
 
+/**
+ * Identify V4 OPEN non-demo classes that reached enrollment cutoff with < 5 confirmed enrollments.
+ * Does NOT perform V3 immediate cancellation/refund; Prompt 03 hooks into this detector for 48h choice.
+ */
+const evaluateUnderfilledV4Classes = async (now = new Date()) => {
+  const docs = await Class.find({
+    status: "OPEN",
+    enrollmentPolicyVersion: "V4",
+    isDemo: { $ne: true },
+    enrollmentEnd: { $lte: now },
+    ...notDeleted,
+  })
+    .select("className enrollmentEnd minimumEnrollment scheduleVersion enrolledCount enrollmentPlan capacity status")
+    .lean();
+
+  const underfilled = [];
+  for (const cls of docs) {
+    const confirmedCount = await confirmedCountOf(cls);
+    const minRequired = cls.minimumEnrollment || V4_MINIMUM_ENROLLMENT;
+    if (confirmedCount >= minRequired) continue;
+    underfilled.push({
+      classId: String(cls._id),
+      className: cls.className,
+      confirmedCount,
+      minimumEnrollment: minRequired,
+      enrollmentEnd: cls.enrollmentEnd,
+      autoCancelGateEnabled: isV4AutoCancelEnabled(),
+      requiresPrompt03TransferWorkflow: true,
+    });
+  }
+  return underfilled;
+};
+
 const cancelUnderfilledClasses = async (now = new Date()) => {
   const candidates = Class.find({
-    status: "OPEN", minimumEnrollment: { $gte: 1 }, enrollmentEnd: { $lte: now }, ...notDeleted,
+    status: "OPEN", minimumEnrollment: { $gte: 1 }, enrollmentEnd: { $lte: now }, isDemo: { $ne: true }, ...notDeleted,
   }).select("_id").lean().cursor();
   const cancelled = [];
   for await (const candidate of candidates) {
     try {
       const action = await runInTransaction(async (session) => {
         const { cls, beforeTeaching } = await readClassState(candidate._id, session);
-        if (!beforeTeaching || !cls.enrollmentEnd || cls.enrollmentEnd > now) return;
+        if (!beforeTeaching || cls.isDemo || !cls.enrollmentEnd || cls.enrollmentEnd > now) return;
         const plan = cls.enrollmentPlan;
         if (cls.scheduleVersion > 0 && await ClassScheduleConsent.exists(pendingConsent(cls)).session(session)) return;
         const count = await confirmedCountOf(cls, session);
+        if (isV4Class(cls)) {
+          if (!isV4AutoCancelEnabled()) return "V4_DEFERRED";
+          if (count >= V4_MINIMUM_ENROLLMENT) {
+            if (plan?.status === "PENDING") {
+              await saveClass(cls, { enrollmentPlan: { ...plan, status: "EXPIRED", reviewedAt: now } }, session);
+            }
+            return;
+          }
+          await cancelUnderfilledV4Class(cls, count, now, session, plan?.action === "CANCEL" ? cls.teacherId : null, plan);
+          return "CANCELLED";
+        }
         if (canContinue(cls, count)) {
           if (plan?.status === "PENDING") {
             await saveClass(cls, { enrollmentPlan: { ...plan, status: "EXPIRED", reviewedAt: now } }, session);
@@ -361,28 +615,103 @@ const cancelUnderfilledClasses = async (now = new Date()) => {
       console.error(`[classEnrollmentService] Could not evaluate class ${candidate._id}:`, error.message);
     }
   }
+
+  // Crash-recovery sweep: ensure any already-CANCELLED V4 choice-window class has zero stranded active enrollments.
+  const incompleteCancelledV4 = await Class.find({
+    status: "CANCELLED",
+    enrollmentPolicyVersion: "V4",
+    "enrollmentCancellation.mode": "CHOICE_WINDOW",
+    ...notDeleted,
+  }).select("_id className enrollmentCancellation").lean();
+
+  for (const cls of incompleteCancelledV4) {
+    const strandedCount = await Enrollment.countDocuments({
+      classId: cls._id,
+      enrollmentStatus: { $in: ["CONFIRMED", "PENDING_PAYMENT"] },
+    });
+    if (strandedCount === 0) continue;
+    try {
+      await runInTransaction(async (session) => {
+        const lockedCls = await Class.findById(cls._id).session(session).lean();
+        if (!lockedCls || lockedCls.status !== "CANCELLED") return;
+        const deadlineAt = lockedCls.enrollmentCancellation?.choiceDeadlineAt || new Date(now.getTime() + 48 * HOUR_MS);
+        const rows = await Enrollment.find({
+          classId: lockedCls._id,
+          enrollmentStatus: { $in: ["CONFIRMED", "PENDING_PAYMENT"] },
+        }).session(session).lean();
+        for (const enrollment of rows) {
+          if (enrollment.enrollmentStatus === "PENDING_PAYMENT") {
+            if (await releaseReservation(enrollment._id, "CANCELLED", { session })) {
+              await Enrollment.updateOne({ _id: enrollment._id }, { $set: { cancellationReason: "CLASS_CANCELLED_LOW_ENROLLMENT" } }, { session });
+            }
+          } else {
+            const tuitionSource = await confirmedTuition(enrollment, session);
+            const res = await Enrollment.updateOne(
+              { _id: enrollment._id, enrollmentStatus: "CONFIRMED" },
+              {
+                $set: {
+                  enrollmentStatus: "CANCELLED",
+                  holdExpiresAt: null,
+                  cancellationReason: "CLASS_CANCELLED_LOW_ENROLLMENT",
+                  cancellationChoiceStatus: "PENDING_CHOICE",
+                  cancellationChoiceOpenedAt: lockedCls.enrollmentCancellation?.cancelledAt || now,
+                  cancellationChoiceDeadlineAt: deadlineAt,
+                  cancellationChosenAt: null,
+                  ...(tuitionSource?.payment?._id && !enrollment.sourcePaymentId
+                    ? { sourcePaymentId: tuitionSource.payment._id }
+                    : {}),
+                },
+              },
+              { session }
+            );
+            if (res.modifiedCount === 1) {
+              await holdV4ChoiceWindowEarning(enrollment, "CLASS_CANCELLED_LOW_ENROLLMENT", now, session);
+            }
+          }
+        }
+        await Class.updateOne({ _id: lockedCls._id }, { $set: { enrolledCount: 0 } }, { session });
+      });
+    } catch (err) {
+      console.error(`[classEnrollmentService] Recovery sweep error for class ${cls._id}:`, err.message);
+    }
+  }
   return cancelled;
 };
 
 const assertClassCanStart = async (classId, now) => {
-  const cls = await Class.findOne({ _id: classId, ...notDeleted }).select("status enrollmentEnd minimumEnrollment enrollmentPlan scheduleVersion").lean();
-  if (!cls || cls.status !== "OPEN" || !hasEnrollmentPolicy(cls)) return;
+  const cls = await Class.findOne({ _id: classId, ...notDeleted })
+    .select("status enrollmentEnd minimumEnrollment enrollmentPlan scheduleVersion enrollmentPolicyVersion isDemo")
+    .lean();
+  if (!cls || cls.status !== "OPEN" || cls.isDemo || !hasEnrollmentPolicy(cls)) return;
   const started = await Session.exists({ classId, $or: [{ actualStartAt: { $ne: null } }, { status: { $in: beganStatuses } }] });
   if (started) return;
-  if (!cls.enrollmentEnd || now < cls.enrollmentEnd ||
-    (cls.scheduleVersion > 0 && await ClassScheduleConsent.exists(pendingConsent(cls))) ||
-    !canContinue(cls, await confirmedCountOf(cls))) {
+  const pending = cls.scheduleVersion > 0 && await ClassScheduleConsent.exists(pendingConsent(cls));
+  const confirmedCount = await confirmedCountOf(cls);
+  if (isV4Class(cls)) {
+    if (!cls.enrollmentEnd || now < cls.enrollmentEnd || pending || confirmedCount < V4_MINIMUM_ENROLLMENT) {
+      throw new AppError(
+        "Lớp học chưa đủ tối thiểu 5 học sinh đã xác nhận hoặc chưa qua hạn chốt tuyển sinh để khai giảng.",
+        "V4_UNDERFILLED_CANNOT_START",
+        409
+      );
+    }
+    return;
+  }
+  if (!cls.enrollmentEnd || now < cls.enrollmentEnd || pending || !canContinue(cls, confirmedCount)) {
     throw planError("Lớp chưa đủ điều kiện khai giảng theo chính sách sĩ số.");
   }
 };
 
 const syncCutoffAfterSessionReschedule = async (cls, originalId, proposedStart, now, session) => {
-  if (cls.status !== "OPEN" || !hasEnrollmentPolicy(cls)) return;
+  if (cls.status !== "OPEN" || cls.isDemo || !hasEnrollmentPolicy(cls)) return;
   const sessions = await Session.find({ classId: cls._id }).session(session).lean();
   if (hasBegun(sessions)) return;
   const remaining = plannedSessions(sessions).filter(({ _id }) => !_id.equals(originalId));
   const first = firstSessionStart([...remaining, { startDatetime: proposedStart }]);
   const cutoff = enrollmentCutoff(first, policyFor(cls));
+  if (isV4Class(cls) && cls.enrollmentEnd && now >= cls.enrollmentEnd && cutoff > cls.enrollmentEnd) {
+    throw planError("Đã quá hạn chốt tuyển sinh: không thể dời buổi học để kéo dài hạn tuyển sinh.");
+  }
   if (cutoff.getTime() === cls.enrollmentEnd?.getTime()) return;
   throw planError("Thay đổi giờ khai giảng của lớp này phải đi qua quy trình xác nhận lịch mới.");
 };
@@ -391,9 +720,13 @@ module.exports = {
   describeEnrollmentPolicy,
   chooseEnrollmentPlan,
   reviewEnrollmentPlan,
+  evaluateUnderfilledV4Classes,
+  cancelUnderfilledV4Class,
   cancelUnderfilledClasses,
   assertClassCanStart,
   syncCutoffAfterSessionReschedule,
   cancelManagedEnrollment,
   confirmedCountOf,
+  reservedCountOf,
+  seatMetricsOf,
 };

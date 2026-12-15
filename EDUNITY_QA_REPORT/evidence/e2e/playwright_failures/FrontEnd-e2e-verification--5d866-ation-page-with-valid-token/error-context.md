@@ -1,0 +1,135 @@
+# Instructions
+
+- Following Playwright test failed.
+- Explain why, be concise, respect Playwright best practices.
+- Provide a snippet of code with the fix, if possible.
+
+# Test info
+
+- Name: FrontEnd\e2e\verification-organization.spec.ts >> E2E Browser Test Suite: Verification Partner Foundation >> 5. Public: Navigates to Invitation Activation page with valid token
+- Location: FrontEnd\e2e\verification-organization.spec.ts:312:3
+
+# Error details
+
+```
+Error: page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL
+Call log:
+  - navigating to "/verifier-invitations/accept?token=valid-token-test", waiting until "load"
+
+```
+
+# Test source
+
+```ts
+  242 | 
+  243 |     // Header title and descriptions
+  244 |     await expect(page.locator("h1")).toContainText("Đối tác xác minh");
+  245 |     await expect(page.getByText("UBND Phường Bến Nghé")).toBeVisible();
+  246 |     await expect(page.getByText("VO-202611-001")).toBeVisible();
+  247 |     await expect(page.getByText("Đang hoạt động").first()).toBeVisible();
+  248 |   });
+  249 | 
+  250 |   test("2. Admin: Opens Create Partner Modal and verifies 3-step wizard", async ({ page }) => {
+  251 |     await setupAdminAuth(page);
+  252 | 
+  253 |     await page.route("**/api/admin/verification-organizations*", (route) =>
+  254 |       route.fulfill({
+  255 |         status: 200,
+  256 |         json: {
+  257 |           success: true,
+  258 |           data: {
+  259 |             items: [],
+  260 |             pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+  261 |             statusCounts: { TOTAL: 0, ACTIVE: 0, PENDING_VERIFICATION: 0, DRAFT: 0, SUSPENDED: 0, INACTIVE: 0 },
+  262 |           },
+  263 |         },
+  264 |       })
+  265 |     );
+  266 | 
+  267 |     await page.goto("/admin/verification-organizations");
+  268 | 
+  269 |     // Click "Thêm đối tác mới"
+  270 |     await page.getByRole("button", { name: /Thêm đối tác mới/i }).click();
+  271 | 
+  272 |     // Verify modal appears
+  273 |     await expect(page.getByText("Thiết lập đối tác xác minh mới")).toBeVisible();
+  274 |     await expect(page.getByText("1. Thông tin chung của đơn vị")).toBeVisible();
+  275 |     await expect(page.getByLabel("Tên tổ chức / cơ quan")).toBeVisible();
+  276 |     await expect(page.getByLabel("Họ và tên người đại diện")).toBeVisible();
+  277 |   });
+  278 | 
+  279 |   test("3. Verifier Platform: Verifier logs in and views Verifier Dashboard", async ({ page }) => {
+  280 |     await setupVerifierAuth(page, "MANAGER");
+  281 | 
+  282 |     await page.goto("/verifier");
+  283 | 
+  284 |     // Welcome banner
+  285 |     await expect(page.locator("h1")).toContainText("Xin chào, Nguyễn Văn Cán Bộ!");
+  286 |     await expect(page.getByText("VO-202611-001").first()).toBeVisible();
+  287 |     await expect(page.getByText("Trưởng nhóm xác minh").first()).toBeVisible();
+  288 | 
+  289 |     // KPI stats cards
+  290 |     await expect(page.getByText("Thành viên đơn vị")).toBeVisible();
+  291 |     await expect(page.getByText("Phạm vi phụ trách")).toBeVisible();
+  292 |     await expect(page.getByText("Hồ sơ xác minh")).toBeVisible();
+  293 |   });
+  294 | 
+  295 |   test("4. Verifier Platform: Verifier views Organization Profile and internal Members roster", async ({ page }) => {
+  296 |     await setupVerifierAuth(page, "MANAGER");
+  297 | 
+  298 |     // Navigate to Organization page
+  299 |     await page.goto("/verifier/organization");
+  300 |     await expect(page.locator("h1")).toContainText("UBND Phường Tân Định");
+  301 |     await expect(page.getByText("Phạm vi phụ trách xác minh")).toBeVisible();
+  302 | 
+  303 |     // Navigate to Members page
+  304 |     await page.goto("/verifier/members");
+  305 |     await expect(page.locator("h1")).toContainText("Nhân sự xác minh nội bộ");
+  306 |     await expect(page.getByText("canbo.tandinh@gov.vn")).toBeVisible();
+  307 |     await expect(page.getByText("chuyenvien@gov.vn")).toBeVisible();
+  308 |     // As MANAGER, "Mời nhân sự mới" button should be visible
+  309 |     await expect(page.getByRole("button", { name: /Mời nhân sự mới/i })).toBeVisible();
+  310 |   });
+  311 | 
+  312 |   test("5. Public: Navigates to Invitation Activation page with valid token", async ({ page }) => {
+  313 |     // Mock validate token endpoint
+  314 |     await page.route("**/api/auth/verifier-invitations/validate?token=valid-token-test", (route) =>
+  315 |       route.fulfill({
+  316 |         status: 200,
+  317 |         json: {
+  318 |           success: true,
+  319 |           data: {
+  320 |             valid: true,
+  321 |             member: {
+  322 |               id: "mem-invite-01",
+  323 |               memberRole: "STAFF",
+  324 |               position: "Chuyên viên xác minh",
+  325 |             },
+  326 |             organization: {
+  327 |               _id: "org-01",
+  328 |               name: "Hội Khuyến học Tỉnh Đồng Nai",
+  329 |               code: "VO-202611-002",
+  330 |               type: "EDUCATION_ASSOCIATION",
+  331 |               status: "ACTIVE",
+  332 |             },
+  333 |             user: {
+  334 |               email: "verifier.invitee@test.local",
+  335 |               fullName: "Nguyễn Văn Nhận Lời Mời",
+  336 |             },
+  337 |           },
+  338 |         },
+  339 |       })
+  340 |     );
+  341 | 
+> 342 |     await page.goto("/verifier-invitations/accept?token=valid-token-test");
+      |                ^ Error: page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL
+  343 | 
+  344 |     await expect(page.getByText("Kích hoạt tài khoản Verifier")).toBeVisible();
+  345 |     await expect(page.getByText("Hội Khuyến học Tỉnh Đồng Nai")).toBeVisible();
+  346 |     await expect(page.getByText("verifier.invitee@test.local")).toBeVisible();
+  347 |     await expect(page.getByLabel("Mật khẩu mới (tối thiểu 8 ký tự)")).toBeVisible();
+  348 |     await expect(page.getByRole("button", { name: /Kích hoạt tài khoản & Tham gia/i })).toBeVisible();
+  349 |   });
+  350 | });
+  351 | 
+```

@@ -1,5 +1,5 @@
 import { formatSubjectLabel } from "../../../../utils/subjectLabel";
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { 
   Typography, Steps, Button, Card, Form, Input,
   message, Tag, Row, Col, Divider, Spin, Alert, Select
@@ -89,6 +89,19 @@ export default function CreateTeacherClassPage() {
     queryFn: () => teacherSubjectAuthorizationService.listAllMyAuthorizations(),
     enabled: isVerified,
   });
+
+  const policyQuery = useQuery({
+    queryKey: classKeys.teacherPolicy(),
+    queryFn: () => classService.getTeacherEnrollmentPolicy(),
+    enabled: isVerified && hasSignedContract,
+    staleTime: 60_000,
+  });
+  const policyConfig = policyQuery.data;
+
+  useEffect(() => {
+    if (!policyConfig?.v4PolicyEnabled) return;
+    form.setFieldValue('minimumEnrollment', policyConfig.limits.PAID.minimumEnrollment);
+  }, [policyConfig?.v4PolicyEnabled, policyConfig?.limits.PAID.minimumEnrollment, form]);
 
   // 2. ACTIVE courses of an offered grade, all loaded at once so both filters always know their options.
   const {
@@ -527,7 +540,14 @@ export default function CreateTeacherClassPage() {
   // ---------------- Render Step 1: Cấu hình & lịch học ----------------
   const renderStep1 = () => (
     <div className="mt-6 max-w-[800px] mx-auto">
-      <ClassConfigForm form={form} schedule={scheduleList} onScheduleChange={setScheduleList} plan={plan} standardSessionCount={standardSessionCount} />
+      <ClassConfigForm
+        form={form}
+        schedule={scheduleList}
+        onScheduleChange={setScheduleList}
+        plan={plan}
+        standardSessionCount={standardSessionCount}
+        policyConfig={policyConfig}
+      />
     </div>
   );
 

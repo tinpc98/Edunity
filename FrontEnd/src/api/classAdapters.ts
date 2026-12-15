@@ -86,8 +86,9 @@ export function adaptClassFromApi(apiClass: ApiClass): ClassModel {
   const price = Number(apiClass.price ?? 0);
   const capacity = Number(apiClass.capacity ?? 0);
   const enrolledCount = Number(apiClass.enrolledCount ?? 0);
-  const seatsLeft = Math.max(0, capacity - enrolledCount);
-  const isFull = capacity > 0 && enrolledCount >= capacity;
+  const availableCount = apiClass.availableCount !== undefined ? Number(apiClass.availableCount) : undefined;
+  const seatsLeft = availableCount !== undefined ? Math.max(0, availableCount) : Math.max(0, capacity - enrolledCount);
+  const isFull = apiClass.isFull !== undefined ? Boolean(apiClass.isFull) : (capacity > 0 && seatsLeft <= 0);
   const status = apiClass.status || "DRAFT";
   const classType = apiClass.classType || "FREE";
 
@@ -116,7 +117,20 @@ export function adaptClassFromApi(apiClass: ApiClass): ClassModel {
     formattedPrice: formatClassPrice(price, classType),
     capacity,
     minimumEnrollment: apiClass.minimumEnrollment,
+    enrollmentPolicyVersion: apiClass.enrollmentPolicyVersion,
     confirmedCount: apiClass.confirmedCount,
+    reservedCount: apiClass.reservedCount,
+    occupiedCount: apiClass.occupiedCount,
+    availableCount,
+    missingToMinimum: apiClass.missingToMinimum,
+    isReadyToStart: apiClass.isReadyToStart,
+    enrollmentOpen: apiClass.enrollmentOpen,
+    v4EnrollmentBlocked: apiClass.v4EnrollmentBlocked,
+    enrollmentState: apiClass.enrollmentState,
+    isClosingSoon: apiClass.isClosingSoon,
+    isAtRisk: apiClass.isAtRisk,
+    cutoffPassed: apiClass.cutoffPassed,
+    underfilledAtCutoff: apiClass.underfilledAtCutoff,
     scheduleVersion: apiClass.scheduleVersion,
     standardSessionCount: apiClass.standardSessionCount,
     enrollmentPolicy: apiClass.enrollmentPolicy,
@@ -175,15 +189,28 @@ export function adaptClassListFromApi(response: {
 export function adaptClassAvailability(data: any): ClassAvailability {
   const capacity = Number(data.capacity ?? 0);
   const enrolledCount = Number(data.enrolledCount ?? 0);
-  const remaining = Number(data.remaining ?? Math.max(0, capacity - enrolledCount));
+  const remaining = Number(data.availableCount ?? data.remaining ?? Math.max(0, capacity - enrolledCount));
   const price = Number(data.price ?? 0);
   const classType = data.classType || (price > 0 ? "PAID" : "FREE");
 
   return {
     capacity,
     enrolledCount,
+    confirmedCount: data.confirmedCount !== undefined ? Number(data.confirmedCount) : undefined,
+    reservedCount: data.reservedCount !== undefined ? Number(data.reservedCount) : undefined,
+    occupiedCount: data.occupiedCount !== undefined ? Number(data.occupiedCount) : undefined,
+    availableCount: data.availableCount !== undefined ? Number(data.availableCount) : remaining,
     remaining,
+    minimumEnrollment: data.minimumEnrollment ?? undefined,
+    missingToMinimum: data.missingToMinimum !== undefined ? Number(data.missingToMinimum) : undefined,
+    isReadyToStart: data.isReadyToStart,
+    isFull: data.isFull !== undefined ? Boolean(data.isFull) : remaining <= 0,
     enrollmentOpen: Boolean(data.enrollmentOpen),
+    v4EnrollmentBlocked: Boolean(data.v4EnrollmentBlocked),
+    enrollmentState: data.enrollmentState,
+    enrollmentPolicyVersion: data.enrollmentPolicyVersion,
+    enrollmentStart: data.enrollmentStart || null,
+    enrollmentEnd: data.enrollmentEnd || null,
     classType,
     price,
   };
@@ -231,8 +258,17 @@ export function adaptClassModelToDiscoveryItem(cls: ClassModel): ClassDiscoveryI
     canEnroll,
     enrollmentStart: cls.enrollmentStart,
     enrollmentEnd: cls.enrollmentEnd,
+    enrollmentPolicyVersion: cls.enrollmentPolicyVersion,
     minimumEnrollment: cls.minimumEnrollment,
     confirmedCount: cls.confirmedCount,
+    reservedCount: cls.reservedCount,
+    occupiedCount: cls.occupiedCount,
+    availableCount: cls.availableCount,
+    missingToMinimum: cls.missingToMinimum,
+    isReadyToStart: cls.isReadyToStart,
+    enrollmentOpen: cls.enrollmentOpen,
+    v4EnrollmentBlocked: cls.v4EnrollmentBlocked,
+    enrollmentState: cls.enrollmentState,
     scheduleVersion: cls.scheduleVersion,
     startDate: formatDateVN(cls.startDate),
     endDate: cls.endDate || undefined,

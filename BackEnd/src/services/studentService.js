@@ -44,7 +44,7 @@ class StudentService {
       ];
     }
 
-    const sessions = await Session.find(filter).sort({ startDatetime: 1 }).lean();
+    const sessions = await Session.find(filter).select("-contents").sort({ startDatetime: 1 }).lean();
     
     return sessions.filter((item) => !(item.scheduleVersion > 0) ||
       scheduleVersions.get(String(item.classId)) === item.scheduleVersion).map(s => {
@@ -70,9 +70,10 @@ class StudentService {
   }
 
   async getMyPayments(studentId, paging) {
-    const relatedIds = await Enrollment.distinct("_id", { studentId, tuitionPayerParentId: { $type: "objectId" } });
-    const filter = { purpose: { $ne: "DONATION" }, $or: [{ payerUserId: studentId }, { enrollmentId: { $in: relatedIds } }] };
-    const query = Payment.find(filter).sort({ createdAt: -1, _id: -1 });
+    const relatedIds = await Enrollment.distinct("_id", { studentId });
+    const filter = { purpose: { $ne: "DONATION" }, enrollmentId: { $in: relatedIds } };
+    const query = Payment.find(filter).select("enrollmentId payerUserId amount paymentStatus purpose currency gateway gatewayReference paidAt createdAt")
+      .sort({ createdAt: -1, _id: -1 });
     if (paging) query.skip(paging.skip).limit(paging.pageSize);
     const [payments, total] = await Promise.all([
       query.lean(),
@@ -91,11 +92,11 @@ class StudentService {
     
     const items = payments.map(p => {
       const e = enrollmentMap[String(p.enrollmentId)];
-      const byParent = Boolean(e && String(p.payerUserId) !== String(studentId));
-      const { qrCode, checkoutUrl, providerMetadata, paymentLinkId, ...summary } = p;
-      const payment = byParent ? summary : p;
+      const { payerUserId, gatewayReference, ...payment } = p;
+      const byParent = String(payerUserId) !== String(studentId);
       return {
         ...payment,
+        gatewayReference: byParent ? null : gatewayReference,
         paidByParent: byParent,
         id: p._id.toString(),
         classId: e?.classId?._id || null,

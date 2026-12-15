@@ -70,6 +70,12 @@ export default function TeacherLayout() {
             disabled: !isVerified,
             label: renderVerifiedMenuItem(ROUTES.TEACHER.SCHEDULE, "Lịch giảng dạy"),
           },
+          {
+            key: ROUTES.TEACHER.QUESTION_BANK,
+            icon: <BookOutlined className="text-[18px]" />,
+            disabled: !isVerified,
+            label: renderVerifiedMenuItem(ROUTES.TEACHER.QUESTION_BANK, "Ngân hàng câu hỏi"),
+          },
         ],
       },
       {

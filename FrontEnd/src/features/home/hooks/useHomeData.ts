@@ -96,6 +96,8 @@ export function toHomeClassItem(item: ClassDiscoveryItem): ClassItem {
     schedule: item.scheduleText,
     seatsLeft: item.seatsLeft,
     capacity: item.capacity,
+    confirmedCount: item.confirmedCount,
+    minimumEnrollment: item.minimumEnrollment,
   };
 }
 

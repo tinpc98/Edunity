@@ -1,0 +1,318 @@
+{
+  "executedAt": "2026-12-06T11:38:20.983Z",
+  "environment": "MongoMemoryReplSet 7.0.14 + Express app (127.0.0.1)",
+  "securityChecks": [
+    {
+      "id": "SEC-01",
+      "name": "Unauthenticated GET /admin/overview blocked in non-test runtime",
+      "expected": "401",
+      "actualStatus": 401,
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "SEC-02",
+      "name": "STUDENT GET /admin/users blocked",
+      "expected": "403",
+      "actualStatus": 403,
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "SEC-03",
+      "name": "Retired SPONSOR registration rejected",
+      "expected": "400 SPONSOR_REGISTRATION_RETIRED",
+      "actualStatus": 400,
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "SEC-04",
+      "name": "Retired /sponsor/contributions blocked",
+      "expected": "403 SPONSOR_PORTAL_RETIRED",
+      "actualStatus": 403,
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "SEC-05",
+      "name": "Verifier STAFF blocked from Manager review queue & members",
+      "expected": "403 & 403",
+      "actualStatus": "403/403",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "SEC-06",
+      "name": "Forged/Invalid Bearer JWT rejected",
+      "expected": "401",
+      "actualStatus": 401,
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "SEC-07",
+      "name": "Tampered PayOS signature rejected",
+      "expected": "400/401/403",
+      "actualStatus": 401,
+      "pass": true,
+      "detail": "UNAUTHORIZED"
+    },
+    {
+      "id": "SEC-08",
+      "name": "Auth Login -> Refresh rotation -> Logout revocation",
+      "expected": "200 -> 200 -> 401",
+      "actualStatus": "200/200/401",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "SEC-09",
+      "name": "LiveKit JWT signing & EDUNITY_DEV fallback verified",
+      "expected": "HOST roomAdmin=true, STUDENT=false",
+      "actualStatus": "LIVEKIT",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "SEC-10",
+      "name": "Student2 cannot read Student1 Enrollment (IDOR)",
+      "expected": "403/404",
+      "actualStatus": 404,
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "SEC-11",
+      "name": "Cross-Org Verifier blocked from Org A dossier",
+      "expected": "403",
+      "actualStatus": 403,
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "e2eFlows": {
+    "E2E_01": {
+      "steps": [
+        {
+          "step": "Teacher create DRAFT class",
+          "status": 201,
+          "ok": true
+        },
+        {
+          "step": "Submit & Admin approve class",
+          "status": "200/200",
+          "ok": true
+        },
+        {
+          "step": "Session scheduled & open for live window",
+          "status": 201,
+          "ok": true
+        },
+        {
+          "step": "Enroll + PayOS Tuition Webhook -> Enrollment CONFIRMED",
+          "status": "201/201/200",
+          "ok": true,
+          "enrollmentStatus": "CONFIRMED"
+        },
+        {
+          "step": "Classroom join + anti-spoof presence (403) + LiveKit webhook + heartbeat (200) + start/end + attendance",
+          "status": "200/spoof=403/200/200/hb=200/200/200",
+          "ok": true,
+          "studentAttendance": "ABSENT"
+        },
+        {
+          "step": "Settlement + Monday Payout Request + Admin Approve & Friday Complete",
+          "status": "200/201/200/200",
+          "ok": true,
+          "earningStatusBeforeReq": "AVAILABLE",
+          "earningStatusAfterPay": "PAID_OUT",
+          "earningNet": 900000,
+          "payoutStatus": "COMPLETED",
+          "evalSummary": [
+            {
+              "earningId": "6b154930fb8015fef2f057ab",
+              "eligible": true,
+              "status": "AVAILABLE",
+              "blockers": [],
+              "settlementEligibleSince": "2026-11-26T11:38:25.593Z",
+              "availableAt": "2026-12-03T11:38:25.593Z",
+              "latestMilestoneAt": "2026-11-26T11:38:25.593Z"
+            }
+          ]
+        }
+      ],
+      "status": "PASS",
+      "cls1Id": "6b154930fb8015fef2f0579d",
+      "sess1Id": "6b154930fb8015fef2f057a6",
+      "enr1Id": "6b154930fb8015fef2f057a7"
+    },
+    "E2E_02": {
+      "steps": [
+        {
+          "step": "Admin create & publish Campaign",
+          "status": "201/200",
+          "ok": true
+        },
+        {
+          "step": "Public Donation + PayOS Donation Webhook -> fundedAmount = 10M",
+          "status": "201/200",
+          "ok": true,
+          "fundedAmount": 10000000
+        },
+        {
+          "step": "Two Students create & submit dossiers + set public consent",
+          "status": "200/200",
+          "ok": true
+        },
+        {
+          "step": "Admin bulk assign to VerificationOrg (Org workflow)",
+          "status": "201/list=2",
+          "ok": true
+        },
+        {
+          "step": "Manager receive/delegate + Staff verify & submit 2 reports",
+          "status": "200/200/reports=2",
+          "ok": true
+        },
+        {
+          "step": "Manager approve & handover batch -> Admin accept",
+          "status": "201/200/200",
+          "ok": true
+        },
+        {
+          "step": "Award Lock + Schedule + Early-Gate (400) + Disburse (200) + Public Results Privacy Check",
+          "status": "201/200/early=400/exec=200/pub=200",
+          "ok": true,
+          "details": {
+            "hasConsentedName": true,
+            "hasAnonLabel": true,
+            "leaksStudent2": false,
+            "leaksCccd": false
+          }
+        }
+      ],
+      "status": "PASS",
+      "campId": "6b154932fb8015fef2f057c5"
+    },
+    "E2E_03": {
+      "steps": [
+        {
+          "step": "Mismatch PayOS Webhook -> Reconciliation Created & Admin Resolved",
+          "status": "200/200/200",
+          "ok": true
+        }
+      ],
+      "status": "PASS"
+    },
+    "E2E_04": {
+      "steps": [
+        {
+          "step": "Teacher attendance correction + Admin approve + Student report + Admin resolve",
+          "status": "201/200/201/200",
+          "ok": true
+        }
+      ],
+      "status": "PASS"
+    },
+    "E2E_05": {
+      "steps": [
+        {
+          "step": "Enroll Paid class -> Pay with Scholarship -> Remaining decremented 2M->500k",
+          "status": "201/200",
+          "ok": true,
+          "remainingAmount": 500000
+        }
+      ],
+      "status": "PASS"
+    }
+  },
+  "concurrencyTests": [
+    {
+      "id": "CONC-01",
+      "name": "Class capacity overbooking race (cap=2, 10 concurrent)",
+      "pass": true,
+      "okCount": 2,
+      "dbEnr": 2,
+      "enrolledCount": 2,
+      "stats": {
+        "count": 10,
+        "minMs": 326.25,
+        "avgMs": 371.54,
+        "p50Ms": 379.48,
+        "p95Ms": 385.15,
+        "maxMs": 385.15
+      }
+    },
+    {
+      "id": "CONC-02",
+      "name": "Duplicate PayOS donation webhook race (5 concurrent)",
+      "pass": true,
+      "delta": 500000,
+      "expectedDelta": 500000,
+      "stats": {
+        "count": 5,
+        "minMs": 111.58,
+        "avgMs": 112.68,
+        "p50Ms": 112.81,
+        "p95Ms": 113.63,
+        "maxMs": 113.63
+      }
+    },
+    {
+      "id": "CONC-03",
+      "name": "Teacher double-payout race (5 concurrent withdrawals)",
+      "pass": true,
+      "ok201": 1,
+      "createdDelta": 1,
+      "stats": {
+        "count": 5,
+        "minMs": 98.25,
+        "avgMs": 98.72,
+        "p50Ms": 98.71,
+        "p95Ms": 99.21,
+        "maxMs": 99.21
+      }
+    },
+    {
+      "id": "CONC-04",
+      "name": "Scholarship concurrent double-spend race (500k rem vs 2x400k)",
+      "pass": true,
+      "okSpend": 1,
+      "remainingAfter": 100000,
+      "stats": {
+        "count": 2,
+        "minMs": 131.4,
+        "avgMs": 138.03,
+        "p50Ms": 144.66,
+        "p95Ms": 144.66,
+        "maxMs": 144.66
+      }
+    }
+  ],
+  "latencyMetrics": [
+    {
+      "id": "LOAD-01",
+      "endpoint": "GET /api/classes (30 concurrent)",
+      "errorCount": 0,
+      "count": 30,
+      "minMs": 156.55,
+      "avgMs": 168.67,
+      "p50Ms": 174.33,
+      "p95Ms": 174.73,
+      "maxMs": 174.82
+    },
+    {
+      "id": "LOAD-02",
+      "endpoint": "GET /api/public/campaigns/:id/results (20 concurrent)",
+      "errorCount": 0,
+      "count": 20,
+      "minMs": 196.35,
+      "avgMs": 198.52,
+      "p50Ms": 198.73,
+      "p95Ms": 201.09,
+      "maxMs": 201.09
+    }
+  ],
+  "bugsDetected": []
+}

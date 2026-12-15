@@ -26,6 +26,7 @@ export interface ApiNotification {
   isRead: boolean;
   readAt?: string | null;
   sessionId?: string | null;
+  classId?: string | null;
   targetId?: string | null;
   message?: string;
   data?: Record<string, any> | null;

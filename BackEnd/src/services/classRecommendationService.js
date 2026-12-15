@@ -2,7 +2,14 @@
 const mongoose = require("mongoose");
 const { Class, Course, Enrollment, Review, User } = require("../models");
 const { CLASS_NOT_FOUND, FORBIDDEN } = require("../utils/errors");
-const { hasEnrollmentPolicy, isEnrollmentClosed, HOUR_MS } = require("../utils/classEnrollmentPolicy");
+const {
+  hasEnrollmentPolicy,
+  isEnrollmentClosed,
+  isV4Class,
+  isV4AutoCancelEnabled,
+  getBatchSeatMetrics,
+  HOUR_MS,
+} = require("../utils/classEnrollmentPolicy");
 const { toPublic } = require("../utils/publicView");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
@@ -110,6 +117,9 @@ const ineligibilityReasons = (cls, { courseActive, teacherActive }, now = new Da
   if (cls.status === "OPEN" && cls.enrollmentPlan?.action === "CANCEL" && ["CHOSEN", "PENDING", "APPROVED"].includes(cls.enrollmentPlan.status)) {
     reasons.push("ENROLLMENT_SUSPENDED");
   }
+  if (isV4Class(cls) && !isV4AutoCancelEnabled()) {
+    reasons.push("V4_ENROLLMENT_NOT_READY");
+  }
   if (!courseActive) reasons.push("COURSE_INACTIVE");
   if (!teacherActive) reasons.push("TEACHER_INACTIVE");
   if (cls.enrollmentStart && now < new Date(cls.enrollmentStart)) reasons.push("ENROLLMENT_NOT_STARTED");
@@ -162,41 +172,25 @@ const compareRanked = (a, b) =>
   (toTime(a.cls.startDate) ?? Infinity) - (toTime(b.cls.startDate) ?? Infinity) ||
   String(a.cls._id).localeCompare(String(b.cls._id));
 
-/** Same count as classEnrollmentService.confirmedCountOf, batched for many classes. */
-const getConfirmedCounts = async (classes) => {
-  const withPolicy = classes.filter(hasEnrollmentPolicy);
-  if (!withPolicy.length) return new Map();
-  const rows = await Enrollment.aggregate([
-    { $match: { classId: { $in: withPolicy.map((c) => c._id) }, enrollmentStatus: "CONFIRMED" } },
-    { $group: { _id: { classId: "$classId", version: "$scheduleVersion" }, count: { $sum: 1 } } },
-  ]);
-  const counts = new Map();
-  for (const cls of withPolicy) {
-    const own = rows.filter((row) => row._id.classId.equals(cls._id));
-    const relevant = cls.scheduleVersion > 0 ? own.filter((row) => row._id.version === cls.scheduleVersion) : own;
-    counts.set(cls._id.toString(), relevant.reduce((sum, row) => sum + row.count, 0));
-  }
-  return counts;
-};
-
 /** Eligibility + scores for every class given, in 4 queries regardless of how many classes (no N+1). */
 const evaluateClasses = async (classes, now = new Date()) => {
   if (!classes.length) return [];
-  const [activeCourseIds, activeTeachers, ratingStats, confirmedCounts] = await Promise.all([
+  const [activeCourseIds, activeTeachers, ratingStats, seatMetricsMap] = await Promise.all([
     Course.distinct("_id", { _id: { $in: classes.map((c) => c.courseId) }, status: "ACTIVE", ...NOT_DELETED }),
     User.distinct("_id", {
       _id: { $in: classes.map((c) => c.teacherId) }, role: "TEACHER", status: "ACTIVE",
       "teacherProfile.verificationStatus": "VERIFIED", ...NOT_DELETED,
     }),
     getTeacherRatingStats(classes.map((c) => c.teacherId)),
-    getConfirmedCounts(classes),
+    getBatchSeatMetrics(Enrollment, classes, now),
   ]);
   const courseSet = new Set(activeCourseIds.map(String));
   const teacherSet = new Set(activeTeachers.map(String));
 
   return classes.map((cls) => {
     const reputation = describeReputation(ratingStats.get(String(cls.teacherId)) || { ratingAverage: 0, ratingCount: 0 });
-    const confirmedCount = confirmedCounts.get(String(cls._id));
+    const seatMetrics = seatMetricsMap.get(String(cls._id));
+    const confirmedCount = seatMetrics ? seatMetrics.confirmedCount : null;
     const { parts, total } = scoreBreakdown({
       reputation: reputation.reputationScore,
       urgency: urgencyScore(cls.enrollmentEnd, now),
@@ -209,6 +203,7 @@ const evaluateClasses = async (classes, now = new Date()) => {
       reputation,
       reputationScore: reputation.reputationScore,
       confirmedCount: confirmedCount ?? null,
+      seatMetrics,
       parts,
       recommendationScore: total,
     };
@@ -248,6 +243,7 @@ const selectRecommended = (ranked, { limit = RECOMMENDATION_CONFIG.homeLimit, pe
 // Public card fields: the teacher's real rating only. Internal scores never leave the server here.
 const toPublicRanked = (item) => ({
   ...toPublic(item.cls),
+  ...(item.seatMetrics || {}),
   confirmedCount: item.confirmedCount ?? undefined,
   teacherRatingAverage: item.reputation.ratingAverage,
   teacherRatingCount: item.reputation.ratingCount,

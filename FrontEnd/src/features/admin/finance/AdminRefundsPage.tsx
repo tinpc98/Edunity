@@ -9,6 +9,7 @@ import {
   Select,
   Space,
   Table,
+  Tabs,
   Tag,
   Typography,
   Alert,
@@ -40,6 +41,7 @@ import {
 } from "../../../types/payment";
 import AdminPageHero from "../../../components/admin/AdminPageHero";
 import ScheduleRefundPanel from "../../family/ScheduleRefundPanel";
+import AdminTransferMonitoringPanel from "./AdminTransferMonitoringPanel";
 import AdminKpiCard from "../../../components/admin/AdminKpiCard";
 import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin/AdminFilterBar";
 import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
@@ -357,111 +359,133 @@ export default function AdminRefundsPage() {
         }
       />
 
-      <ScheduleRefundPanel admin openCase={(id) => openScheduleCase.mutate(id)} />
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <AdminKpiCard
-          title="Chờ xem xét"
-          value={needsReviewCount}
-          icon={<ClockCircleOutlined />}
-          variant="amber"
-        />
-        <AdminKpiCard
-          title="Chờ chuyển tiền"
-          value={pendingTransferCount}
-          icon={<BankOutlined />}
-          variant="teal"
-          detail={`Tổng tiền chờ hoàn: ${formatVND(totalPending)}`}
-        />
-        <AdminKpiCard
-          title="Chờ xác minh hoàn tiền"
-          value={awaitingVerificationCount}
-          icon={<SafetyCertificateOutlined />}
-          variant="sky"
-          detail={`Cần xử lý lại: ${count("TRANSFER_FAILED")}`}
-        />
-        <AdminKpiCard
-          title="Đã hoàn tất"
-          value={completedCount}
-          icon={<CheckCircleOutlined />}
-          variant="mint"
-        />
-      </div>
+      <Tabs
+        defaultActiveKey="refunds"
+        items={[
+          {
+            key: "refunds",
+            label: "Hồ sơ hoàn tiền",
+            children: (
+              <div className="space-y-5">
+                <ScheduleRefundPanel admin openCase={(id) => openScheduleCase.mutate(id)} />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <AdminKpiCard
+                    title="Chờ xem xét"
+                    value={needsReviewCount}
+                    icon={<ClockCircleOutlined />}
+                    variant="amber"
+                  />
+                  <AdminKpiCard
+                    title="Chờ chuyển tiền"
+                    value={pendingTransferCount}
+                    icon={<BankOutlined />}
+                    variant="teal"
+                    detail={`Tổng tiền chờ hoàn: ${formatVND(totalPending)}`}
+                  />
+                  <AdminKpiCard
+                    title="Chờ xác minh hoàn tiền"
+                    value={awaitingVerificationCount}
+                    icon={<SafetyCertificateOutlined />}
+                    variant="sky"
+                    detail={`Cần xử lý lại: ${count("TRANSFER_FAILED")}`}
+                  />
+                  <AdminKpiCard
+                    title="Đã hoàn tất"
+                    value={completedCount}
+                    icon={<CheckCircleOutlined />}
+                    variant="mint"
+                  />
+                </div>
 
-      <AdminTableCard>
-        <AdminFilterBar
-          title="Bộ lọc hồ sơ hoàn tiền"
-          gridClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-[240px_minmax(0,1fr)_auto]"
-          hasFilter={status !== "ALL" || Boolean(search)}
-          onReset={() => {
-            setStatus("ALL");
-            setSearch("");
-            setPage(1);
-          }}
-          summary={
-            <>
-              Tổng số <span className="font-semibold text-[#0F766E]">{total}</span> hồ sơ hoàn tiền
-            </>
-          }
-        >
-          <AdminFilterField label="Trạng thái">
-            <Select
-              value={status}
-              onChange={(val) => {
-                setStatus(val);
-                setPage(1);
-              }}
-              className="w-full rounded-xl"
-            >
-              <Select.Option value="ALL">Tất cả trạng thái</Select.Option>
-              <Select.Option value="NEEDS_REVIEW">Chờ xem xét</Select.Option>
-              <Select.Option value="IN_REVIEW">Đang xem xét</Select.Option>
-              <Select.Option value="APPROVED">Chờ chuyển tiền</Select.Option>
-              <Select.Option value="PENDING_BANK_TRANSFER">Chờ nhận xử lý chuyển khoản</Select.Option>
-              <Select.Option value="TRANSFER_IN_PROGRESS">Đang thực hiện chuyển khoản</Select.Option>
-              <Select.Option value="TRANSFER_FAILED">Chuyển khoản cần xử lý lại</Select.Option>
-              <Select.Option value="AWAITING_BANK_VERIFICATION">Chờ xác minh hoàn tiền</Select.Option>
-              <Select.Option value="COMPLETED">Đã hoàn tất</Select.Option>
-              <Select.Option value="REJECTED">Từ chối</Select.Option>
-            </Select>
-          </AdminFilterField>
+                <AdminTableCard>
+                  <AdminFilterBar
+                    title="Bộ lọc hồ sơ hoàn tiền"
+                    gridClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-[240px_minmax(0,1fr)_auto]"
+                    hasFilter={status !== "ALL" || Boolean(search)}
+                    onReset={() => {
+                      setStatus("ALL");
+                      setSearch("");
+                      setPage(1);
+                    }}
+                    summary={
+                      <>
+                        Tổng số <span className="font-semibold text-[#0F766E]">{total}</span> hồ sơ hoàn tiền
+                      </>
+                    }
+                  >
+                    <AdminFilterField label="Trạng thái">
+                      <Select
+                        value={status}
+                        onChange={(val) => {
+                          setStatus(val);
+                          setPage(1);
+                        }}
+                        className="w-full rounded-xl"
+                      >
+                        <Select.Option value="ALL">Tất cả trạng thái</Select.Option>
+                        <Select.Option value="NEEDS_REVIEW">Chờ xem xét</Select.Option>
+                        <Select.Option value="IN_REVIEW">Đang xem xét</Select.Option>
+                        <Select.Option value="APPROVED">Chờ chuyển tiền</Select.Option>
+                        <Select.Option value="PENDING_BANK_TRANSFER">Chờ nhận xử lý chuyển khoản</Select.Option>
+                        <Select.Option value="TRANSFER_IN_PROGRESS">Đang thực hiện chuyển khoản</Select.Option>
+                        <Select.Option value="TRANSFER_FAILED">Chuyển khoản cần xử lý lại</Select.Option>
+                        <Select.Option value="AWAITING_BANK_VERIFICATION">Chờ xác minh hoàn tiền</Select.Option>
+                        <Select.Option value="COMPLETED">Đã hoàn tất</Select.Option>
+                        <Select.Option value="REJECTED">Từ chối</Select.Option>
+                      </Select>
+                    </AdminFilterField>
 
-          <AdminFilterField label="Tìm kiếm">
-            <Input.Search
-              placeholder="Tìm theo mã hồ sơ, người nhận, số tài khoản..."
-              prefix={<SearchOutlined className="text-[#64748B]" />}
-              allowClear
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                if (!e.target.value) setPage(1);
-              }}
-              onSearch={(val) => {
-                setSearch(val);
-                setPage(1);
-              }}
-              className="w-full rounded-xl"
-            />
-          </AdminFilterField>
-        </AdminFilterBar>
+                    <AdminFilterField label="Tìm kiếm">
+                      <Input.Search
+                        placeholder="Tìm theo mã hồ sơ, người nhận, số tài khoản..."
+                        prefix={<SearchOutlined className="text-[#64748B]" />}
+                        allowClear
+                        value={search}
+                        onChange={(e) => {
+                          setSearch(e.target.value);
+                          if (!e.target.value) setPage(1);
+                        }}
+                        onSearch={(val) => {
+                          setSearch(val);
+                          setPage(1);
+                        }}
+                        className="w-full rounded-xl"
+                      />
+                    </AdminFilterField>
+                  </AdminFilterBar>
 
-        <div className="overflow-x-auto">
-          <Table
-            dataSource={cases}
-            columns={columns}
-            rowKey="_id"
-            loading={isLoading}
-            scroll={{ x: 840 }}
-            pagination={{
-              current: page,
-              pageSize: 15,
-              total,
-              onChange: (p) => setPage(p),
-              showTotal: (tot) => `Tổng cộng ${tot} hồ sơ hoàn tiền`,
-              className: "px-5 pb-4",
-            }}
-          />
-        </div>
-      </AdminTableCard>
+                  <div className="overflow-x-auto">
+                    <Table
+                      dataSource={cases}
+                      columns={columns}
+                      rowKey="_id"
+                      loading={isLoading}
+                      scroll={{ x: 840 }}
+                      pagination={{
+                        current: page,
+                        pageSize: 15,
+                        total,
+                        onChange: (p) => setPage(p),
+                        showTotal: (tot) => `Tổng cộng ${tot} hồ sơ hoàn tiền`,
+                        className: "px-5 pb-4",
+                      }}
+                    />
+                  </div>
+                </AdminTableCard>
+              </div>
+            ),
+          },
+          {
+            key: "transfers",
+            label: "Giám sát chuyển lớp & Hủy 48h",
+            children: (
+              <AdminTransferMonitoringPanel
+                openRefundCase={(id) => openScheduleCase.mutate(id)}
+              />
+            ),
+          },
+        ]}
+      />
 
       {/* Redesigned Refund Detail Modal */}
       <Modal

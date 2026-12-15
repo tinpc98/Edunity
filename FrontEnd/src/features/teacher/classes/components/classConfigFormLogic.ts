@@ -1,10 +1,9 @@
 import { Form, type FormInstance } from 'antd';
 import type { Dayjs } from 'dayjs';
-import dayjs from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
 import { sessionService, type BusySession } from '../../../../services/session.service';
 import type { ScheduleEntry } from '../../../../types/class';
-import { hasInvalidSlot, MAX_CLASS_SESSIONS, MIN_CLASS_PRICE, parsePrice, planSessions, type PlannedSession } from '../../../../utils/classForm';
+import { classScheduleTime, hasInvalidSlot, MAX_CLASS_SESSIONS, MIN_CLASS_PRICE, parsePrice, planSessions, type PlannedSession } from '../../../../utils/classForm';
 
 export const CLASS_FORM_DEFAULTS = { classType: 'PAID', capacity: 20, minimumEnrollment: 3, price: MIN_CLASS_PRICE, sessionCount: 12 };
 
@@ -25,11 +24,6 @@ export interface ClassPlan {
   conflictCheckFailed: boolean;
 }
 
-const at = (date: Dayjs, time: string) => {
-  const [hour, minute] = time.split(':').map(Number);
-  return date.hour(hour).minute(minute).second(0).millisecond(0).toDate();
-};
-
 /**
  * The sessions the form will create, and those of them clashing with the teacher's other classes.
  * `excludeClassId`: the class being edited, whose own sessions are rebuilt on save.
@@ -41,8 +35,8 @@ export function useClassPlan(form: FormInstance, schedule: ScheduleEntry[], excl
   const sessions = planSessions(startDate, schedule, sessionCount);
   const last = sessions[sessions.length - 1];
   const first = sessions[0];
-  const from = sessions[0]?.date.startOf('day').toISOString();
-  const to = last?.date.endOf('day').toISOString();
+  const from = first && classScheduleTime(first.date, '00:00').toISOString();
+  const to = last && classScheduleTime(last.date, '00:00').endOf('day').toISOString();
 
   const busyQuery = useQuery({
     queryKey: ['teacher-busy-sessions', from, to, excludeClassId ?? null],
@@ -54,8 +48,8 @@ export function useClassPlan(form: FormInstance, schedule: ScheduleEntry[], excl
   const busy = busyQuery.data ?? [];
   const conflicts: PlanConflict[] = [];
   for (const session of sessions) {
-    const start = at(session.date, session.slot.startTime);
-    const end = at(session.date, session.slot.endTime);
+    const start = classScheduleTime(session.date, session.slot.startTime).toDate();
+    const end = classScheduleTime(session.date, session.slot.endTime).toDate();
     const clash = busy.find((item) => new Date(item.startDatetime) < end && new Date(item.endDatetime) > start);
     if (clash) conflicts.push({ session, busy: clash });
   }
@@ -63,7 +57,7 @@ export function useClassPlan(form: FormInstance, schedule: ScheduleEntry[], excl
   return {
     sessions,
     last,
-    enrollmentCutoff: first && dayjs(at(first.date, first.slot.startTime)).subtract(24, 'hour'),
+    enrollmentCutoff: first && classScheduleTime(first.date, first.slot.startTime).subtract(24, 'hour'),
     isComplete: sessions.length > 0 && sessions.length === Math.min(sessionCount, MAX_CLASS_SESSIONS),
     conflicts,
     isCheckingConflicts: busyQuery.isFetching,
@@ -87,11 +81,11 @@ export const classFormPayload = (form: FormInstance, schedule: ScheduleEntry[], 
     price: values.classType === 'FREE' ? 0 : parsePrice(values.price),
     capacity: Number(values.capacity || 20),
     minimumEnrollment: values.minimumEnrollment ?? undefined,
-    enrollmentStart: values.enrollmentStart ? values.enrollmentStart.startOf('day').toISOString() : null,
-    enrollmentEnd: values.enrollmentEnd ? values.enrollmentEnd.endOf('day').toISOString() : null,
-    startDate: values.startDate ? values.startDate.startOf('day').toISOString() : null,
+    enrollmentStart: values.enrollmentStart ? classScheduleTime(values.enrollmentStart, '00:00').toISOString() : null,
+    enrollmentEnd: values.enrollmentEnd ? classScheduleTime(values.enrollmentEnd, '00:00').endOf('day').toISOString() : null,
+    startDate: values.startDate ? classScheduleTime(values.startDate, '00:00').toISOString() : null,
     // The end date is the day of the last planned session, so saving creates exactly the previewed sessions
-    endDate: plan.last ? plan.last.date.endOf('day').toISOString() : null,
+    endDate: plan.last ? classScheduleTime(plan.last.date, '00:00').endOf('day').toISOString() : null,
     schedule,
   };
 };

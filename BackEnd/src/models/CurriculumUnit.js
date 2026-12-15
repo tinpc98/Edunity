@@ -16,6 +16,10 @@ const curriculumUnitSchema = new Schema(
     title: { type: String, required: true, trim: true },
     description: { type: String, default: "", trim: true },
     learningObjectives: { type: String, default: "", trim: true },
+    chapter: { type: String, trim: true, maxlength: 200 },
+    expectedSessions: { type: Number, min: 1, max: 366 },
+    objectives: { type: [new Schema({ title: { type: String, required: true, maxlength: 300 } })], default: undefined },
+    skills: { type: [new Schema({ skillId: Schema.Types.ObjectId, name: String }, { _id: false })], default: undefined },
     durationMinutes: { type: Number, default: null, min: 0 },
     topics: { type: [String], default: [] },
 

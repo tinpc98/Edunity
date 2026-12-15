@@ -74,6 +74,11 @@ const schema = new Schema({
   studentId: { type: Schema.Types.ObjectId, ref: "User", required: true },
   inviteId: { type: Schema.Types.ObjectId, ref: "FamilyInvite", unique: true, required: true },
   status: { type: String, enum: ["PENDING", "LINKED", "DECLINED", "CANCELLED", "REMOVED"], default: "PENDING" },
+  initiatedByRole: { type: String, enum: ["STUDENT_CLAIM", "PARENT_CLAIM"], default: "STUDENT_CLAIM" },
+  requestExpiresAt: Date,
+  cancelledBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  unlinkedReason: { type: String, trim: true, maxlength: 300 },
+  closedReason: { type: String, enum: ["EXPIRED", "FLOW_MIGRATED"] },
   financialVerified: { type: Boolean, default: false },
   verifiedBy: { type: Schema.Types.ObjectId, ref: "User" },
   verifiedAt: Date,
@@ -87,10 +92,13 @@ const schema = new Schema({
     decision: { type: decisionSchema, default: () => ({}) },
   },
   respondedAt: Date,
+  linkedAt: Date,
   revision: { type: Number, default: 0 },
 }, { timestamps: true });
 
 schema.index({ studentId: 1, parentId: 1 }, { unique: true, partialFilterExpression: { status: { $in: ["PENDING", "LINKED"] } } });
 schema.index({ studentId: 1 }, { unique: true, partialFilterExpression: { status: "LINKED", financialVerified: true } });
 schema.index({ parentId: 1, status: 1 });
+schema.index({ studentId: 1, status: 1 });
+schema.index({ status: 1, requestExpiresAt: 1 });
 module.exports = model("FamilyLink", schema);

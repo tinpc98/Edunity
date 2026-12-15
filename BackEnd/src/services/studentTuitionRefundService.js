@@ -32,8 +32,15 @@ async function lockConfirmer(parentId, studentId, session) {
 async function context(studentId, paymentId, session = null) {
   if (!isObjectIdOrHexString(paymentId)) throw missing();
   const payment = await Payment.findOne({ _id: paymentId, purpose: "TUITION", paymentStatus: "COMPLETED" }).session(session).lean();
-  const enrollment = payment && await Enrollment.findOne({ _id: payment.enrollmentId, studentId,
-    enrollmentStatus: { $in: ["CONFIRMED", "COMPLETED"] } }).session(session).lean();
+  const enrollment = payment && await Enrollment.findOne({
+    $or: [
+      { _id: payment.enrollmentId },
+      { sourcePaymentId: payment._id },
+      { transferRootEnrollmentId: payment.enrollmentId },
+    ],
+    studentId,
+    enrollmentStatus: { $in: ["CONFIRMED", "COMPLETED"] },
+  }).sort({ createdAt: -1 }).session(session).lean();
   if (!enrollment) throw missing();
   const quote = await refunds.scheduleRefundQuote(enrollment, "CLASS", session);
   const existing = await RefundCase.findOne({ sourcePaymentId: payment._id, reason: { $ne: "LATE_PAYMENT_AFTER_CANCELLATION" },
@@ -107,7 +114,13 @@ async function submit(studentId, paymentId, { reason }, now = new Date(), parent
 async function linkedStudentForPayment(parentId, paymentId) {
   if (!isObjectIdOrHexString(paymentId)) throw missing();
   const payment = await Payment.findOne({ _id: paymentId, purpose: "TUITION" }).select("enrollmentId").lean();
-  const enrollment = payment && await Enrollment.findById(payment.enrollmentId).select("studentId").lean();
+  const enrollment = payment && await Enrollment.findOne({
+    $or: [
+      { _id: payment.enrollmentId },
+      { sourcePaymentId: payment._id },
+      { transferRootEnrollmentId: payment.enrollmentId },
+    ],
+  }).sort({ createdAt: -1 }).select("studentId").lean();
   if (!enrollment) throw missing();
   await family.assertLinkedChild(parentId, enrollment.studentId);
   return enrollment.studentId;

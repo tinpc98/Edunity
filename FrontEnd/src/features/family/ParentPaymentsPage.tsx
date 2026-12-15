@@ -32,7 +32,30 @@ export default function ParentPaymentsPage() {
       <Alert type="info" title="Liên kết học viên để quản lý học phí." action={<Link to={ROUTES.PARENT.HOME}>Thêm con</Link>} />
     </Card>}
     {studentId && <ChildPayments key={studentId} studentId={studentId} />}
+    <OwnPayments />
   </div>;
+}
+
+function OwnPayments() {
+  const userId = useAuthStore((state) => state.user?.userId);
+  const [page, setPage] = useState(1);
+  const query = useQuery({ queryKey: [...familyKeys, userId, "own-payments", page], queryFn: () => familyApi.ownPayments(page) });
+  return <Card title="Giao dịch tôi đã thanh toán" className="border-teal-100">
+    {query.error && <Alert type="error" showIcon title={getFriendlyErrorMessage(query.error, "Không tải được các giao dịch của bạn.")} />}
+    <Table rowKey="paymentId" scroll={{ x: 590 }} loading={query.isPending} dataSource={query.isSuccess ? query.data.items : []}
+      locale={{ emptyText: "Chưa có giao dịch đã thanh toán" }}
+      pagination={{ current: page, pageSize: 10, total: query.data?.total, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }}
+      columns={[
+        { title: "Mã giao dịch", dataIndex: "gatewayReference" },
+        { title: "Số tiền", render: (_, item) => formatVND(item.amount) },
+        { title: "Ngày giao dịch", render: (_, item) => time(item.paidAt || item.createdAt) },
+        { title: "Hồ sơ hoàn tiền", render: (_, item) => <Space orientation="vertical">
+          {item.refundCases.map((refund) => <Link key={refund.id} to={refundPath(refund.id)}>
+            {refund.caseNumber} · {REFUND_STATUS_LABELS[refund.status]}
+          </Link>)}
+        </Space> },
+      ]} />
+  </Card>;
 }
 
 function ChildPayments({ studentId }: { studentId: string }) {
@@ -63,14 +86,27 @@ function ChildPayments({ studentId }: { studentId: string }) {
         locale={{ emptyText: "Chưa có giao dịch học phí" }}
         pagination={{ current: page, pageSize: 10, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false }}
         columns={[
-          { title: "Lớp học", dataIndex: "className" },
+          {
+            title: "Lớp học",
+            key: "className",
+            render: (_: unknown, item) => (
+              <div className="space-y-0.5">
+                <div>{item.className}</div>
+                {item.transferredToClassName && (
+                  <Tag color="green" className="text-[11px] border-none">
+                    Đã chuyển sang: {item.transferredToClassName}
+                  </Tag>
+                )}
+              </div>
+            ),
+          },
           { title: "Mã giao dịch", dataIndex: "gatewayReference" },
           { title: "Số tiền", dataIndex: "amount", render: (amount: number) => formatVND(amount) },
           { title: "Trạng thái", key: "status", render: (_, item) =>
             <Tag color={PAYMENT_STATUS_COLORS[item.paymentStatus]}>{PAYMENT_STATUS_LABELS[item.paymentStatus]}</Tag> },
           { title: "Ngày giao dịch", key: "date", render: (_, item) => time(item.paidAt || item.createdAt) },
           ...(can("parent.refund") ? [{ title: "Thao tác", key: "action", render: (_: unknown, item: NonNullable<typeof data>["items"][number]) =>
-            item.paymentStatus === "COMPLETED" && ["CONFIRMED", "COMPLETED"].includes(item.enrollmentStatus ?? "") &&
+            item.paymentStatus === "COMPLETED" && ["CONFIRMED", "COMPLETED"].includes(item.effectiveEnrollmentStatus ?? item.enrollmentStatus ?? "") &&
               <Button size="small" onClick={() => setRefundPayment(item.paymentId)}>Đề nghị hoàn học phí</Button> }] : []),
         ]} />
     </Card>

@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Collapse, Descriptions, Input, Modal, Space } from "antd";
-import dayjs from "dayjs";
 import { studentClassPolicy, type ScheduleConfirmation } from "../../../services/studentClassPolicy.service";
 import { enrollmentKeys } from "../../../services/enrollment.service";
 import { classKeys } from "../../../services/class.service";
 import { sessionKeys } from "../../../services/session.service";
 import { formatVND } from "../../../types/payment";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
+import { classScheduleInstant } from "../../../utils/classForm";
 import { familyKeys } from "../../family/familyApi";
 
-const time = (value: string) => dayjs(value).format("HH:mm DD/MM/YYYY");
+const time = (value: string) => classScheduleInstant(value).format("HH:mm DD/MM/YYYY");
 
 export default function StudentScheduleConfirmations() {
   const queryClient = useQueryClient();
@@ -76,14 +76,16 @@ export default function StudentScheduleConfirmations() {
             <ul className="m-0 space-y-2">
               {selected.sessions.map((session) => <li key={session.sessionId}>
                 <strong>{session.title}</strong>
-                <div>{time(session.previousStart)} – {dayjs(session.previousEnd).format("HH:mm")} → {time(session.nextStart)} – {dayjs(session.nextEnd).format("HH:mm")}</div>
+                <div>{time(session.previousStart)} – {classScheduleInstant(session.previousEnd).format("HH:mm")} → {time(session.nextStart)} – {classScheduleInstant(session.nextEnd).format("HH:mm")}</div>
               </li>)}
             </ul>
           ) }]} />
           <Input.TextArea className="mt-3" aria-label="Lý do không thể tham gia lịch mới" placeholder="Lý do không thể tham gia (nếu có)"
             maxLength={1000} value={note} onChange={(event) => setNote(event.target.value)} />
-          <p className="mt-3">{selected.requiresParent ? "Yêu cầu rút cả lớp cần phụ huynh đã xác minh quyết định." :
-            "Khi hết hạn mà bạn chưa phản hồi, đăng ký sẽ được hủy theo chính sách xác nhận lịch mới."}</p>
+          <p className="mt-3">
+            {selected.requiresParent && "Yêu cầu rút cả lớp cần phụ huynh đã xác minh quyết định. "}
+            Khi hết hạn mà bạn chưa phản hồi, bạn vẫn giữ đăng ký theo lịch mới.
+          </p>
         </>}
       </Modal>
     </Card>

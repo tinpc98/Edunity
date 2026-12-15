@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Button, Progress, Alert, Popconfirm, Modal, message } from "antd";
+import { Button, Progress, Alert, Popconfirm, Modal, Tag, message } from "antd";
 import {
   ClockCircleOutlined,
   CheckCircleOutlined,
@@ -20,7 +20,8 @@ import { ROUTES } from "../../../routes/routePaths";
 import EnrollmentConfirmModal from "./EnrollmentConfirmModal";
 import { formatScheduleEntries } from "../../../api/classAdapters";
 import { checkScheduleConflicts, type ScheduleConflict } from "../../../utils/scheduleConflict";
-import { getEnrollmentBlock } from "../../../utils/classEnrollmentWindow";
+import { describeStudentEnrollmentStatus, getEnrollmentBlock } from "../../../utils/classEnrollmentWindow";
+import { useNow } from "../../../hooks/useNow";
 
 interface ClassRegistrationCardProps {
   item: ClassDiscoveryItem;
@@ -99,10 +100,17 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
   const scheduleLines = formatScheduleEntries(item.schedule);
   const capacity = availability ? availability.capacity : item.capacity;
   const enrolledCount = availability ? availability.enrolledCount : item.enrolledCount;
-  const seatsLeft = availability ? availability.remaining : item.seatsLeft;
+  const confirmedCount = availability?.confirmedCount ?? item.confirmedCount ?? 0;
+  const reservedCount = availability?.reservedCount ?? item.reservedCount ?? 0;
+  const minimumEnrollment = availability?.minimumEnrollment ?? item.minimumEnrollment;
+  const seatsLeft = availability ? (availability.availableCount ?? availability.remaining) : item.seatsLeft;
   const isFull = seatsLeft <= 0;
-  const enrollmentBlock = useEnrollmentBlock(item, isFull);
+  const v4EnrollmentBlocked = Boolean(availability?.v4EnrollmentBlocked ?? item.v4EnrollmentBlocked);
+  const effectiveItem = { ...item, isFull, confirmedCount, minimumEnrollment, availableCount: seatsLeft, v4EnrollmentBlocked };
+  const enrollmentBlock = useEnrollmentBlock(effectiveItem, isFull);
   const enrollmentOpen = enrollmentBlock === null && (availability?.enrollmentOpen ?? true);
+  const nowMs = useNow(30_000);
+  const studentStatusDisplay = describeStudentEnrollmentStatus(effectiveItem, nowMs);
 
   useEffect(() => {
     if (enrollmentBlock === null && availability?.enrollmentOpen === false) {
@@ -236,13 +244,23 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
       </div>
 
       {/* Capacity & Progress */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-semibold text-slate-700">
-            Còn {seatsLeft}/{capacity} chỗ
-          </span>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <Tag color={studentStatusDisplay.color} className="!m-0 font-semibold text-xs">
+            {studentStatusDisplay.label}
+          </Tag>
           {seatsLeft <= 3 && seatsLeft > 0 && (
             <span className="text-[11px] font-semibold text-amber-600">Sắp hết chỗ</span>
+          )}
+        </div>
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-slate-700">
+            Còn {seatsLeft}/{capacity} chỗ trống
+          </span>
+          {minimumEnrollment != null && (
+            <span className="font-semibold text-[#0F766E]">
+              Đã xác nhận: {confirmedCount}/{minimumEnrollment}
+            </span>
           )}
         </div>
         <Progress
@@ -253,6 +271,11 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
           trailColor="#CCFBF1"
           className="!m-0"
         />
+        {reservedCount > 0 && (
+          <div className="text-[11px] text-amber-700">
+            Đang giữ chỗ chờ thanh toán: {reservedCount} (không tính vào sĩ số khai giảng)
+          </div>
+        )}
       </div>
 
       {/* Status Banner when user is already enrolled or holding a seat */}
@@ -354,7 +377,7 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
           disabled
           className="font-medium text-sm h-12 rounded-xl w-full bg-slate-100 text-slate-400"
         >
-          Lớp đã đủ chỗ
+          Đã hết chỗ
         </Button>
       ) : !enrollmentOpen ? (
         <Button
@@ -399,10 +422,15 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
             </span>
           </div>
         )}
-        {item.minimumEnrollment != null && (
-          <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-            <p className="m-0">Đã xác nhận {item.confirmedCount ?? 0}/{capacity} học viên. Cần tối thiểu {item.minimumEnrollment} học viên.</p>
-            <p className="m-0">Bạn được hoàn học phí đủ điều kiện nếu lớp hủy, hoặc bạn từ chối hay hết hạn xác nhận lịch khai giảng mới.</p>
+        {minimumEnrollment != null && (
+          <div className="space-y-1.5 rounded-lg bg-[#F0FDFA] border border-[#99F6E4]/70 p-3 text-slate-700">
+            <p className="m-0 font-semibold text-[#0F766E]">
+              Điều kiện khai giảng: đã xác nhận {confirmedCount}/{minimumEnrollment} học sinh
+              {confirmedCount < minimumEnrollment ? ` (cần thêm ${minimumEnrollment - confirmedCount})` : ' (đủ điều kiện khai giảng)'}.
+            </p>
+            <p className="m-0 text-[11px] text-slate-600">
+              Chỉ học sinh hoàn tất đăng ký, thanh toán hoặc sử dụng học bổng hợp lệ mới được tính vào sĩ số khai giảng. Lượt giữ chỗ 10 phút chưa thanh toán không tính vào điều kiện này.
+            </p>
           </div>
         )}
         <div className="flex items-center justify-between">

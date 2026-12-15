@@ -63,12 +63,41 @@ const classSchema = new Schema(
     coverImage: String,
     classType: { type: String, enum: ["FREE", "PAID"], required: true }, // BR-08
     price: { type: Schema.Types.Decimal128, required: true, default: 0 }, // BR-09/BR-10
-    capacity: { type: Number, required: true, min: 1 },
-    minimumEnrollment: { type: Number, min: 1, validate: (value) => value === null || Number.isInteger(value), default: null },
+    capacity: {
+      type: Number,
+      required: true,
+      min: 1,
+      validate: {
+        validator(value) {
+          if (!Number.isInteger(value) || value < 1) return false;
+          const isDoc = this && this.constructor && this.constructor.name === "model";
+          if (!isDoc || this.isDemo || this.enrollmentPolicyVersion !== "V4") return true;
+          const max = this.classType === "FREE" ? 35 : 20;
+          return value >= 5 && value <= max;
+        },
+        message: "Sĩ số tối đa không hợp lệ theo quy định của loại lớp.",
+      },
+    },
+    minimumEnrollment: {
+      type: Number,
+      min: 1,
+      validate: {
+        validator(value) {
+          if (value !== null && !Number.isInteger(value)) return false;
+          const isDoc = this && this.constructor && this.constructor.name === "model";
+          if (!isDoc || this.isDemo || this.enrollmentPolicyVersion !== "V4") return true;
+          return value === 5;
+        },
+        message: "Sĩ số tối thiểu phải cố định là 5 học sinh đối với lớp áp dụng chính sách mới.",
+      },
+      default: null,
+    },
+    enrollmentPolicyVersion: { type: String, enum: ["V3", "V4"], default: "V3" },
     approvedEnrollmentPolicy: {
       type: new Schema({
         cutoffHours: Number, reminderHours: [Number], maxReschedules: Number, maxDelayDays: Number, responseHours: Number,
         approvedAt: Date, minimumEnrollment: Number, capacity: Number, originalFirstSessionAt: Date,
+        policyVersion: { type: String, enum: ["V3", "V4"] },
       }, { _id: false }),
       default: undefined,
     },
@@ -81,6 +110,9 @@ const classSchema = new Schema(
       cancelledAt: Date,
       confirmedCount: Number,
       requestedBy: { type: Schema.Types.ObjectId, ref: "User" },
+      choiceWindowHours: { type: Number, default: null },
+      choiceDeadlineAt: { type: Date, default: null },
+      mode: { type: String, enum: ["IMMEDIATE_REFUND", "CHOICE_WINDOW"], default: null },
     },
     enrolledCount: { type: Number, default: 0, min: 0 }, // maintained counter, BR-11
 

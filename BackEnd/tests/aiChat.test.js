@@ -167,4 +167,24 @@ describe("Claude mode tool loop", () => {
     const list = events(await chat("student", [{ role: "user", content: "?" }]));
     expect(list).toEqual([expect.objectContaining({ type: "error" }), { type: "done" }]);
   });
+
+  test("blocks student AI chat while an AssessmentAttempt is IN_PROGRESS", async () => {
+    const mongoose = require("mongoose");
+    const { AssessmentAttempt } = require("../src/models");
+    const attempt = await AssessmentAttempt.create({
+      assessmentId: new mongoose.Types.ObjectId(),
+      classId: new mongoose.Types.ObjectId(),
+      studentId: users.student._id,
+      enrollmentId: new mongoose.Types.ObjectId(),
+      attemptNumber: 1,
+      startedAt: new Date(),
+      serverExpiresAt: new Date(Date.now() + 600_000),
+      maxScoreSnapshot: 10,
+      status: "IN_PROGRESS",
+    });
+    const res = await chat("student", [{ role: "user", content: "Giải giúp câu 1" }]);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("AI_BLOCKED_DURING_ASSESSMENT");
+    await AssessmentAttempt.deleteOne({ _id: attempt._id });
+  });
 });

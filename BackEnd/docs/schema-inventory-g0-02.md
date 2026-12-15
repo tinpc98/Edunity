@@ -10,6 +10,10 @@
 
 ## 1. NGUỒN SỰ THẬT & MÔI TRƯỜNG THỰC THI (SOURCE OF TRUTH)
 
+**Bổ sung Prompt 04.** `FamilyInvite` lưu vai trò cấp mã, chủ sở hữu học sinh và dữ liệu thu hồi. `FamilyLink` lưu chiều yêu cầu, hạn xử lý, nguyên nhân đóng và thời điểm xác nhận. Kiểm kê `FAMILY_V4_INDEXES` trong `scripts/migrationPreflight.js` đối chiếu TTL, unique đang bảo vệ mã và liên kết, cùng các index mới cho mã đang hoạt động, trần số phụ huynh, yêu cầu hết hạn và lịch sử thanh toán. Các model và ràng buộc unique cũ tiếp tục được dùng.
+
+**Bổ sung Prompt 05.** `Session` có bản nháp, bản công bố và revision với `select: false`. Tài liệu tiếp tục trong `contents`. `CurriculumUnit` có ID mục tiêu và ID kỹ năng tham chiếu `Subject.learningSkills`. Thay đổi là additive và giữ tập collection, index hiện có. `migrationPreflight.js --learning-dry-run` đếm lớp thiếu snapshot và phát hiện tham chiếu đề cương sai phạm vi lớp/buổi, ở chế độ chỉ đọc.
+
 - **Node.js Runtime:** `>= 20.x` (LTS)
 - **Web Framework:** `express: ^5.2.1` (`BackEnd/package.json:20`)
 - **ODM:** `mongoose: ^9.10.1` (`BackEnd/package.json:25`)

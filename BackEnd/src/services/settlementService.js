@@ -303,7 +303,10 @@ const evaluateEarningSettlement = async (earningId, options = {}) => {
 
   // Rule 2: Payment validity (for paid portion)
   if (enrollment && toNum(enrollment.amountPaidViaPayment) > 0) {
-    const payment = await Payment.findOne({ enrollmentId: enrollment._id }).session(session);
+    const paymentFilter = enrollment.sourcePaymentId
+      ? { _id: enrollment.sourcePaymentId }
+      : { enrollmentId: enrollment._id };
+    const payment = await Payment.findOne(paymentFilter).session(session);
     if (!payment || payment.paymentStatus !== "COMPLETED") {
       blockers.push("PAYMENT_NOT_COMPLETED");
     }
@@ -431,8 +434,15 @@ const evaluateEarningSettlement = async (earningId, options = {}) => {
 
   // Rule 9: Open Payment Reconciliations
   if (PaymentReconciliation && enrollment) {
+    const lookupIds = enrollment.transferRootEnrollmentId
+      ? [enrollment._id, enrollment.transferRootEnrollmentId]
+      : [enrollment._id];
     const openRecons = await PaymentReconciliation.countDocuments({
-      $or: [{ enrollmentId: enrollment._id }, { orderCode: enrollment.orderCode }],
+      $or: [
+        { enrollmentId: { $in: lookupIds } },
+        ...(enrollment.sourcePaymentId ? [{ paymentId: enrollment.sourcePaymentId }] : []),
+        { orderCode: enrollment.orderCode },
+      ],
       status: { $in: ["NEEDS_REVIEW", "IN_REVIEW"] },
     }).session(session);
     if (openRecons > 0) {
@@ -630,6 +640,8 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
   let totalCommission = 0;
   let totalNet = 0;
   let pendingSettlement = 0;
+  let heldSettlement = 0;
+  let cancelledAmount = 0;
   let availableForWithdrawal = 0;
   let inWithdrawalRequest = 0;
   let paidOut = 0;
@@ -639,7 +651,7 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
     const commission = toNum(e.commissionAmount);
     const net = toNum(e.netAmount);
 
-    if (e.status !== "CANCELLED") {
+    if (!["CANCELLED", "HELD"].includes(e.status)) {
       totalGross += gross;
       totalCommission += commission;
       totalNet += net;
@@ -647,6 +659,10 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
 
     if (e.status === "PENDING") {
       pendingSettlement += net;
+    } else if (e.status === "HELD") {
+      heldSettlement += net;
+    } else if (e.status === "CANCELLED") {
+      cancelledAmount += net;
     } else if (e.status === "AVAILABLE") {
       if (e.payoutId) {
         inWithdrawalRequest += net;
@@ -662,6 +678,8 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
       classId: e.classId?._id?.toString() || e.classId?.toString(),
       className: e.classId?.className || "Lớp học",
       enrollmentId: e.enrollmentId?._id?.toString() || e.enrollmentId?.toString(),
+      transferredFromEnrollmentId: e.transferredFromEnrollmentId ? e.transferredFromEnrollmentId.toString() : null,
+      sourcePaymentId: e.sourcePaymentId ? e.sourcePaymentId.toString() : null,
       grossAmount: gross,
       commissionRate: e.commissionRate,
       commissionAmount: commission,
@@ -695,6 +713,8 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
       totalCommission,
       totalNet,
       pendingSettlement,
+      heldSettlement,
+      cancelledAmount,
       availableForWithdrawal,
       available: availableForWithdrawal,
       inWithdrawalRequest: effectiveInPayout,
@@ -722,7 +742,14 @@ const issueSessionRefund = async (review, session) => {
   if (!enrollment)
     return { refundAmount: 0, transaction: null, earningAdjusted: false };
 
-  if (await Payment.exists({ enrollmentId: enrollment._id, purpose: "TUITION", paymentStatus: "COMPLETED" }).session(session || null)) {
+  if (await Payment.exists({
+    $or: [
+      { enrollmentId: enrollment._id },
+      ...(enrollment.sourcePaymentId ? [{ _id: enrollment.sourcePaymentId }] : []),
+    ],
+    purpose: "TUITION",
+    paymentStatus: "COMPLETED",
+  }).session(session || null)) {
     const { scheduleRefundQuote, queueTuitionRefund } = require("./refundService");
     const { refundSlot } = require("./scheduleRefundService");
     const lesson = await Session.findById(review.sessionId).session(session).lean();

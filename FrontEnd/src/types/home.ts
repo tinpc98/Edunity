@@ -39,6 +39,8 @@ export interface ClassItem {
   schedule: string;
   seatsLeft: number;
   capacity: number;
+  confirmedCount?: number;
+  minimumEnrollment?: number | null;
 }
 
 export interface Testimonial {

@@ -1,5 +1,5 @@
 const mongoose = require("mongoose");
-const { Category, Class, Course, Session, Subject, User } = require("../models");
+const { Category, Class, Course, Enrollment, Session, Subject, User } = require("../models");
 const { AppError, CLASS_NOT_FOUND } = require("../utils/errors");
 const { escapeRegex, paged } = require("../utils/http");
 const auditService = require("./auditService");
@@ -8,9 +8,16 @@ const audit = (...args) => auditService.audit(...args);
 const notify = (...args) => notificationService.notify(...args);
 const { evaluateClass, getReadiness, runInTransaction } = require("./teacherClassService");
 const { captureClassSnapshots, throwFailedChecks } = require("./classCreationGateService");
-const { DEFAULT_ENROLLMENT_POLICY } = require("../utils/classEnrollmentPolicy");
+const {
+  DEFAULT_ENROLLMENT_POLICY,
+  HOUR_MS,
+  getBatchSeatMetrics,
+  resolveClassPolicyVersion,
+  isV4Class,
+} = require("../utils/classEnrollmentPolicy");
 
 const NOT_DELETED = { isDeleted: { $ne: true }, isDemo: { $ne: true } };
+const validationError = (msg) => new AppError(msg, "VALIDATION_ERROR", 400);
 
 const listClasses = async (query, paging) => {
   const filter = { ...NOT_DELETED };
@@ -37,7 +44,12 @@ const listClasses = async (query, paging) => {
     Class.find(filter).sort({ createdAt: -1, _id: -1 }).skip(paging.skip).limit(paging.pageSize).lean(),
     Class.countDocuments(filter),
   ]);
-  return paged(items, total, paging);
+  const seatMetricsMap = await getBatchSeatMetrics(Enrollment, items);
+  const enriched = items.map((item) => {
+    const metrics = seatMetricsMap.get(String(item._id));
+    return metrics ? { ...item, ...metrics } : item;
+  });
+  return paged(enriched, total, paging);
 };
 
 // UC-ADM-07 bước 1
@@ -77,6 +89,13 @@ const getClassForReview = async (classId) => {
   const enrollmentPolicy = await require("./classEnrollmentService").describeEnrollmentPolicy(cls, sessions);
   return {
     ...cls,
+    ...(enrollmentPolicy && {
+      confirmedCount: enrollmentPolicy.confirmedCount,
+      reservedCount: enrollmentPolicy.reservedCount,
+      occupiedCount: enrollmentPolicy.occupiedCount,
+      availableCount: enrollmentPolicy.availableCount,
+      enrollmentPolicyVersion: enrollmentPolicy.enrollmentPolicyVersion,
+    }),
     enrollmentPolicy,
     course,
     teacher: teacher
@@ -130,8 +149,12 @@ const approveClass = async (adminId, classId, body = {}, options = {}) => {
           ...(enrollmentEnd && {
             enrollmentEnd,
             approvedEnrollmentPolicy: {
-              ...DEFAULT_ENROLLMENT_POLICY, approvedAt: new Date(), minimumEnrollment: cls.minimumEnrollment,
-              capacity: cls.capacity, originalFirstSessionAt: firstSessionAt,
+              ...DEFAULT_ENROLLMENT_POLICY,
+              approvedAt: new Date(),
+              minimumEnrollment: cls.minimumEnrollment,
+              capacity: cls.capacity,
+              originalFirstSessionAt: firstSessionAt,
+              policyVersion: resolveClassPolicyVersion(cls),
             },
           }),
           reviewedBy: adminId,
@@ -229,7 +252,6 @@ const rejectClass = async (adminId, classId, body = {}) => {
 };
 
 const isBlank = (val) => val === undefined || val === null || (typeof val === "string" && val.trim() === "");
-const validationError = (msg) => new AppError(msg, "VALIDATION_ERROR", 400);
 
 // BE-01.2: Admin requests changes on pending class with mandatory reviewNote and transactional consistency
 const requestChanges = async (adminId, classId, body = {}) => {
@@ -456,9 +478,170 @@ const restoreClass = async (adminId, classId) => {
   return cls.toObject();
 };
 
+/**
+ * Admin enrollment monitoring dashboard endpoint helper (Prompt 02 Section X / API Contract Nhóm 1).
+ * Summarizes OPEN recruiting classes and applies classType/status/seatStatus/teacherId/deadline filters.
+ */
+const getEnrollmentMonitoring = async (query = {}, paging = { page: 1, pageSize: 20, skip: 0 }) => {
+  const now = new Date();
+  const soonCutoff = new Date(now.getTime() + 48 * HOUR_MS);
+  const allMonitoredDocs = await Class.find({
+    status: { $in: ["OPEN", "CANCELLED", "PENDING_APPROVAL", "IN_PROGRESS", "DRAFT", "NEED_CHANGES"] },
+    ...NOT_DELETED,
+  })
+    .select(
+      "className courseTitle courseId teacherId teacherName classType price capacity enrolledCount minimumEnrollment enrollmentPolicyVersion status enrollmentStart enrollmentEnd startDate endDate scheduleVersion enrollmentCancellation enrollmentPlan createdAt"
+    )
+    .sort({ enrollmentEnd: 1, startDate: 1, _id: 1 })
+    .lean();
+
+  const metricsMap = await getBatchSeatMetrics(Enrollment, allMonitoredDocs, now);
+  const enrichedAll = allMonitoredDocs.map((cls) => {
+    const metrics = metricsMap.get(String(cls._id));
+    const isClosingSoon = Boolean(
+      cls.status === "OPEN" && cls.enrollmentEnd && new Date(cls.enrollmentEnd) > now && new Date(cls.enrollmentEnd) <= soonCutoff
+    );
+    const isAtRisk = Boolean(
+      cls.status === "OPEN" &&
+        metrics &&
+        metrics.minimumEnrollment != null &&
+        metrics.confirmedCount < metrics.minimumEnrollment &&
+        cls.enrollmentEnd &&
+        new Date(cls.enrollmentEnd) <= soonCutoff
+    );
+    return {
+      ...cls,
+      ...metrics,
+      isClosingSoon,
+      isAtRisk,
+    };
+  });
+
+  const openClasses = enrichedAll.filter((item) => item.status === "OPEN");
+  const summary = {
+    totalOpen: openClasses.length,
+    readyToStartCount: openClasses.filter((item) => item.minimumEnrollment != null && item.isReadyToStart).length,
+    underfilledCount: openClasses.filter((item) => item.minimumEnrollment != null && !item.isReadyToStart).length,
+    closingSoonCount: openClasses.filter((item) => item.isClosingSoon).length,
+    fullCount: openClasses.filter((item) => item.isFull).length,
+    atRiskCount: openClasses.filter((item) => item.isAtRisk).length,
+    cancelledLowEnrollmentCount: enrichedAll.filter(
+      (item) => item.status === "CANCELLED" && item.enrollmentCancellation?.reason === "LOW_ENROLLMENT"
+    ).length,
+    v4OpenCount: openClasses.filter((item) => isV4Class(item)).length,
+    v4UnderfilledPastCutoffCount: openClasses.filter((item) => isV4Class(item) && item.underfilledAtCutoff).length,
+  };
+
+  const teacherMap = new Map();
+  for (const cls of enrichedAll) {
+    if (!cls.teacherId) continue;
+    const tid = String(cls.teacherId);
+    if (!teacherMap.has(tid)) {
+      teacherMap.set(tid, { id: tid, fullName: cls.teacherName || "Giảng viên" });
+    }
+  }
+
+  let filtered = enrichedAll;
+  const legacyFilter = typeof query.filter === "string" ? query.filter.trim().toUpperCase() : "";
+  if (legacyFilter === "AT_RISK") {
+    filtered = filtered.filter((item) => item.isAtRisk);
+  } else if (legacyFilter === "CANCELLED") {
+    filtered = filtered.filter((item) => item.status === "CANCELLED");
+  } else if (legacyFilter === "CHOICE_PENDING") {
+    filtered = [];
+  } else if (query.status && query.status !== "ALL") {
+    if (!Class.schema.path("status").enumValues.includes(query.status)) {
+      throw validationError("Invalid class status");
+    }
+    filtered = filtered.filter((item) => item.status === query.status);
+  } else if (!query.status) {
+    filtered = filtered.filter((item) => item.status === "OPEN");
+  }
+
+  if (query.classType && query.classType !== "ALL") {
+    if (!["FREE", "PAID"].includes(query.classType)) {
+      throw validationError("classType must be FREE or PAID");
+    }
+    filtered = filtered.filter((item) => item.classType === query.classType);
+  }
+
+  if (query.teacherId && query.teacherId !== "ALL") {
+    if (!mongoose.isValidObjectId(query.teacherId)) {
+      throw validationError("Invalid teacherId");
+    }
+    filtered = filtered.filter((item) => String(item.teacherId) === String(query.teacherId));
+  }
+
+  const seatStatus = typeof query.seatStatus === "string" ? query.seatStatus.trim().toUpperCase() : "";
+  if (seatStatus && seatStatus !== "ALL") {
+    if (seatStatus === "ENOUGH" || seatStatus === "READY") {
+      filtered = filtered.filter((item) => item.minimumEnrollment != null && item.isReadyToStart);
+    } else if (seatStatus === "UNDERFILLED") {
+      filtered = filtered.filter((item) => item.minimumEnrollment != null && !item.isReadyToStart);
+    } else if (seatStatus === "FULL") {
+      filtered = filtered.filter((item) => item.isFull);
+    } else if (seatStatus === "CLOSING_SOON") {
+      filtered = filtered.filter((item) => item.isClosingSoon);
+    } else if (seatStatus === "AT_RISK") {
+      filtered = filtered.filter((item) => item.isAtRisk);
+    } else if (seatStatus === "PAST_CUTOFF") {
+      filtered = filtered.filter((item) => item.cutoffPassed);
+    } else {
+      throw validationError("Invalid seatStatus filter");
+    }
+  }
+
+  const deadlineWindow = typeof query.deadlineWindow === "string" ? query.deadlineWindow.trim().toUpperCase() : "";
+  if (deadlineWindow && deadlineWindow !== "ALL") {
+    if (deadlineWindow === "NEXT_24H") {
+      const end = new Date(now.getTime() + 24 * HOUR_MS);
+      filtered = filtered.filter((item) => item.enrollmentEnd && new Date(item.enrollmentEnd) > now && new Date(item.enrollmentEnd) <= end);
+    } else if (deadlineWindow === "NEXT_48H") {
+      filtered = filtered.filter((item) => item.enrollmentEnd && new Date(item.enrollmentEnd) > now && new Date(item.enrollmentEnd) <= soonCutoff);
+    } else if (deadlineWindow === "NEXT_7D") {
+      const end = new Date(now.getTime() + 7 * 24 * HOUR_MS);
+      filtered = filtered.filter((item) => item.enrollmentEnd && new Date(item.enrollmentEnd) > now && new Date(item.enrollmentEnd) <= end);
+    } else if (deadlineWindow === "PAST") {
+      filtered = filtered.filter((item) => item.enrollmentEnd && new Date(item.enrollmentEnd) <= now);
+    }
+  }
+
+  if (query.enrollmentEndFrom) {
+    const fromDate = new Date(query.enrollmentEndFrom);
+    if (Number.isNaN(fromDate.getTime())) throw validationError("Invalid enrollmentEndFrom");
+    filtered = filtered.filter((item) => item.enrollmentEnd && new Date(item.enrollmentEnd) >= fromDate);
+  }
+  if (query.enrollmentEndTo) {
+    const toDate = new Date(query.enrollmentEndTo);
+    if (Number.isNaN(toDate.getTime())) throw validationError("Invalid enrollmentEndTo");
+    filtered = filtered.filter((item) => item.enrollmentEnd && new Date(item.enrollmentEnd) <= toDate);
+  }
+
+  const search = typeof query.search === "string" ? query.search.trim().slice(0, 100).toLowerCase() : "";
+  if (search) {
+    filtered = filtered.filter(
+      (item) =>
+        (item.className || "").toLowerCase().includes(search) ||
+        (item.courseTitle || "").toLowerCase().includes(search) ||
+        (item.teacherName || "").toLowerCase().includes(search)
+    );
+  }
+
+  const total = filtered.length;
+  const items = filtered.slice(paging.skip, paging.skip + paging.pageSize);
+  const pageResult = paged(items, total, paging);
+
+  return {
+    ...pageResult,
+    summary,
+    teachers: [...teacherMap.values()],
+  };
+};
+
 module.exports = {
   listClasses,
   listPendingClasses,
+  getEnrollmentMonitoring,
   getClassForReview,
   getClassReadiness,
   approveClass,

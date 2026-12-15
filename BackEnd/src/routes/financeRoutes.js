@@ -1,5 +1,6 @@
 const express = require("express");
 const financeController = require("../controllers/financeController");
+const enrollmentController = require("../controllers/enrollmentController");
 const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
 const { handle } = require("../utils/http");
@@ -109,6 +110,7 @@ router.post("/finance/admin/payouts/:id/verify", admin, financeController.verify
 router.get("/admin/refunds", admin, financeController.listRefundCases);
 router.get("/admin/finance/refunds", admin, financeController.listRefundCases);
 router.get("/finance/admin/refunds", admin, financeController.listRefundCases);
+router.get("/admin/enrollment-transfers", refundAdmin, enrollmentController.getAdminEnrollmentTransfers);
 
 router.get("/admin/refunds/:id", admin, financeController.getRefundCaseById);
 router.get("/admin/finance/refunds/:id", admin, financeController.getRefundCaseById);

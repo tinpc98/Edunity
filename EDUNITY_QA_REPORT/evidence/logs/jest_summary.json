@@ -1,0 +1,219 @@
+{
+  "success": false,
+  "numTotalTestSuites": 105,
+  "numPassedTestSuites": 97,
+  "numFailedTestSuites": 8,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 1870,
+  "numPassedTests": 1852,
+  "numFailedTests": 18,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "startTime": 1796555240136,
+  "coverageTotal": {
+    "lines": {
+      "total": 22949,
+      "covered": 18860,
+      "skipped": 0,
+      "pct": 82.18
+    },
+    "statements": {
+      "total": 24982,
+      "covered": 19943,
+      "skipped": 0,
+      "pct": 79.82
+    },
+    "functions": {
+      "total": 2816,
+      "covered": 2353,
+      "skipped": 0,
+      "pct": 83.55
+    },
+    "branches": {
+      "total": 21016,
+      "covered": 13498,
+      "skipped": 0,
+      "pct": 64.22
+    },
+    "branchesTrue": {
+      "total": 0,
+      "covered": 0,
+      "skipped": 0,
+      "pct": 100
+    }
+  },
+  "failedSuites": [
+    {
+      "name": "D:\\Dự Án\\Edunity\\BackEnd\\tests\\aidDossierReplSet.test.js",
+      "status": "failed",
+      "message": "  ● Stage 3 Integration & Concurrency Tests (AID-01 + AID-04 on MongoMemoryReplSet) › 1. AID-01 Campaign Checklist, Nonfinancial Dossier Lifecycle & RBAC/PII Guards › locks campaign checklist after publish and controls DRAFT -> SUBMITTED -> DOSSIER_VERIFIED with ZERO fund allocation\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: 200\n    Received: 400\n\n    \u001b[0m \u001b[90m 290 |\u001b[39m         \u001b[33m.\u001b[39m\u001b[36mset\u001b[39m(\u001b[36mas\u001b[39m(\u001b[32m\"student1\"\u001b[39m))\n     \u001b[90m 291 |\u001b[39m         \u001b[33m.\u001b[39msend({ status\u001b[33m:\u001b[39m \u001b[32m\"APPROVED\"\u001b[39m\u001b[33m,\u001b[39m awardAmountPerStudent\u001b[33m:\u001b[39m \u001b[35m9999999\u001b[39m })\u001b[33m;\u001b[39m\n    \u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 292 |\u001b[39m       expect(submitted\u001b[33m.\u001b[39mstatusCode)\u001b[33m.\u001b[39mtoBe(\u001b[35m200\u001b[39m)\u001b[33m;\u001b[39m\n     \u001b[90m     |\u001b[39m             ",
+      "failedAssertionsCount": 4,
+      "failedAssertions": [
+        {
+          "fullName": "Stage 3 Integration & Concurrency Tests (AID-01 + AID-04 on MongoMemoryReplSet) 1. AID-01 Campaign Checklist, Nonfinancial Dossier Lifecycle & RBAC/PII Guards locks campaign checklist after publish and controls DRAFT -> SUBMITTED -> DOSSIER_VERIFIED with ZERO fund allocation",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 400\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\aidDossierReplSet.test.js:292:36)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        },
+        {
+          "fullName": "Stage 3 Integration & Concurrency Tests (AID-01 + AID-04 on MongoMemoryReplSet) 1. AID-01 Campaign Checklist, Nonfinancial Dossier Lifecycle & RBAC/PII Guards enforces concurrent duplicate prevention, withdraw recovery, and AID-08 fail-closed consent gate",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 201\nReceived: 400\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\aidDossierReplSet.test.js:367:42)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        },
+        {
+          "fullName": "Stage 3 Integration & Concurrency Tests (AID-01 + AID-04 on MongoMemoryReplSet) 2. AID-04 Paper Dossier Receipt Intake, Linking, Reconciliation & Concurrency completes HYBRID online + mailroom unlinked intake -> link -> discrepancy -> reconciled -> verify-dossier workflow without PII/admin ID leaks",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 201\nReceived: 400\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\aidDossierReplSet.test.js:415:37)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        },
+        {
+          "fullName": "Stage 3 Integration & Concurrency Tests (AID-01 + AID-04 on MongoMemoryReplSet) 2. AID-04 Paper Dossier Receipt Intake, Linking, Reconciliation & Concurrency frees application unique slot when a PaperDossierReceipt is rejected, and blocks concurrent duplicate receipts on intake",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 201\nReceived: 400\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\aidDossierReplSet.test.js:604:33)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D:\\Dự Án\\Edunity\\BackEnd\\tests\\payment.test.js",
+      "status": "failed",
+      "message": "  ● PAY-03: Idempotency & Concurrency Safety › PAY-03.5 [Unit (mock)]: Idempotency cho contributionService - webhook SUCCESS gọi trùng 2 lần, fundedAmount chỉ cộng đúng 1 lần\n\n    MongooseError: Cannot call `scholarshipcampaigns.findOne()` before initial connection is complete if `bufferCommands = false`. Make sure you `await mongoose.connect()` if you have `bufferCommands = false`.\n\n    \u001b[0m \u001b[90m 160 |\u001b[39m       \u001b[36mif\u001b[39m (\u001b[33m!\u001b[39mapplied \u001b[33m||\u001b[39m targetStatus \u001b[33m!==\u001b[39m \u001b[32m\"COMPLETED\"\u001b[39m) \u001b[36mreturn\u001b[39m\u001b[33m;\u001b[39m\n     \u001b[90m 161 |\u001b[39m\n    \u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 162 |\u001b[39m       \u001b[36mconst\u001b[39m campaign \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m \u001b[33mScholarshipCampaign\u001b[39m\u001b[33m.\u001b[39mfindById(contribution\u001b[33m.\u001b[39mcampaignId)\u001b[33m.\u001b[39msession(session)\u001b[33m;\u001b[39m\n     \u001b[90m   ",
+      "failedAssertionsCount": 1,
+      "failedAssertions": [
+        {
+          "fullName": "PAY-03: Idempotency & Concurrency Safety PAY-03.5 [Unit (mock)]: Idempotency cho contributionService - webhook SUCCESS gọi trùng 2 lần, fundedAmount chỉ cộng đúng 1 lần",
+          "failureMessages": [
+            "MongooseError: Cannot call `scholarshipcampaigns.findOne()` before initial connection is complete if `bufferCommands = false`. Make sure you `await mongoose.connect()` if you have `bufferCommands = false`.\n    at NativeCollection.<computed> [as findOne] (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\mongoose\\lib\\drivers\\node-mongodb-native\\collection.js:192:15)\n    at model.Query._findOne (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\mongoose\\lib\\query.js:2789:45)\n    at maybeTracedQueryExec (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\mongoose\\lib\\query.js:4797:83)\n    at processTicksAndRejections (node:internal/"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js",
+      "status": "failed",
+      "message": "  ● Auth › registers TEACHER and SPONSOR, never ADMIN\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: 201\n    Received: 400\n\n    \u001b[0m \u001b[90m 156 |\u001b[39m\n     \u001b[90m 157 |\u001b[39m     \u001b[36mconst\u001b[39m s \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m request(app)\u001b[33m.\u001b[39mpost(\u001b[32m\"/api/auth/register\"\u001b[39m)\u001b[33m.\u001b[39msend({ fullName\u001b[33m:\u001b[39m \u001b[32m\"New Sponsor\"\u001b[39m\u001b[33m,\u001b[39m email\u001b[33m:\u001b[39m \u001b[32m\"ns@test.com\"\u001b[39m\u001b[33m,\u001b[39m password\u001b[33m:\u001b[39m \u001b[32m\"secret12\"\u001b[39m\u001b[33m,\u001b[39m role\u001b[33m:\u001b[39m \u001b[32m\"SPONSOR\"\u001b[39m })\u001b[33m;\u001b[39m\n    \u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 158 |\u001b[39m     expect(s\u001b[33m.\u001b[39mstatusCode)\u001b[33m.\u001b[39mtoBe(\u001b[35m201\u001b[39m)\u001b[33m;\u001b[39m\n     \u001b[90m     |\u001b[39m                          \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n     \u001b[90m 159 |\u001b[39m     expect(s\u001b[33m.\u001b[39mbody\u001b[33m.\u001b[39mdata\u001b[33m.\u001b[39mfullN",
+      "failedAssertionsCount": 6,
+      "failedAssertions": [
+        {
+          "fullName": "Auth registers TEACHER and SPONSOR, never ADMIN",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 201\nReceived: 400\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js:158:26)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        },
+        {
+          "fullName": "Scholarship campaign, contribution, application and usage only admin creates campaigns; sponsors fund OPEN campaigns through the webhook",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 403\nReceived: 201\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js:719:34)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        },
+        {
+          "fullName": "Scholarship campaign, contribution, application and usage application review allocates exactly the campaign award, within the available fund",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 201\nReceived: 400\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js:773:32)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        },
+        {
+          "fullName": "Scholarship campaign, contribution, application and usage scholarship covering the whole tuition confirms the enrollment (SCHOLARSHIP)",
+          "failureMessages": [
+            "TypeError: Cannot read properties of undefined (reading 'id')\n    at id (D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js:689:91)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at Object.<anonymous> (D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js:848:5)"
+          ]
+        },
+        {
+          "fullName": "Scholarship campaign, contribution, application and usage partial scholarship uses MIXED co-payment and confirms only when the remainder is paid",
+          "failureMessages": [
+            "TypeError: Cannot read properties of undefined (reading 'id')\n    at id (D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js:689:91)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at Object.<anonymous> (D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js:902:5)"
+          ]
+        },
+        {
+          "fullName": "Scholarship campaign, contribution, application and usage releases the held scholarship when the seat hold expires, and enforces campaign scope",
+          "failureMessages": [
+            "TypeError: Cannot read properties of undefined (reading 'id')\n    at id (D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js:689:91)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at Object.<anonymous> (D:\\Dự Án\\Edunity\\BackEnd\\tests\\platform.test.js:952:5)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D:\\Dự Án\\Edunity\\BackEnd\\tests\\payosSafetyHardening.pr5.test.js",
+      "status": "failed",
+      "message": "  ● TIN-FIN-PR5 — Financial Safety Hardening (43 Mandatory Scenarios) › Group C — Transaction Unique Index Hardening (Scenarios 22-28) › 25. Hai SCHOLARSHIP_USAGE khác nhau nhưng cùng relatedBankEventId vẫn tạo được\n\n    MongoServerError: E11000 duplicate key error collection: test.scholarships index: campaignId_1_studentId_1 dup key: { campaignId: ObjectId('6b154278875aeb25b307d793'), studentId: ObjectId('6b154278875aeb25b307d78a') }\n\n    \u001b[0m \u001b[90m 856 |\u001b[39m\n     \u001b[90m 857 |\u001b[39m       \u001b[90m// Create two distinct Scholarships & two PENDING ScholarshipUsages (200k + 300k = 500k)\u001b[39m\n    \u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 858 |\u001b[39m       \u001b[36mconst\u001b[39m [sch1\u001b[33m,\u001b[39m sch2] \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m \u001b[33mScholarship\u001b[39m\u001b[33m.\u001b[39mcreate([\n     \u001b[90m     |\u001b[39m                            \u001b[3",
+      "failedAssertionsCount": 1,
+      "failedAssertions": [
+        {
+          "fullName": "TIN-FIN-PR5 — Financial Safety Hardening (43 Mandatory Scenarios) Group C — Transaction Unique Index Hardening (Scenarios 22-28) 25. Hai SCHOLARSHIP_USAGE khác nhau nhưng cùng relatedBankEventId vẫn tạo được",
+          "failureMessages": [
+            "MongoServerError: E11000 duplicate key error collection: test.scholarships index: campaignId_1_studentId_1 dup key: { campaignId: ObjectId('6b154278875aeb25b307d793'), studentId: ObjectId('6b154278875aeb25b307d78a') }\n    at InsertOneOperation.handleOk (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\mongoose\\node_modules\\mongodb\\src\\operations\\insert.ts:79:13)\n    at executeOperationWithRetries (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\mongoose\\node_modules\\mongodb\\src\\operations\\execute_operation.ts:267:26)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at executeOperation"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D:\\Dự Án\\Edunity\\BackEnd\\tests\\phase3ReplSet.test.js",
+      "status": "failed",
+      "message": "  ● Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, TEA-16) › 1. AID-01 & AID-04 ReplSet Index, Transaction & Bypass Guards › enforces APPROVED duplicate blocking (index + API) and closes /approve bypass on V3 AID-01 & AID-08 campaigns\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: 200\n    Received: 400\n\n    \u001b[0m \u001b[90m 171 |\u001b[39m       expect(legacyCampRes\u001b[33m.\u001b[39mstatusCode)\u001b[33m.\u001b[39mtoBe(\u001b[35m201\u001b[39m)\u001b[33m;\u001b[39m\n     \u001b[90m 172 |\u001b[39m       \u001b[36mconst\u001b[39m legacyCampId \u001b[33m=\u001b[39m legacyCampRes\u001b[33m.\u001b[39mbody\u001b[33m.\u001b[39mdata\u001b[33m.\u001b[39mid\u001b[33m;\u001b[39m\n    \u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 173 |\u001b[39m       expect((\u001b[36mawait\u001b[39m request(app)\u001b[33m.\u001b[39mpost(\u001b[32m`/api/admin/campaigns/${legacyCampId}/publish`\u001b[39m)\u001b[33m.\u001b[39m\u001b[36mset\u001b[39m(\u001b[36mas\u001b[39",
+      "failedAssertionsCount": 3,
+      "failedAssertions": [
+        {
+          "fullName": "Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, TEA-16) 1. AID-01 & AID-04 ReplSet Index, Transaction & Bypass Guards enforces APPROVED duplicate blocking (index + API) and closes /approve bypass on V3 AID-01 & AID-08 campaigns",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 400\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\phase3ReplSet.test.js:173:117)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        },
+        {
+          "fullName": "Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, TEA-16) 1. AID-01 & AID-04 ReplSet Index, Transaction & Bypass Guards handles concurrent resubmit vs reject CAS cleanly, guards document review statuses, and cancels unlinked/withdrawn paper receipts safely",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 201\nReceived: 409\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\phase3ReplSet.test.js:343:34)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        },
+        {
+          "fullName": "Phase 3 Real MongoMemoryReplSet Verification (AID-01, AID-04, SPO-07, TEA-16) 3. FIX-FINAL Anti-Coercion & SPO-07 Query Guards rejects boolean/null/array/object coercions in checklist, paper receipt intake/reconciliation, and SPO-07 query IDs",
+          "failureMessages": [
+            "Error: expected 200 \"OK\", got 400 \"Bad Request\"\n    at Object.expect (D:\\Dự Án\\Edunity\\BackEnd\\tests\\phase3ReplSet.test.js:701:90)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)\n----\n    at Test._assertStatus (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\supertest\\lib\\test.js:309:14)\n    at D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\supertest\\lib\\test.js:365:13\n    at Test._assertFunction (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\supertest\\lib\\test.js:342:13)\n    at Test.assert (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\supertest\\lib\\test.js:195:23)\n    at localAssert (D:\\Dự Án\\Edunit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D:\\Dự Án\\Edunity\\BackEnd\\tests\\payosCheckoutUi.pr4.test.js",
+      "status": "failed",
+      "message": "  ● TIN-FIN-PR4: Unified payOS Checkout UI (VietQR Student Tuition + Sponsor Donation) › C. Sponsor Donation Checkout (Test Cases 13..19) › TC-19: When campaign is CLOSED, blocks creating new Donation QR with 409 CAMPAIGN_NOT_ACCEPTING_FUNDING and UI renders CAMPAIGN_CLOSED error state\n\n    expect(received).toContain(expected) // indexOf\n\n    Expected substring: \"kind=\\\"CAMPAIGN_CLOSED\\\"\"\n    Received string:    \"import { formatSubjectLabel } from \\\"../../utils/subjectLabel\\\";·\n    import { useEffect, useMemo, useState, useRef } from \\\"react\\\";·\n    import dayjs from \\\"dayjs\\\";·\n    import { useParams, Link, useNavigate } from \\\"react-router-dom\\\";·\n    import { useQuery, useMutation, useQueryClient } from \\\"@tanstack/react-query\\\";·\n    import {·\n      Typography,·\n      Card,·\n      Row,",
+      "failedAssertionsCount": 1,
+      "failedAssertions": [
+        {
+          "fullName": "TIN-FIN-PR4: Unified payOS Checkout UI (VietQR Student Tuition + Sponsor Donation) C. Sponsor Donation Checkout (Test Cases 13..19) TC-19: When campaign is CLOSED, blocks creating new Donation QR with 409 CAMPAIGN_NOT_ACCEPTING_FUNDING and UI renders CAMPAIGN_CLOSED error state",
+          "failureMessages": [
+            "Error: expect(received).toContain(expected) // indexOf\n\nExpected substring: \"kind=\\\"CAMPAIGN_CLOSED\\\"\"\nReceived string:    \"import { formatSubjectLabel } from \\\"../../utils/subjectLabel\\\";·\nimport { useEffect, useMemo, useState, useRef } from \\\"react\\\";·\nimport dayjs from \\\"dayjs\\\";·\nimport { useParams, Link, useNavigate } from \\\"react-router-dom\\\";·\nimport { useQuery, useMutation, useQueryClient } from \\\"@tanstack/react-query\\\";·\nimport {·\n  Typography,·\n  Card,·\n  Row,·\n  Col,·\n  Tag,·\n  Progress,·\n  Button,·\n  Input,·\n  InputNumber,·\n  Breadcrumb,·\n  Alert,·\n  Skeleton,·\n  Modal,·\n  Checkbo"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D:\\Dự Án\\Edunity\\BackEnd\\tests\\phase0ReplSet.test.js",
+      "status": "failed",
+      "message": "  ● Phase 0 Real MongoMemoryReplSet Verification (QA-01, G0-05, G0-08, QA-07, G0-03, G0-04) › QA-07 real MongoDB backup, tamper abort, restore, clone & index parity › backupDatabase writes SHA-256 manifest; tampered backup aborts BEFORE dropping DB; clone & reconcile pass\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: true\n    Received: false\n\n    \u001b[0m \u001b[90m 463 |\u001b[39m       \u001b[90m// Verify full unique index parity on real ReplSet against all specs\u001b[39m\n     \u001b[90m 464 |\u001b[39m       \u001b[36mconst\u001b[39m parity \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m reconcileIndexes(db\u001b[33m,\u001b[39m \u001b[33mUNIQUE_INDEX_SPECS\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 465 |\u001b[39m       expect(parity\u001b[33m.\u001b[39mallIndexesPresent)\u001b[33m.\u001b[39mtoBe(\u001b[36mtrue\u001b[39m)\u001b[33m;\u001b[39m\n     \u001b[90m     |\u001b[39m            ",
+      "failedAssertionsCount": 1,
+      "failedAssertions": [
+        {
+          "fullName": "Phase 0 Real MongoMemoryReplSet Verification (QA-01, G0-05, G0-08, QA-07, G0-03, G0-04) QA-07 real MongoDB backup, tamper abort, restore, clone & index parity backupDatabase writes SHA-256 manifest; tampered backup aborts BEFORE dropping DB; clone & reconcile pass",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n    at Object.toBe (D:\\Dự Án\\Edunity\\BackEnd\\tests\\phase0ReplSet.test.js:465:40)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D:\\Dự Án\\Edunity\\BackEnd\\tests\\schemaInventory.test.js",
+      "status": "failed",
+      "message": "  ● TASK G0-02: Mongoose Schema Inventory & Validation › 1. Registry, Exports and Constants Verification › G0-02.1.1: Models/index.js exports all expected Mongoose models\n\n    expect(received).toHaveLength(expected)\n\n    Expected length: 51\n    Received length: 65\n    Received array:  [\"User\", \"RefreshToken\", \"Category\", \"Subject\", \"Course\", \"CourseProposal\", \"SyllabusVersion\", \"CurriculumUnit\", \"LearningPath\", \"CoursePricingPolicy\", …]\n\n    \u001b[0m \u001b[90m 100 |\u001b[39m   describe(\u001b[32m\"1. Registry, Exports and Constants Verification\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m {\n     \u001b[90m 101 |\u001b[39m     test(\u001b[32m\"G0-02.1.1: Models/index.js exports all expected Mongoose models\"\u001b[39m\u001b[33m,\u001b[39m () \u001b[33m=>\u001b[39m {\n    \u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 102 |\u001b[39m       expect(\u001b[33mObject\u001b[39m\u001b[33m.\u001b[39mkeys(models))\u001b[",
+      "failedAssertionsCount": 1,
+      "failedAssertions": [
+        {
+          "fullName": "TASK G0-02: Mongoose Schema Inventory & Validation 1. Registry, Exports and Constants Verification G0-02.1.1: Models/index.js exports all expected Mongoose models",
+          "failureMessages": [
+            "Error: expect(received).toHaveLength(expected)\n\nExpected length: 51\nReceived length: 65\nReceived array:  [\"User\", \"RefreshToken\", \"Category\", \"Subject\", \"Course\", \"CourseProposal\", \"SyllabusVersion\", \"CurriculumUnit\", \"LearningPath\", \"CoursePricingPolicy\", …]\n    at Object.toHaveLength (D:\\Dự Án\\Edunity\\BackEnd\\tests\\schemaInventory.test.js:102:35)\n    at Promise.finally.completed (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\jest-circus\\build\\jestAdapterInit.js:1834:28)\n    at new Promise (<anonymous>)\n    at callAsyncCircusFn (D:\\Dự Án\\Edunity\\BackEnd\\node_modules\\jest-circus\\build\\jestAdapterInit."
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -8,9 +8,11 @@ import {
   CheckCircleOutlined,
 } from "@ant-design/icons";
 import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
-import { getEnrollmentBlock } from "../../../utils/classEnrollmentWindow";
+import { describeStudentEnrollmentStatus } from "../../../utils/classEnrollmentWindow";
 import { useClassEnrollment } from "../hooks/useClassEnrollment";
 import { useEnrollmentBlock } from "../hooks/useEnrollmentBlock";
+import { useNow } from "../../../hooks/useNow";
+import { Tag } from "antd";
 
 interface ClassCardProps {
   item: ClassDiscoveryItem;
@@ -51,10 +53,13 @@ export default function ClassCard({ item }: ClassCardProps) {
 
   const isFree = classType === "FREE";
   const nearlyFull = seatsLeft > 0 && seatsLeft <= 3;
+  const nowMs = useNow(30_000);
+  const studentStatus = describeStudentEnrollmentStatus(item, nowMs);
+  const confirmed = item.confirmedCount ?? 0;
 
   const handleRegister = (e: React.MouseEvent) => {
     e.stopPropagation();
-    handleEnrollClass({ ...item, canEnroll: getEnrollmentBlock(item, Date.now()) === null });
+    handleEnrollClass({ ...item, canEnroll: enrollmentBlock === null });
   };
 
   const handleViewDetail = () => {
@@ -155,7 +160,7 @@ export default function ClassCard({ item }: ClassCardProps) {
           >
             <TeamOutlined className="shrink-0" />
             {isFull ? (
-              <span>Đã đủ chỗ ({capacity}/{capacity})</span>
+              <span>Đã hết chỗ ({capacity}/{capacity})</span>
             ) : (
               <span>
                 {nearlyFull && "Sắp hết chỗ • "}
@@ -163,6 +168,21 @@ export default function ClassCard({ item }: ClassCardProps) {
               </span>
             )}
           </div>
+          <div className="flex items-center justify-between gap-1 pt-0.5 flex-wrap">
+            <Tag color={studentStatus.color} className="!m-0 text-[10px] font-semibold leading-4">
+              {studentStatus.label}
+            </Tag>
+            {item.minimumEnrollment != null && (
+              <span className="text-[10.5px] text-slate-500 font-medium">
+                Đã xác nhận: {confirmed}/{item.minimumEnrollment}
+              </span>
+            )}
+          </div>
+          {item.enrollmentEnd && (
+            <div className="text-[10px] text-slate-500">
+              Hạn đăng ký: {new Date(item.enrollmentEnd).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+            </div>
+          )}
         </div>
 
         {/* Price & Actions Row */}

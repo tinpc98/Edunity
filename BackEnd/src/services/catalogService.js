@@ -1,10 +1,11 @@
 const mongoose = require("mongoose");
-const { Class, Session, Subject, Course, Category, User } = require("../models");
+const { Class, Enrollment, Session, Subject, Course, Category, User } = require("../models");
 const { AppError } = require("../utils/errors");
 const { toPublic } = require("../utils/publicView");
 const { escapeRegex } = require("../utils/http");
 const { getPublicCourseFilter } = require("./courseCatalogService");
 const recommendation = require("./classRecommendationService");
+const { getBatchSeatMetrics } = require("../utils/classEnrollmentPolicy");
 
 // Class chua duoc Admin duyet (DRAFT, PENDING_APPROVAL, REJECTED) khong duoc hien thi cong khai
 const PUBLIC_CLASS_STATUSES = ["OPEN", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
@@ -209,9 +210,13 @@ class CatalogService {
 
     const items = await Class.find(query).sort(sort).skip(skip).limit(safePageSize).lean();
     const total = await Class.countDocuments(query);
+    const metricsMap = await getBatchSeatMetrics(Enrollment, items);
 
     return {
-      items: items.map(toPublic),
+      items: items.map((cls) => ({
+        ...toPublic(cls),
+        ...(metricsMap.get(String(cls._id)) || {}),
+      })),
       total,
       page: safePage,
       pageSize: safePageSize,
@@ -227,14 +232,14 @@ class CatalogService {
     const cls = await Class.findOne({ _id: classId, status: { $in: PUBLIC_CLASS_STATUSES }, ...NOT_DELETED }).lean();
     if (!cls) throw new AppError("Class not found", "CLASS_NOT_FOUND", 404);
 
-    const teacher = await User.findById(cls.teacherId).select("teacherProfile").lean();
-    const { hasEnrollmentPolicy } = require("../utils/classEnrollmentPolicy");
-    const confirmedCount = hasEnrollmentPolicy(cls) && cls.status === "OPEN"
-      ? await require("./classEnrollmentService").confirmedCountOf(cls)
-      : undefined;
+    const [teacher, metricsMap] = await Promise.all([
+      User.findById(cls.teacherId).select("teacherProfile").lean(),
+      getBatchSeatMetrics(Enrollment, [cls]),
+    ]);
+    const metrics = metricsMap.get(String(cls._id)) || {};
     return {
       ...toPublic(cls),
-      confirmedCount,
+      ...metrics,
       teacher: teacher ? toPublicTeacher(teacher) : null
     };
   }

@@ -15,7 +15,6 @@ const browserTest = dist ? test : test.skip;
 
 browserTest("Chromium family portal scopes progress and refunds by child and supports two-way messaging and notifications", async () => {
   const { chromium, expect: ui } = require("../../FrontEnd/node_modules/@playwright/test");
-  const jsQR = require("../../FrontEnd/node_modules/jsqr");
   const index = path.join(path.resolve(dist), "index.html");
   if (!fs.existsSync(index)) throw new Error("Build the frontend with VITE_API_BASE_URL=/api before running the browser fixture");
   const password = "IsolatedFamilyDemo123";
@@ -114,46 +113,40 @@ browserTest("Chromium family portal scopes progress and refunds by child and sup
     await parentPage.getByRole("checkbox").check();
     await parentPage.getByRole("button", { name: "Đăng ký", exact: true }).click();
     await ui(parentPage.getByText("Chưa có con đã liên kết.", { exact: true })).toBeVisible();
-    await parentPage.getByRole("button", { name: "Thêm con" }).click();
-    const canvas = parentPage.locator("canvas");
-    await ui(canvas).toBeVisible();
-    const pixels = await canvas.evaluate((element) => ({ width: element.width, height: element.height,
-      rgba: Array.from(element.getContext("2d").getImageData(0, 0, element.width, element.height).data) }));
-    const qr = jsQR(Uint8ClampedArray.from(pixels.rgba), pixels.width, pixels.height);
-    expect(qr?.data).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/student\/parents#invite=/);
-    const firstCode = await parentPage.getByLabel("Mã liên kết", { exact: true }).textContent();
-
+    const requestStudent = async (page) => {
+      const code = await page.getByLabel("Mã liên kết", { exact: true }).textContent();
+      expect(code).toMatch(/^\d{10}$/);
+      await parentPage.getByRole("button", { name: "Thêm con", exact: true }).click();
+      const add = parentPage.getByRole("dialog", { name: "Thêm con" });
+      await add.getByLabel("Mã liên kết 10 chữ số").fill(code);
+      await add.getByRole("button", { name: "Kiểm tra mã" }).click();
+      await add.getByRole("button", { name: "Gửi yêu cầu liên kết" }).click();
+      await ui(parentPage.getByText("Đã gửi yêu cầu liên kết. Vui lòng chờ con xác nhận.", { exact: true })).toBeVisible();
+      const request = page.getByRole("dialog", { name: "Yêu cầu liên kết phụ huynh" });
+      await ui(request.getByText(parentName, { exact: true })).toBeVisible({ timeout: 15_000 });
+      await request.getByRole("button", { name: "Đồng ý", exact: true }).click();
+      await ui(request).toBeHidden();
+    };
     const studentPage = await newPage();
-    await studentPage.goto(qr.data);
-    await ui(studentPage).toHaveURL(/\/login\?.*#invite=/);
+    await studentPage.goto(`${base}/login?redirect=/student/parents`);
     await login(studentPage, student.email);
-    await ui(studentPage.getByText(parentName, { exact: true })).toBeVisible();
-    await studentPage.getByRole("button", { name: "Gửi yêu cầu liên kết" }).click();
-    await ui(studentPage.getByText("Chờ phụ huynh xác nhận", { exact: true })).toBeVisible();
+    await requestStudent(studentPage);
 
     const parent = await User.findOne({ email: "parent-browser@family.test" });
-    expect(await Notification.countDocuments({ userId: parent.id, type: "FAMILY_LINK_REQUEST" })).toBe(1);
+    expect(await Notification.countDocuments({ userId: student.id, type: "FAMILY_LINK_REQUEST" })).toBe(1);
     await parentPage.reload();
-    await parentPage.getByRole("button", { name: "Xác nhận đúng con" }).click();
     await ui(parentPage.getByText("Chờ xác minh quyền hoàn tiền", { exact: true })).toBeVisible();
 
-    await parentPage.getByRole("button", { name: "Thêm con" }).click();
-    await ui(parentPage.getByLabel("Mã liên kết", { exact: true })).not.toHaveText(firstCode);
-    const code = await parentPage.getByLabel("Mã liên kết", { exact: true }).textContent();
     const secondPage = await newPage();
     await secondPage.goto(`${base}/login?redirect=/student/parents`);
     await login(secondPage, secondStudent.email);
-    await secondPage.getByLabel("Mã liên kết 6 chữ số").fill(code);
-    await secondPage.getByRole("button", { name: "Kiểm tra mã" }).click();
-    await secondPage.getByRole("button", { name: "Gửi yêu cầu liên kết" }).click();
-    await ui(secondPage.getByText("Chờ phụ huynh xác nhận", { exact: true })).toBeVisible();
+    await requestStudent(secondPage);
     const actionsOf = (id) => parentPage.waitForResponse((response) => response.ok() &&
       response.url().includes(`/api/parent/children/${id}/schedule-refunds?actionable=true`));
     const emptySecond = actionsOf(secondStudent.id);
-    await parentPage.reload();
-    await parentPage.getByRole("button", { name: "Xác nhận đúng con" }).click();
     const childUrl = `${base}/parent/children/${student.id}`;
     const secondUrl = `${base}/parent/children/${secondStudent.id}`;
+    await parentPage.goto(secondUrl);
     const choose = async (name) => {
       await parentPage.getByRole("combobox", { name: "Đổi con" }).click();
       await parentPage.getByRole("option", { name, exact: true }).click();
@@ -226,9 +219,9 @@ browserTest("Chromium family portal scopes progress and refunds by child and sup
 
     const otherParent = await User.create({ email: "other-parent@family.test", role: "PARENT", passwordHash: hashPassword(password) });
     const family = require("../src/services/familyLinkService");
-    const otherInvite = await family.createInvite(otherParent.id);
-    const otherLink = await family.sendRequest(student.id, { code: otherInvite.code, parentId: otherParent.id });
-    await family.respond(otherParent.id, otherLink.id, "LINKED");
+    const otherInvite = await family.createStudentInvite(student.id);
+    const { link: otherLink } = await family.sendParentRequest(otherParent.id, { code: otherInvite.code });
+    await family.respondToRequest({ id: student.id, role: "STUDENT" }, otherLink.id, "LINKED");
     await studentPage.goto(`${base}/student/enrollments`);
     await studentPage.getByRole("button", { name: "Xem lịch và phản hồi" }).click();
     await studentPage.getByRole("button", { name: "Yêu cầu nghỉ buổi và hoàn tiền" }).click();

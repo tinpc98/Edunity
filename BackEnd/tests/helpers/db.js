@@ -15,6 +15,16 @@ const { MongoMemoryReplSet } = require("mongodb-memory-server");
 
 let replSet;
 let testPort;
+let ownedDirectory;
+
+const cleanupOwnedDirectory = () => {
+  if (!ownedDirectory) return;
+  const { base, directory } = ownedDirectory;
+  if (path.dirname(directory) !== base || !path.basename(directory).startsWith("edunity-jest-mongo-") ||
+      fs.lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("Unexpected MongoDB test fixture directory");
+  fs.rmSync(directory, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+  ownedDirectory = undefined;
+};
 
 const ownsConnection = () =>
   process.env.NODE_ENV === "test" && Boolean(replSet) &&
@@ -33,10 +43,12 @@ const connectDB = async () => {
   const tmpDir = configuredTemp || (process.platform === "win32" && fs.existsSync("D:\\temp") ? "D:\\temp" : undefined);
   let dbPath;
   if (tmpDir) {
-    dbPath = path.join(tmpDir, `mongo-mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
-    try { fs.mkdirSync(dbPath, { recursive: true }); } catch {}
+    const base = fs.realpathSync(tmpDir);
+    dbPath = fs.mkdtempSync(path.join(base, "edunity-jest-mongo-"));
+    ownedDirectory = { base, directory: dbPath };
   }
-  replSet = await MongoMemoryReplSet.create({
+  try {
+    replSet = await MongoMemoryReplSet.create({
     replSet: {
       count: 1,
       storageEngine: "wiredTiger",
@@ -44,11 +56,16 @@ const connectDB = async () => {
     },
     instanceOpts: dbPath ? [{ dbPath, tmpDir }] : [],
     binary: { version: "7.0.14" },
-  });
+    });
+  } catch (error) {
+    cleanupOwnedDirectory();
+    throw error;
+  }
   const uri = replSet.getUri();
   const address = replSet.servers[0].instanceInfo;
   if (!uri.startsWith(`mongodb://127.0.0.1:${address.port}/`)) {
     await replSet.stop();
+    cleanupOwnedDirectory();
     throw new Error("MongoDB test fixture did not start on loopback");
   }
   testPort = address.port;
@@ -63,6 +80,7 @@ const disconnectDB = async () => {
   }
   if (replSet) {
     await replSet.stop();
+    cleanupOwnedDirectory();
     replSet = undefined;
     testPort = undefined;
   }

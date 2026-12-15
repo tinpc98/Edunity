@@ -10,6 +10,7 @@ const audit = (...args) => auditService.audit(...args);
 const notify = (...args) => notificationService.notify(...args);
 const { advanceClassStatuses } = require("../services/classLifecycleService");
 const { cancelUnderfilledClasses } = require("../services/classEnrollmentService");
+const { processExpiredCancellationChoices } = require("../services/enrollmentTransferService");
 const { runScheduleConfirmations, sendEnrollmentReminders } = require("../services/classScheduleConsentService");
 const { expireScholarships } = require("../services/scholarshipExpiryService");
 const { runReverificationSweep } = require("../services/teacherVerificationService");
@@ -21,6 +22,10 @@ const {
   resolveOutboxConfig,
 } = require("./financialOutboxWorker");
 const { runTokenRevocationSweep } = require("../services/tokenRevocationService");
+const { expireRequests: expireFamilyRequests } = require("../services/familyLinkService");
+const { sendAssignmentDeadlineReminders } = require("../services/assignmentService");
+const { sendSessionEvaluationReminders } = require("../services/sessionEvaluationService");
+const { sendScheduledAssessmentOpenings } = require("../services/assessmentService");
 const { resolveTzOffsetMinutes, isClassStartDateReached } = require("../utils/approvalDeadline");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
@@ -352,6 +357,7 @@ const runMaintenanceJob = async (now = new Date(), options = {}, lockContext = n
     const steps = {
       scheduleConfirmations: () => runScheduleConfirmations(now),
       underfilledClasses: () => cancelUnderfilledClasses(now),
+      cancellationChoices: () => processExpiredCancellationChoices(now),
       enrollmentReminders: () => sendEnrollmentReminders(now),
       classes: () => advanceClassStatuses(now),
       expiredPendingClasses: () =>
@@ -364,6 +370,10 @@ const runMaintenanceJob = async (now = new Date(), options = {}, lockContext = n
       teacherReverification: () => runReverificationSweep(now),
       notificationRetry: () => retryFailedNotifications(),
       tokenRevocationSweep: () => runTokenRevocationSweep(now, { lockContext }),
+      familyLinkExpiry: () => expireFamilyRequests(now),
+      assignmentDeadlineReminders: () => sendAssignmentDeadlineReminders(now),
+      scheduledAssessmentOpenings: () => sendScheduledAssessmentOpenings(now),
+      sessionEvaluationReminders: () => sendSessionEvaluationReminders(now),
     };
 
     if (resolveOutboxConfig().isEnabled) {

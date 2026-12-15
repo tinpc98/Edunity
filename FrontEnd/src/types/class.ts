@@ -11,6 +11,17 @@ export type ClassStatus =
   | "CANCELLED";
 
 export type ClassType = "FREE" | "PAID";
+export type EnrollmentPolicyVersion = "V3" | "V4";
+export type EnrollmentState =
+  | "OPEN_ENROLLING"
+  | "UNDERFILLED"
+  | "READY_TO_START"
+  | "FULL"
+  | "CLOSED"
+  | "CANCELLED"
+  | "NOT_OPEN_YET"
+  | "IN_PROGRESS"
+  | "COMPLETED";
 
 export interface ScheduleEntry {
   dayOfWeek: number; // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
@@ -37,15 +48,57 @@ export interface ClassEnrollmentPlan {
 
 export interface ClassEnrollmentPolicy {
   minimumEnrollment: number;
+  enrollmentPolicyVersion?: EnrollmentPolicyVersion;
+  isV4Policy?: boolean;
+  autoCancelEnabled?: boolean;
   confirmedCount: number;
+  reservedCount?: number;
+  occupiedCount?: number;
+  availableCount?: number;
+  isReadyToStart?: boolean;
+  underfilledAtCutoff?: boolean;
   cutoff?: string | null;
   firstSessionAt?: string | null;
   canChoosePlan: boolean;
   canReschedule?: boolean;
   canContinue?: boolean;
+  canCancelUnderfilled?: boolean;
   missingCount?: number;
   pendingConfirmations?: number;
+  enrollmentCancellation?: {
+    reason?: string | null;
+    cancelledAt?: string | null;
+    confirmedCount?: number | null;
+    choiceWindowHours?: number | null;
+    choiceDeadlineAt?: string | null;
+    mode?: string | null;
+  } | null;
+  choiceSummary?: {
+    pendingChoiceCount: number;
+    transferredCount: number;
+    refundSelectedCount: number;
+    expiredAutoRefundCount: number;
+  } | null;
   policy?: { cutoffHours: number; responseHours: number; maxDelayDays: number; maxReschedules: number };
+}
+
+export interface PolicyTypeLimits {
+  minimumEnrollment: number;
+  minimumFixed: boolean;
+  minCapacity: number;
+  maxCapacity: number | null;
+}
+
+export interface TeacherEnrollmentPolicyConfig {
+  policyVersion: EnrollmentPolicyVersion;
+  v4PolicyEnabled: boolean;
+  v4AutoCancelEnabled: boolean;
+  cutoffHours: number;
+  holdMinutes: number;
+  limits: {
+    PAID: PolicyTypeLimits;
+    FREE: PolicyTypeLimits;
+  };
 }
 
 export interface TeacherSummary {
@@ -77,11 +130,25 @@ export interface ApiClass {
   price: number | string;
   capacity: number;
   minimumEnrollment?: number | null;
+  enrollmentPolicyVersion?: EnrollmentPolicyVersion;
   enrollmentPolicy?: ClassEnrollmentPolicy | null;
   enrollmentPlan?: ClassEnrollmentPlan | null;
   enrollmentCancellation?: { reason: string; confirmedCount: number; cancelledAt: string } | null;
   enrolledCount: number;
   confirmedCount?: number;
+  reservedCount?: number;
+  occupiedCount?: number;
+  availableCount?: number;
+  missingToMinimum?: number;
+  isReadyToStart?: boolean;
+  isFull?: boolean;
+  enrollmentOpen?: boolean;
+  v4EnrollmentBlocked?: boolean;
+  enrollmentState?: EnrollmentState;
+  isClosingSoon?: boolean;
+  isAtRisk?: boolean;
+  cutoffPassed?: boolean;
+  underfilledAtCutoff?: boolean;
   scheduleVersion?: number;
   enrollmentStart?: string | null;
   enrollmentEnd?: string | null;
@@ -137,11 +204,24 @@ export interface ClassModel {
   formattedPrice: string;
   capacity: number;
   minimumEnrollment?: number | null;
+  enrollmentPolicyVersion?: EnrollmentPolicyVersion;
   enrollmentPolicy?: ClassEnrollmentPolicy | null;
   enrollmentPlan?: ClassEnrollmentPlan | null;
   enrollmentCancellation?: ApiClass["enrollmentCancellation"];
   enrolledCount: number;
   confirmedCount?: number;
+  reservedCount?: number;
+  occupiedCount?: number;
+  availableCount?: number;
+  missingToMinimum?: number;
+  isReadyToStart?: boolean;
+  enrollmentOpen?: boolean;
+  v4EnrollmentBlocked?: boolean;
+  enrollmentState?: EnrollmentState;
+  isClosingSoon?: boolean;
+  isAtRisk?: boolean;
+  cutoffPassed?: boolean;
+  underfilledAtCutoff?: boolean;
   scheduleVersion?: number;
   seatsLeft: number;
   isFull: boolean;
@@ -173,8 +253,21 @@ export interface ClassModel {
 export interface ClassAvailability {
   capacity: number;
   enrolledCount: number;
+  confirmedCount?: number;
+  reservedCount?: number;
+  occupiedCount?: number;
+  availableCount?: number;
   remaining: number;
+  minimumEnrollment?: number | null;
+  missingToMinimum?: number;
+  isReadyToStart?: boolean;
+  isFull?: boolean;
   enrollmentOpen: boolean;
+  v4EnrollmentBlocked?: boolean;
+  enrollmentState?: EnrollmentState;
+  enrollmentPolicyVersion?: EnrollmentPolicyVersion;
+  enrollmentStart?: string | null;
+  enrollmentEnd?: string | null;
   classType: ClassType;
   price: number;
 }
@@ -287,6 +380,36 @@ export interface PaginatedClasses<T = ClassModel> {
   page: number;
   pageSize: number;
   totalPages: number;
+}
+
+export interface EnrollmentMonitoringSummary {
+  totalOpen: number;
+  readyToStartCount: number;
+  underfilledCount: number;
+  closingSoonCount: number;
+  fullCount: number;
+  atRiskCount: number;
+  cancelledLowEnrollmentCount: number;
+  v4OpenCount: number;
+  v4UnderfilledPastCutoffCount: number;
+}
+
+export interface AdminEnrollmentMonitoringParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  classType?: ClassType;
+  status?: ClassStatus | "ALL";
+  seatStatus?: "READY" | "UNDERFILLED" | "FULL" | "CLOSING_SOON" | "AT_RISK" | "PAST_CUTOFF";
+  teacherId?: string;
+  deadlineWindow?: "NEXT_24H" | "NEXT_48H" | "NEXT_7D" | "PAST";
+  enrollmentEndFrom?: string;
+  enrollmentEndTo?: string;
+}
+
+export interface AdminEnrollmentMonitoringResponse extends PaginatedClasses<ClassModel> {
+  summary: EnrollmentMonitoringSummary;
+  teachers: Array<{ id: string; fullName: string }>;
 }
 
 export const CLASS_STATUS_LABELS: Record<ClassStatus, string> = {

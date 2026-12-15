@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Alert, Button, Card, Col, DatePicker, Divider, Form, Input, InputNumber, Radio, Row, Tag, Typography } from 'antd';
 import type { FormInstance } from 'antd';
-import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import type { BusySession } from '../../../../services/session.service';
 import { formatDayOfWeek } from '../../../../types/class';
-import type { ScheduleEntry } from '../../../../types/class';
+import type { ScheduleEntry, TeacherEnrollmentPolicyConfig } from '../../../../types/class';
 import {
   CLASS_PRICE_HINT,
   classPriceRule,
+  classScheduleDate,
+  classScheduleInstant,
   MAX_CLASS_SESSIONS,
   notBeforeField,
 } from '../../../../utils/classForm';
@@ -19,10 +20,9 @@ import { CLASS_FORM_DEFAULTS, type ClassPlan } from './classConfigFormLogic';
 const { Title, Text } = Typography;
 
 const formatBusy = (busy: BusySession) => {
-  const start = new Date(busy.startDatetime);
-  const end = new Date(busy.endDatetime);
-  const time = (d: Date) => d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-  return `${start.toLocaleDateString('vi-VN')} ${time(start)} – ${time(end)}`;
+  const start = classScheduleInstant(busy.startDatetime);
+  const end = classScheduleInstant(busy.endDatetime);
+  return `${start.format('DD/MM/YYYY HH:mm')} – ${end.format('HH:mm')}`;
 };
 
 interface ClassConfigFormProps {
@@ -36,21 +36,44 @@ interface ClassConfigFormProps {
   createdOn?: Dayjs;
   managedEnrollment?: boolean;
   standardSessionCount?: number | null;
+  policyConfig?: TeacherEnrollmentPolicyConfig;
+  classPolicyVersion?: 'V3' | 'V4';
 }
 
 /** Class information and teaching schedule, the same form for creating and editing a class. */
-export default function ClassConfigForm({ form, schedule, onScheduleChange, plan, lockClassType, createdOn, managedEnrollment = true, standardSessionCount }: ClassConfigFormProps) {
-  const firstEnrollmentDay = (createdOn ?? dayjs()).startOf('day');
+export default function ClassConfigForm({
+  form,
+  schedule,
+  onScheduleChange,
+  plan,
+  lockClassType,
+  createdOn,
+  managedEnrollment = true,
+  standardSessionCount,
+  policyConfig,
+  classPolicyVersion,
+}: ClassConfigFormProps) {
+  const firstEnrollmentDay = createdOn ?? classScheduleDate();
   const [showAllSessions, setShowAllSessions] = useState(false);
   const isFree = (Form.useWatch('classType', form) || 'PAID') === 'FREE';
   const capacity = Form.useWatch('capacity', form);
+  const v4Active = Boolean(policyConfig?.v4PolicyEnabled || classPolicyVersion === 'V4');
+  const typeLimits = v4Active
+    ? (isFree
+        ? policyConfig?.limits.FREE ?? { minimumEnrollment: 5, minimumFixed: true, minCapacity: 5, maxCapacity: 35 }
+        : policyConfig?.limits.PAID ?? { minimumEnrollment: 5, minimumFixed: true, minCapacity: 5, maxCapacity: 20 })
+    : { minimumEnrollment: CLASS_FORM_DEFAULTS.minimumEnrollment, minimumFixed: false, minCapacity: 1, maxCapacity: null };
+  const effectiveMinCapacity = typeLimits.minCapacity;
+  const effectiveMaxCapacity = typeLimits.maxCapacity ?? undefined;
   const conflictIndexes = new Set(plan.conflicts.map((conflict) => conflict.session.index));
   const shown = showAllSessions ? plan.sessions : plan.sessions.slice(0, 5);
 
   return (
     <Form layout="vertical" form={form} preserve initialValues={{
       ...CLASS_FORM_DEFAULTS,
-      minimumEnrollment: managedEnrollment ? CLASS_FORM_DEFAULTS.minimumEnrollment : undefined,
+      minimumEnrollment: managedEnrollment
+        ? (v4Active ? typeLimits.minimumEnrollment : CLASS_FORM_DEFAULTS.minimumEnrollment)
+        : undefined,
       enrollmentStart: lockClassType ? undefined : firstEnrollmentDay,
     }}>
       <Card className="rounded-2xl shadow-sm border-gray-100 p-6">
@@ -97,26 +120,97 @@ export default function ClassConfigForm({ form, schedule, onScheduleChange, plan
             <Form.Item
               label="Sĩ số tối đa (học viên)"
               name="capacity"
+              dependencies={['classType']}
+              extra={
+                v4Active
+                  ? isFree
+                    ? `Lớp miễn phí cho phép sức chứa từ ${effectiveMinCapacity} đến ${effectiveMaxCapacity} học viên.`
+                    : `Lớp có thu phí cho phép sức chứa từ ${effectiveMinCapacity} đến ${effectiveMaxCapacity} học viên.`
+                  : undefined
+              }
               rules={[
                 { required: true, message: 'Vui lòng nhập sĩ số' },
-                { type: 'number', min: 1, message: 'Sĩ số phải >= 1' },
+                ({ getFieldValue }) => ({
+                  validator: (_, value?: number) => {
+                    if (value === undefined || value === null || !Number.isInteger(Number(value))) {
+                      return Promise.reject(new Error('Sĩ số phải là số nguyên'));
+                    }
+                    const currentType = (getFieldValue('classType') || 'PAID') as 'FREE' | 'PAID';
+                    const currentIsFree = currentType === 'FREE';
+                    const currentLimits = v4Active
+                      ? (currentIsFree
+                          ? policyConfig?.limits.FREE ?? { minimumEnrollment: 5, minimumFixed: true, minCapacity: 5, maxCapacity: 35 }
+                          : policyConfig?.limits.PAID ?? { minimumEnrollment: 5, minimumFixed: true, minCapacity: 5, maxCapacity: 20 })
+                      : { minimumEnrollment: CLASS_FORM_DEFAULTS.minimumEnrollment, minimumFixed: false, minCapacity: 1, maxCapacity: null };
+                    const num = Number(value);
+                    if (num < currentLimits.minCapacity) {
+                      return Promise.reject(
+                        new Error(`Sĩ số tối đa phải từ ${currentLimits.minCapacity} học viên trở lên.`)
+                      );
+                    }
+                    if (currentLimits.maxCapacity !== null && num > currentLimits.maxCapacity) {
+                      return Promise.reject(
+                        new Error(
+                          currentIsFree
+                            ? `Lớp miễn phí tối đa ${currentLimits.maxCapacity} học viên.`
+                            : `Lớp có thu phí tối đa ${currentLimits.maxCapacity} học viên.`
+                        )
+                      );
+                    }
+                    return Promise.resolve();
+                  },
+                }),
               ]}
             >
-              <InputNumber className="w-full rounded-lg" addonAfter="Học viên" min={1} />
+              <InputNumber
+                className="w-full rounded-lg"
+                addonAfter="Học viên"
+                min={effectiveMinCapacity}
+                max={effectiveMaxCapacity}
+                precision={0}
+              />
             </Form.Item>
           </Col>
-          {managedEnrollment && (
+          {(managedEnrollment || v4Active) && (
             <Col xs={24} sm={12}>
-              <Form.Item label="Sĩ số tối thiểu" name="minimumEnrollment" dependencies={['capacity']}
-                rules={[
-                  { required: true, type: 'integer', min: 1, message: 'Nhập sĩ số tối thiểu từ 1 học viên.' },
-                  ({ getFieldValue }) => ({
-                    validator: (_, value?: number) => value !== undefined && value > getFieldValue('capacity')
-                      ? Promise.reject(new Error('Sĩ số tối thiểu không được vượt sĩ số tối đa.'))
-                      : Promise.resolve(),
-                  }),
-                ]}>
-                <InputNumber className="w-full" min={1} max={capacity} precision={0} />
+              <Form.Item
+                label="Sĩ số tối thiểu"
+                name="minimumEnrollment"
+                dependencies={['capacity']}
+                extra={
+                  v4Active
+                    ? 'Cố định tối thiểu 5 học viên đã hoàn tất đăng ký (bao gồm học bổng hợp lệ) để khai giảng. Giữ chỗ tạm thời 10 phút chưa được tính.'
+                    : 'Số học viên đã xác nhận tối thiểu để đủ điều kiện khai giảng.'
+                }
+                rules={
+                  v4Active
+                    ? [
+                        { required: true, message: 'Sĩ số tối thiểu là 5 học viên.' },
+                        {
+                          validator: (_, value?: number) =>
+                            Number(value) === 5
+                              ? Promise.resolve()
+                              : Promise.reject(new Error('Sĩ số tối thiểu cố định là 5 học viên.')),
+                        },
+                      ]
+                    : [
+                        { required: true, type: 'integer', min: 1, message: 'Nhập sĩ số tối thiểu từ 1 học viên.' },
+                        ({ getFieldValue }) => ({
+                          validator: (_, value?: number) =>
+                            value !== undefined && value > getFieldValue('capacity')
+                              ? Promise.reject(new Error('Sĩ số tối thiểu không được vượt sĩ số tối đa.'))
+                              : Promise.resolve(),
+                        }),
+                      ]
+                }
+              >
+                <InputNumber
+                  className="w-full"
+                  min={v4Active ? 5 : 1}
+                  max={v4Active ? 5 : capacity}
+                  precision={0}
+                  disabled={v4Active}
+                />
               </Form.Item>
             </Col>
           )}
@@ -148,8 +242,8 @@ export default function ClassConfigForm({ form, schedule, onScheduleChange, plan
             </Form.Item>
           </Col>
           <Col xs={24} sm={12}>
-            {managedEnrollment ? (
-              <Form.Item label="Hạn chót tuyển sinh" extra="Tự tính trước buổi học đầu tiên 24 giờ.">
+            {(managedEnrollment || v4Active) ? (
+              <Form.Item label="Hạn chót tuyển sinh" extra="Tự tính trước buổi học đầu tiên 24 giờ. Cần đủ sĩ số tối thiểu trước hạn chốt để khai giảng.">
                 <Input aria-label="Hạn chót tuyển sinh" value={plan.enrollmentCutoff?.format('HH:mm DD/MM/YYYY') ?? 'Chọn lịch học để tính hạn chốt'} readOnly />
               </Form.Item>
             ) : <Form.Item

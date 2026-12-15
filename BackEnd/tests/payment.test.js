@@ -22,6 +22,7 @@ const {
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 const { releaseReservation } = require("../src/services/reservationService");
 const campaignService = require("../src/services/campaignService");
+const familyLinkService = require("../src/services/familyLinkService");
 const { AppError } = require("../src/utils/errors");
 
 // Tắt cơ chế đệm lệnh của mongoose trong unit test để các truy vấn không bị treo
@@ -1239,6 +1240,7 @@ describe("PAY-OWNERSHIP: Quyền sở hữu và kiểm soát truy cập cho endp
         enrollmentId: enrollmentOfBId,
       }),
     });
+    jest.spyOn(Enrollment, "exists").mockResolvedValueOnce(null);
 
     const req = mockReq({
       user: { id: studentAId, role: "STUDENT" },
@@ -1304,6 +1306,7 @@ describe("PAY-OWNERSHIP: Quyền sở hữu và kiểm soát truy cập cho endp
         enrollmentId: new mongoose.Types.ObjectId(),
       }),
     });
+    jest.spyOn(Enrollment, "exists").mockResolvedValueOnce({ _id: new mongoose.Types.ObjectId() });
     jest.spyOn(Enrollment, "findById").mockReturnValueOnce({
       select: jest.fn().mockReturnValueOnce({
         lean: jest.fn().mockResolvedValueOnce({
@@ -1330,12 +1333,16 @@ describe("PAY-OWNERSHIP: Quyền sở hữu và kiểm soát truy cập cho endp
     Enrollment.findById.mockRestore();
   });
 
-  test("PAY-OWNERSHIP.4: Học viên A không đọc được lịch sử thanh toán của đơn ghi danh thuộc học viên B (404)", async () => {
-    // Enrollment không khớp với studentAId
-    jest.spyOn(Enrollment, "findOne").mockResolvedValueOnce(null);
+  test("PAY-OWNERSHIP.4: Phụ huynh chưa liên kết không đọc được lịch sử thanh toán của đơn ghi danh thuộc học viên B (404)", async () => {
+    jest.spyOn(Enrollment, "findById").mockReturnValueOnce({
+      select: jest.fn().mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValueOnce({ studentId: studentBId }),
+      }),
+    });
+    jest.spyOn(familyLinkService, "assertLinkedChild").mockRejectedValueOnce(new AppError("Không tìm thấy liên kết gia đình.", "NOT_FOUND", 404));
 
     const req = mockReq({
-      user: { id: studentAId, role: "STUDENT" },
+      user: { id: new mongoose.Types.ObjectId().toString(), role: "PARENT" },
       params: { id: enrollmentOfBId },
     });
     const res = mockRes();
@@ -1346,25 +1353,27 @@ describe("PAY-OWNERSHIP: Quyền sở hữu và kiểm soát truy cập cho endp
     expect(next).toHaveBeenCalled();
     const error = next.mock.calls[0][0];
     expect(error.statusCode).toBe(404);
-    expect(error.code).toBe("ENROLLMENT_NOT_FOUND");
 
-    Enrollment.findOne.mockRestore();
+    Enrollment.findById.mockRestore();
+    familyLinkService.assertLinkedChild.mockRestore();
   });
 
-  test("PAY-OWNERSHIP.5: Role không phải STUDENT bị từ chối khi gọi GET /api/enrollments/:id/payments (403)", async () => {
-    const req = mockReq({
-      user: { id: "teacher_id", role: "TEACHER" },
-      params: { id: enrollmentOfBId },
-    });
-    const res = mockRes();
-    const next = jest.fn();
+  test("PAY-OWNERSHIP.5: Role không phải PARENT (kể cả TEACHER hay STUDENT) bị từ chối khi gọi GET /api/enrollments/:id/payments (403)", async () => {
+    for (const role of ["TEACHER", "STUDENT"]) {
+      const req = mockReq({
+        user: { id: "user_id", role },
+        params: { id: enrollmentOfBId },
+      });
+      const res = mockRes();
+      const next = jest.fn();
 
-    await paymentController.getPaymentHistory(req, res, next);
+      await paymentController.getPaymentHistory(req, res, next);
 
-    expect(next).toHaveBeenCalled();
-    const error = next.mock.calls[0][0];
-    expect([403, 503]).toContain(error.statusCode);
-    expect(error.code).toBe("FORBIDDEN");
+      expect(next).toHaveBeenCalled();
+      const error = next.mock.calls[0][0];
+      expect([403, 503]).toContain(error.statusCode);
+      expect(error.code).toBe("FORBIDDEN");
+    }
   });
 });
 

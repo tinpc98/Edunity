@@ -22,7 +22,10 @@ export function adaptNotification(api: ApiNotification): NotificationItem {
     isRead: Boolean(api.isRead),
     readAt: api.readAt || null,
     sessionId: api.sessionId || null,
-    data: api.targetId ? { ...api.data, targetId: api.targetId } : api.data || null,
+    data: api.targetId || api.classId || api.sessionId ? { ...api.data,
+      ...(api.targetId && { targetId: api.targetId }), ...(api.classId && { classId: api.classId }),
+      ...(api.sessionId && { sessionId: api.sessionId }),
+    } : api.data || null,
     createdAt: api.createdAt,
   };
 }

@@ -643,6 +643,36 @@ describe("PR8: Safe Refund & Reconciliation Engine - Financial Closure & Bank Pr
       ).rejects.toThrow("NO_ELIGIBLE_REFUND_AMOUNT");
     });
 
+    test("B19b: Two partial tuition refunds share one receipt and cannot exceed its total", async () => {
+      const { payment } = await seedTuitionPaymentFixture({ amount: 1000000 });
+      const create = (requestedAmount) => refundService.createRefundCase({
+        sourcePaymentId: payment._id,
+        reason: "OVERPAYMENT",
+        requestedAmount,
+        beneficiaryBankAccount: sampleBeneficiary,
+      });
+      const settle = async (refund, bankReference) => {
+        await refundService.approveRefundCase(adminUser._id, refund._id);
+        await submitMockRefundProof(adminUser._id, refund._id, { bankReference });
+        const completed = await refundService.verifyAndCompleteRefund(secondAdminUser._id, refund._id, {
+          bankReference, enforceDifferentAdmin: true,
+        });
+        expect(completed.status).toBe("COMPLETED");
+      };
+
+      const first = await create(400000);
+      await settle(first, "FT_PARTIAL_REFUND_1");
+      await expect(create(600001)).rejects.toThrow("AMOUNT_EXCEEDS_ELIGIBLE");
+      const second = await create(600000);
+      expect(String(second.sourceReceiptId)).toBe(String(first.sourceReceiptId));
+      expect(String(second.recipientUserId)).toBe(String(payment.payerUserId));
+      await settle(second, "FT_PARTIAL_REFUND_2");
+      await expect(create(1)).rejects.toThrow("NO_ELIGIBLE_REFUND_AMOUNT");
+
+      const refunds = await Transaction.find({ relatedPaymentId: payment._id, transactionType: "REFUND", status: "COMPLETED" });
+      expect(refunds.map((entry) => toNum(entry.amount)).sort((a, b) => a - b)).toEqual([400000, 600000]);
+    });
+
     test("B20: Từ chối hồ sơ hoàn tiền ghi nhận lý do và cập nhật trạng thái REJECTED", async () => {
       const { payment } = await seedTuitionPaymentFixture();
       const refundCase = await refundService.createRefundCase({

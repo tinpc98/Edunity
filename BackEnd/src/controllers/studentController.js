@@ -1,6 +1,8 @@
 const studentService = require("../services/studentService");
 const { serializeDecimal128 } = require("../utils/serialize");
 const { AppError } = require("../utils/errors");
+const { parsePaging } = require("../utils/http");
+const { flow } = require("../services/familyLinkService");
 
 exports.getMySessions = async (req, res, next) => {
   try {
@@ -26,7 +28,12 @@ exports.joinSession = async (req, res, next) => {
 };
 
 exports.getMyPayments = async (req, res, next) => {
-  next(new AppError("Phụ huynh quản lý giao dịch học phí.", "FORBIDDEN", 403));
+  try {
+    if (req.user.role !== "STUDENT" || !flow().v4) throw new AppError("Phụ huynh quản lý giao dịch học phí.", "FORBIDDEN", 403);
+    const paging = req.query.page || req.query.pageSize ? parsePaging(req.query, 10) : undefined;
+    const result = await studentService.getMyPayments(req.user.id, paging);
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: serializeDecimal128(result) });
+  } catch (error) { next(error); }
 };
 
 exports.getRecording = async (req, res, next) => {

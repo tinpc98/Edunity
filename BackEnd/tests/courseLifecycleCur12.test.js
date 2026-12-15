@@ -513,7 +513,7 @@ describe("TASK CHAU-COURSE-LIFECYCLE: CUR-04, CUR-12 & Course Safe Delete Suite"
 
     test("CUR-12.4 (Mandatory 4): Role-based access for non-public class syllabus (DRAFT)", async () => {
       const classId = new mongoose.Types.ObjectId();
-      const teacherOwnerId = new mongoose.Types.ObjectId();
+      const teacherOwnerId = new mongoose.Types.ObjectId(teacherId);
       const v1Id = new mongoose.Types.ObjectId();
 
       const mockDraftClass = {
@@ -549,7 +549,7 @@ describe("TASK CHAU-COURSE-LIFECYCLE: CUR-04, CUR-12 & Course Safe Delete Suite"
       // 3. Teacher Owner -> 200
       jest.spyOn(Class, "findOne").mockReturnValueOnce({ lean: async () => mockDraftClass });
       jest.spyOn(SyllabusVersion, "findOne").mockReturnValueOnce({
-        lean: async () => ({ _id: v1Id, courseId: mockDraftClass.courseId, versionNumber: 1, title: "V1", status: "DRAFT" }),
+        lean: async () => ({ _id: v1Id, courseId: mockDraftClass.courseId, versionNumber: 1, title: "V1", status: "PUBLISHED" }),
       });
       jest.spyOn(CurriculumUnit, "find").mockReturnValueOnce({
         sort: () => ({ lean: async () => [] }),
@@ -564,7 +564,7 @@ describe("TASK CHAU-COURSE-LIFECYCLE: CUR-04, CUR-12 & Course Safe Delete Suite"
       // 4. Admin -> 200
       jest.spyOn(Class, "findOne").mockReturnValueOnce({ lean: async () => mockDraftClass });
       jest.spyOn(SyllabusVersion, "findOne").mockReturnValueOnce({
-        lean: async () => ({ _id: v1Id, courseId: mockDraftClass.courseId, versionNumber: 1, title: "V1", status: "DRAFT" }),
+        lean: async () => ({ _id: v1Id, courseId: mockDraftClass.courseId, versionNumber: 1, title: "V1", status: "PUBLISHED" }),
       });
       jest.spyOn(CurriculumUnit, "find").mockReturnValueOnce({
         sort: () => ({ lean: async () => [] }),
@@ -704,9 +704,19 @@ describe("TASK CHAU-COURSE-LIFECYCLE: CUR-04, CUR-12 & Course Safe Delete Suite"
 
     test("CUR-12.8 (Unified RBAC): PENDING_APPROVAL and REJECTED classes are strictly accessible only by Teacher Owner and Admin", async () => {
       const courseId = new mongoose.Types.ObjectId();
-      const teacherOwnerId = new mongoose.Types.ObjectId();
+      const teacherOwnerId = new mongoose.Types.ObjectId(teacherId);
       const otherTeacherId = new mongoose.Types.ObjectId();
       const vId = new mongoose.Types.ObjectId();
+      User.findById.mockImplementation((id) => ({
+        lean: async () => {
+          const idStr = id ? id.toString() : "";
+          if (idStr === adminId) return { _id: id, role: "ADMIN", status: "ACTIVE", isDeleted: false };
+          if (idStr === teacherId || idStr === otherTeacherId.toString()) {
+            return { _id: id, role: "TEACHER", status: "ACTIVE", isDeleted: false };
+          }
+          return { _id: id, role: "STUDENT", status: "ACTIVE", isDeleted: false };
+        },
+      }));
 
       for (const restrictedStatus of ["PENDING_APPROVAL", "REJECTED"]) {
         const classId = new mongoose.Types.ObjectId();
@@ -749,7 +759,7 @@ describe("TASK CHAU-COURSE-LIFECYCLE: CUR-04, CUR-12 & Course Safe Delete Suite"
         // 4. Teacher Owner -> 200
         jest.spyOn(Class, "findOne").mockReturnValueOnce({ lean: async () => mockClass });
         jest.spyOn(SyllabusVersion, "findOne").mockReturnValueOnce({
-          lean: async () => ({ _id: vId, courseId, versionNumber: 1, title: "V1", status: "DRAFT" }),
+          lean: async () => ({ _id: vId, courseId, versionNumber: 1, title: "V1", status: "PUBLISHED" }),
         });
         jest.spyOn(CurriculumUnit, "find").mockReturnValueOnce({ sort: () => ({ lean: async () => [] }) });
         const resOwner = await invokeApp({
@@ -762,7 +772,7 @@ describe("TASK CHAU-COURSE-LIFECYCLE: CUR-04, CUR-12 & Course Safe Delete Suite"
         // 5. Admin -> 200
         jest.spyOn(Class, "findOne").mockReturnValueOnce({ lean: async () => mockClass });
         jest.spyOn(SyllabusVersion, "findOne").mockReturnValueOnce({
-          lean: async () => ({ _id: vId, courseId, versionNumber: 1, title: "V1", status: "DRAFT" }),
+          lean: async () => ({ _id: vId, courseId, versionNumber: 1, title: "V1", status: "PUBLISHED" }),
         });
         jest.spyOn(CurriculumUnit, "find").mockReturnValueOnce({ sort: () => ({ lean: async () => [] }) });
         const resAdmin = await invokeApp({

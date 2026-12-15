@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 const { Class, Enrollment, Payment, Scholarship, ScholarshipCampaign, ScholarshipUsage } = require("../models");
-const { AppError, ENROLLMENT_NOT_FOUND, ENROLLMENT_EXPIRED } = require("../utils/errors");
+const { AppError, ENROLLMENT_NOT_FOUND, ENROLLMENT_EXPIRED, CLASS_NOT_OPEN } = require("../utils/errors");
 const { toNum, toDec } = require("../utils/money");
 const { confirmScholarshipUsage, createTeacherEarning } = require("./settlementService");
 const { notify, notifyTeacherOfEnrollment } = require("./notificationService");
@@ -83,6 +83,9 @@ const payWithScholarship = async (studentId, enrollmentId, scholarshipId) => {
 
   const cls = await Class.findById(enrollment.classId);
   if (!cls) throw ENROLLMENT_NOT_FOUND();
+  if ((cls.status && cls.status !== "OPEN") || cls.isDeleted) {
+    throw CLASS_NOT_OPEN();
+  }
 
   const { scholarship, campaign } = await resolveScholarship(studentId, scholarshipId, cls, now);
 

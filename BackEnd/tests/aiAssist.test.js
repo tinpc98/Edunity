@@ -15,7 +15,7 @@ const request = require("supertest");
 const mongoose = require("mongoose");
 const Anthropic = require("@anthropic-ai/sdk");
 const app = require("../src/app");
-const { User, Category, Subject, Course, Class, Session, Enrollment, FamilyLink, Notification, Report } = require("../src/models");
+const { User, Category, Subject, Course, Class, Session, Enrollment, FamilyLink, Notification, Report, SyllabusVersion, CurriculumUnit } = require("../src/models");
 const campaignTransparencyService = require("../src/services/campaignTransparencyService");
 const { signAccessToken } = require("../src/utils/jwt");
 const { hashPassword } = require("../src/utils/password");
@@ -74,6 +74,23 @@ describe("teacher drafts", () => {
 
     expect((await post("otherTeacher", `/api/teacher/sessions/${session._id}/ai/lesson-draft`)).status).toBe(404);
     expect((await post("student", `/api/teacher/sessions/${session._id}/ai/lesson-draft`)).status).toBe(403);
+  });
+
+  test("lesson plan uses the selected unit on the class snapshot without sending the teacher's free-text draft", async () => {
+    const version = await SyllabusVersion.create({ courseId: cls.courseId, versionNumber: 1, title: "Đề cương lớp", status: "PUBLISHED", createdBy: users.admin._id });
+    const common = { courseId: cls.courseId, syllabusVersionId: version._id, createdBy: users.admin._id };
+    await CurriculumUnit.create({ ...common, unitOrder: 1, title: "Chuyên đề theo thứ tự cũ" });
+    const selected = await CurriculumUnit.create({ ...common, unitOrder: 2, chapter: "Chương đã chọn", title: "Chuyên đề đã gắn" });
+    await Class.updateOne({ _id: cls._id }, { syllabusVersionId: version._id });
+    await Session.updateOne({ _id: session._id }, { learningDraft: { curriculumUnitId: selected._id, content: "Lời ghi riêng của giáo viên" } });
+    process.env.AI_ENABLED = "true";
+    reply({ mucTieu: ["Mục tiêu"], hoatDong: [], cauHoi: [], baiTapVeNha: [] });
+    await post("teacher", `/api/teacher/sessions/${session._id}/ai/lesson-draft`).expect(200);
+    const prompt = JSON.stringify(Anthropic.requests[0].messages);
+    expect(prompt).toContain("Chuyên đề đã gắn");
+    expect(prompt).toContain("Chương đã chọn");
+    expect(prompt).not.toContain("Chuyên đề theo thứ tự cũ");
+    expect(prompt).not.toContain("Lời ghi riêng của giáo viên");
   });
 
   test("a summary is only drafted for a finished session", async () => {

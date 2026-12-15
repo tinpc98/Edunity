@@ -60,7 +60,9 @@ export default function AiChatWidget() {
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
-  useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [turns, reply, status, error, open]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [turns, reply, status, error, open]);
 
   if (!role || !CHAT_ROLES.includes(role)) return null;
 

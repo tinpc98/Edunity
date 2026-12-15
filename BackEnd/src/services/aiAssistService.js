@@ -36,20 +36,22 @@ const optionalText = (value, field, max) => {
 // ---------- Teacher: own session ----------
 
 // Someone else's session answers like a missing one, so ids cannot be probed
-const ownSession = async (teacherId, sessionId) => {
+const ownSession = async (teacherId, sessionId, includeLearningPlan = false) => {
   const session = mongoose.isValidObjectId(sessionId)
-    ? await Session.findById(sessionId).select("classId sessionNumber title status").lean() : null;
+    ? await Session.findById(sessionId).select(`classId sessionNumber title status${includeLearningPlan ? " +learningDraft +publishedLearning" : ""}`).lean() : null;
   const cls = session && await Class.findOne({ _id: session.classId, teacherId, ...NOT_DELETED })
-    .select("className courseTitle gradeLevel level syllabusVersionId").lean();
+    .select("className courseTitle subjectId gradeLevel level syllabusVersionId").lean();
   if (!cls) throw NOT_FOUND("Buổi học không tồn tại");
   return { session, cls };
 };
 
-// One curriculum unit per session, in order (standardSessionCount counts units the same way)
 const unitFor = async (cls, session) => {
-  if (!cls.syllabusVersionId || !session.sessionNumber) return null;
-  const unit = await CurriculumUnit.findOne({ syllabusVersionId: cls.syllabusVersionId, unitOrder: session.sessionNumber, ...NOT_DELETED }).lean();
-  return unit && { tieuDe: unit.title, moTa: unit.description, mucTieu: unit.learningObjectives, chuDe: unit.topics, thoiLuongPhut: unit.durationMinutes };
+  const unitId = (session.learningDraft || session.publishedLearning)?.curriculumUnitId;
+  if (!cls.syllabusVersionId || (!unitId && !session.sessionNumber)) return null;
+  const unit = await CurriculumUnit.findOne({ syllabusVersionId: cls.syllabusVersionId, ...NOT_DELETED,
+    ...(unitId ? { _id: unitId } : { unitOrder: session.sessionNumber }) }).lean();
+  return unit && { tieuDe: unit.title, chuong: unit.chapter, moTa: unit.description, mucTieu: unit.learningObjectives,
+    chuDe: unit.topics, thoiLuongPhut: unit.durationMinutes };
 };
 
 const lessonContext = async (cls, session) => ({
@@ -66,12 +68,14 @@ const LESSON_SCHEMA = object({
 
 /** AI-02: a lesson plan draft for one session, from the class's approved curriculum unit. */
 const draftLessonPlan = async (teacherId, sessionId) => {
-  const { session, cls } = await ownSession(teacherId, sessionId);
+  const { session, cls } = await ownSession(teacherId, sessionId, true);
+  const subject = cls.subjectId ? await Subject.findById(cls.subjectId).select("name").lean() : null;
+  const context = { ...await lessonContext(cls, session), monHoc: subject?.name ?? null };
   return generateJson({
     feature: "lesson_draft",
     userId: teacherId,
     system: `${RULES} Bạn soạn BẢN NHÁP giáo án cho giáo viên; giáo viên sẽ chỉnh sửa trước khi dùng. Bám sát giáo trình đã duyệt và phù hợp lứa tuổi học viên.`,
-    prompt: `Soạn giáo án cho một buổi học trực tuyến: mục tiêu, các hoạt động kèm thời lượng (phút), câu hỏi kiểm tra nhanh và bài tập về nhà.\n${data(await lessonContext(cls, session))}`,
+    prompt: `Soạn giáo án cho một buổi học trực tuyến: mục tiêu, các hoạt động kèm thời lượng (phút), câu hỏi kiểm tra nhanh và bài tập về nhà.\n${data(context)}`,
     schema: LESSON_SCHEMA,
     sandbox: () => ({
       mucTieu: [`[SANDBOX] Mục tiêu của ${session.title || "buổi học"}`],

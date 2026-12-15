@@ -1,4 +1,5 @@
 import { App, Row, Col, Skeleton, Alert, Button } from "antd";
+import { lazy, Suspense } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import TeacherWelcomeHero from "./components/TeacherWelcomeHero";
@@ -15,7 +16,7 @@ import {
 import { teacherContractService } from "../../../services/teacherContract.service";
 import { ROUTES } from "../../../routes/routePaths";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
-import { formatOpensAt, roomOpensLater } from "../../../api/sessionAdapters";
+import { formatOpensAt, getTeacherRoomGate } from "../../../api/sessionAdapters";
 import type { Session } from "../../../types/session";
 import {
   BookOutlined,
@@ -26,6 +27,8 @@ import {
   ReloadOutlined,
   FileProtectOutlined,
 } from "@ant-design/icons";
+
+const TeachingOverview = lazy(() => import("../../learning/TeachingOverview"));
 
 export default function TeacherHomePage() {
   const navigate = useNavigate();
@@ -70,9 +73,17 @@ export default function TeacherHomePage() {
 
   const enterLiveClass = (session: Session) => {
     if (!isVerified) return;
-    const opensAt = roomOpensLater(session, Date.now());
-    if (opensAt) {
-      message.warning(`Chưa đến giờ vào lớp. Phòng học mở lúc ${formatOpensAt(opensAt)}.`);
+    const gate = getTeacherRoomGate(session, Date.now());
+    if (gate.expired) {
+      message.warning("Buổi học đã quá thời gian giảng dạy nên phòng học đã đóng.");
+      return;
+    }
+    if (gate.opensAt) {
+      message.warning(`Chưa đến giờ vào lớp. Phòng học mở lúc ${formatOpensAt(gate.opensAt)}.`);
+      return;
+    }
+    if (!gate.canEnter) {
+      message.warning("Buổi học hiện không thể tham gia.");
       return;
     }
     navigate(`/classroom/${session.id}`);
@@ -252,6 +263,7 @@ export default function TeacherHomePage() {
         isVerified={isVerified}
         verificationMessage={verificationGuidance}
       />
+      {isVerified && <Suspense fallback={<Skeleton active />}><TeachingOverview role="teacher" /></Suspense>}
       
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>

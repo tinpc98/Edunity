@@ -44,6 +44,13 @@ beforeEach(async () => {
   ]);
 });
 
+// Deterministic future 10:00 Asia/Ho_Chi_Minh (03:00 UTC) so session + 1h never crosses midnight when run after 23:00 VN
+const safeFutureMorning = (daysAhead = 1) => {
+  const base = new Date(Date.now() + daysAhead * ENROLLMENT_CUTOFF_MS);
+  const vnDate = new Date(base.getTime() + 7 * 3600_000);
+  return new Date(Date.UTC(vnDate.getUTCFullYear(), vnDate.getUTCMonth(), vnDate.getUTCDate(), 3, 0, 0, 0));
+};
+
 const seedClass = async (overrides = {}, first = new Date(Date.now() + ENROLLMENT_CUTOFF_MS / 2)) => {
   const cls = await Class.create({
     courseId: id(), courseTitle: "Khóa học", teacherId: owner._id, teacherName: "Owner", categoryId: id(), subjectId: id(),
@@ -128,7 +135,7 @@ test("owner can choose to teach or cancel without a second admin approval, with 
 });
 
 test("admin approves a schedule change only after overlap checks; confirmed enrollments stay attached", async () => {
-  const { cls, lesson } = await seedClass({}, new Date(Date.now() + 2 * ENROLLMENT_CUTOFF_MS));
+  const { cls, lesson } = await seedClass({}, safeFutureMorning(2));
   const existing = await enroll(cls);
   const change = await choose(owner, cls, { action: "RESCHEDULE", delayDays: 2, reason: "Bổ sung học viên" }).expect(200);
   const planId = change.body.data.plan._id;
@@ -164,7 +171,7 @@ test("legacy, started and sufficiently enrolled classes are excluded; unreviewed
 });
 
 test("the latest schedule counts retained enrollments and never refunds a decline or timeout without a parent decision", async () => {
-  const { cls, lesson } = await seedClass({ minimumEnrollment: 4, enrolledCount: 3 }, new Date(Date.now() + 2 * ENROLLMENT_CUTOFF_MS));
+  const { cls, lesson } = await seedClass({ minimumEnrollment: 4, enrolledCount: 3 }, safeFutureMorning(2));
   await User.updateMany({ _id: { $in: students.slice(1, 3).map(({ _id }) => _id) } },
     { $set: { refundAdultVerification: { verifiedAt: new Date(), verifiedBy: admin._id } } });
   const enrollments = await Promise.all(students.slice(0, 3).map((student) => enroll(cls, "CONFIRMED", "DIRECT_PAYMENT", student._id)));
@@ -330,7 +337,7 @@ test("new registration requires the latest schedule and cannot race past the cut
 });
 
 test("acceptance at the exact deadline loses to expiry; a learner without verified financial authority retains the seat", async () => {
-  const { cls } = await seedClass({ enrolledCount: 1 }, new Date(Date.now() + 2 * ENROLLMENT_CUTOFF_MS));
+  const { cls } = await seedClass({ enrolledCount: 1 }, safeFutureMorning(2));
   const enrollment = await enroll(cls, "CONFIRMED", "FREE", students[0]._id);
   const plan = await choose(owner, cls, { action: "RESCHEDULE", delayDays: 3, reason: "Bổ sung học viên" }).expect(200);
   await review(admin, cls, plan.body.data.plan._id, { decision: "APPROVE" }).expect(200);

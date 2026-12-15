@@ -5,7 +5,7 @@ process.env.STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "edunity-nominat
 
 const request = require("supertest");
 const app = require("../src/app");
-const { connectDB, disconnectDB, clearDB } = require("./helpers/db");
+const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 const {
   User,
   VerificationOrganization,
@@ -44,6 +44,7 @@ describe("Scholarship nomination by schools/agencies", () => {
 
   beforeAll(async () => {
     await connectDB();
+    await syncIndexes();
     await clearDB();
     const pwd = await hashPassword("StrongPass@123");
 

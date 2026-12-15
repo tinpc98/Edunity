@@ -20,26 +20,30 @@ const portalTimeline = new Set(["CREATED", "IN_REVIEW", "APPROVED", "PROOF_SUBMI
 const masked = (accountNumber) => `•••• ${accountNumber.length > 4 ? accountNumber.slice(-4) : ""}`;
 
 const same = (a, b) => a != null && b != null && String(a) === String(b);
-const summarizeRefund = (refund) => ({
-  id: refund._id,
-  caseNumber: refund.caseNumber,
-  className: refund.relatedClassId?.className || refund.relatedEnrollmentId?.classId?.className || null,
-  reason: refund.reason,
-  reasonDetails: refund.reasonDetails,
-  paymentId: refund.sourcePaymentId,
-  status: refund.status,
-  originalAmount: toNum(refund.originalAmount),
-  eligibleAmount: toNum(refund.eligibleAmount),
-  approvedAmount: refund.approvedAmount == null ? null : toNum(refund.approvedAmount),
-  beneficiary: refund.beneficiaryBankAccount?.accountNumber && (refund.sourceAccountVerifiedAt || !refund.sourceAccountRequired) ? {
-    bankName: refund.beneficiaryBankAccount.bankName, accountNumberMasked: masked(refund.beneficiaryBankAccount.accountNumber),
-  } : null,
-  refundMethod: refund.refundMethod,
-  createdAt: refund.createdAt,
-  updatedAt: refund.updatedAt,
-  completedAt: refund.bankTransferProof?.verifiedAt,
-  timeline: (refund.auditLogs || []).filter(({ action }) => portalTimeline.has(action)).map(({ action, timestamp }) => ({ action, timestamp })),
-});
+const summarizeRefund = (refund, viewer = null) => {
+  const hideOtherPayerBank = viewer?.parentId && !same(refund.recipientUserId, viewer.parentId) &&
+    !(same(refund.recipientUserId, viewer.studentId) && (viewer.canViewStudentRefundBank || !family.flow().v4));
+  return {
+    id: refund._id,
+    caseNumber: refund.caseNumber,
+    className: refund.relatedClassId?.className || refund.relatedEnrollmentId?.classId?.className || null,
+    reason: refund.reason,
+    reasonDetails: hideOtherPayerBank && !same(refund.recipientUserId, viewer.studentId) ? null : refund.reasonDetails,
+    paymentId: hideOtherPayerBank ? null : refund.sourcePaymentId,
+    status: refund.status,
+    originalAmount: toNum(refund.originalAmount),
+    eligibleAmount: toNum(refund.eligibleAmount),
+    approvedAmount: refund.approvedAmount == null ? null : toNum(refund.approvedAmount),
+    beneficiary: !hideOtherPayerBank && refund.beneficiaryBankAccount?.accountNumber && (refund.sourceAccountVerifiedAt || !refund.sourceAccountRequired) ? {
+      bankName: refund.beneficiaryBankAccount.bankName, accountNumberMasked: masked(refund.beneficiaryBankAccount.accountNumber),
+    } : null,
+    refundMethod: refund.refundMethod,
+    createdAt: refund.createdAt,
+    updatedAt: refund.updatedAt,
+    completedAt: refund.bankTransferProof?.verifiedAt,
+    timeline: (refund.auditLogs || []).filter(({ action }) => portalTimeline.has(action)).map(({ action, timestamp }) => ({ action, timestamp })),
+  };
+};
 const withClass = (query) => query.populate("relatedClassId", "className").populate({
   path: "relatedEnrollmentId", select: "classId studentId", populate: { path: "classId", select: "className" },
 });
@@ -68,7 +72,7 @@ const historyForParent = async (parentId, studentId, paging) => {
   const [rows, total] = await Promise.all([
     withClass(RefundCase.find(filter).sort({ createdAt: -1 }).skip(paging.skip).limit(paging.pageSize)).lean(), RefundCase.countDocuments(filter),
   ]);
-  return paged(rows.map(summarizeRefund), total, paging);
+  return paged(rows.map((row) => summarizeRefund(row, { parentId, studentId })), total, paging);
 };
 
 const pendingForParent = async (parentId, studentId, paging) => {
@@ -80,17 +84,27 @@ const pendingForParent = async (parentId, studentId, paging) => {
     withClass(RefundCase.find(filter).sort({ createdAt: -1, _id: -1 }).skip(paging.skip).limit(paging.pageSize)).lean(),
     RefundCase.countDocuments(filter),
   ]);
-  return paged(rows.map(summarizeRefund), total, paging);
+  return paged(rows.map((row) => summarizeRefund(row, { parentId, studentId, canViewStudentRefundBank: true })), total, paging);
 };
 
 const detailForParent = async (parentId, refundId) => {
   const refund = await withClass(RefundCase.findOne({ _id: idOf(refundId), purpose: "TUITION" })).lean();
   if (!refund) throw missing();
   const studentId = await enrolledStudent(refund) || refund.recipientUserId;
-  const linked = await family.assertLinkedChild(parentId, studentId);
-  const current = refund.status === "WAITING_PARENT" && (await confirmer(studentId)).link;
-  return { ...summarizeRefund(refund), studentId, studentName: linked.studentId.studentProfile?.fullName,
-    canDecide: Boolean(current && same(refund.confirmingFamilyLinkId, current._id) && same(current.parentId, parentId)) };
+  const own = same(refund.recipientUserId, parentId) || (refund.sourcePaymentId &&
+    await Payment.exists({ _id: refund.sourcePaymentId, payerUserId: parentId, purpose: { $ne: "DONATION" } }));
+  let linked;
+  try {
+    linked = await family.assertLinkedChild(parentId, studentId);
+  } catch (error) {
+    if (!own || error.statusCode !== 404) throw error;
+  }
+  if (!linked) return { ...summarizeRefund(refund, { parentId }), ownsPaymentOrRefund: true, canDecide: false };
+  const current = same(refund.confirmingParentId, parentId) && (await confirmer(studentId)).link;
+  const canViewStudentRefundBank = Boolean(current && same(refund.confirmingFamilyLinkId, current._id) && same(current.parentId, parentId));
+  const canDecide = canViewStudentRefundBank && refund.status === "WAITING_PARENT";
+  return { ...summarizeRefund(refund, { parentId, studentId, canViewStudentRefundBank }), studentId,
+    studentName: linked.studentId.studentProfile?.fullName, canDecide };
 };
 
 const transferAction = async (adminId, refundId, body) => {

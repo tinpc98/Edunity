@@ -48,6 +48,9 @@ export interface ApiPayment {
   createdAt?: string;
   updatedAt?: string;
   enrollmentStatus?: string | null;
+  cancellationChoiceStatus?: string | null;
+  effectiveEnrollmentStatus?: string | null;
+  transferredToClassName?: string | null;
   paymentSource?: string | null;
   holdExpiresAt?: string | null;
   expiredAt?: string | null;
@@ -142,6 +145,9 @@ export interface Payment {
   createdAt: string;
   updatedAt?: string;
   enrollmentStatus?: string | null;
+  cancellationChoiceStatus?: string | null;
+  effectiveEnrollmentStatus?: string | null;
+  transferredToClassName?: string | null;
   paymentSource?: string | null;
   holdExpiresAt?: string | null;
   expiredAt?: string | null;
@@ -195,6 +201,9 @@ export interface CreatePaymentResponse {
   paymentStatus: PaymentStatus;
   providerStatus?: string;
   enrollmentStatus?: string | null;
+  cancellationChoiceStatus?: string | null;
+  effectiveEnrollmentStatus?: string | null;
+  transferredToClassName?: string | null;
   paymentSource?: string | null;
   isAnonymous?: boolean;
   donorDisplayName?: string | null;
@@ -278,6 +287,8 @@ export interface TeacherEarningItem {
   classId?: string;
   className?: string;
   enrollmentId: string;
+  transferredFromEnrollmentId?: string | null;
+  sourcePaymentId?: string | null;
   grossAmount: number;
   commissionRate?: number;
   commissionAmount: number;
@@ -291,6 +302,7 @@ export interface TeacherEarningsSummary {
   totalCommission: number;
   totalNet: number;
   pending: number;
+  held?: number;
   available: number;
   paidOut: number;
 }
@@ -707,6 +719,8 @@ export interface TeacherSettlementSummaryResponse {
     totalCommission: number;
     totalNet: number;
     pendingHeld: number;
+    heldSettlement?: number;
+    cancelledAmount?: number;
     pendingMaturing: number;
     pending: number;
     available: number;

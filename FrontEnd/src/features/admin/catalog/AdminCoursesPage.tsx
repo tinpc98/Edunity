@@ -35,6 +35,7 @@ import { courseService } from "../../../services/course.service";
 import { courseCatalogService as catalogService } from "../../../services/courseCatalog.service";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
 import { formatSubjectLabel } from "../../../utils/subjectLabel";
+import AdminSyllabusPanel from "../../learning/AdminSyllabusPanel";
 import type {
   Course,
   CreateCoursePayload,
@@ -931,6 +932,7 @@ export default function AdminCoursesPage() {
                 </span>
               </Descriptions.Item>
             </Descriptions>
+            <AdminSyllabusPanel key={detailCourse.id} courseId={detailCourse.id} subjectId={detailCourse.subjectId} />
           </div>
         ) : null}
       </Modal>

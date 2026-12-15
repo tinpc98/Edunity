@@ -19,6 +19,7 @@ const { startJob } = require("./jobs/expireEnrollmentsJob");
 const { startSessionLifecycleJob } = require("./jobs/sessionLifecycleJob");
 const { startMaintenanceJob, stopFinancialOutboxWorker } = require("./jobs/maintenanceJob");
 const { startAiJobs } = require("./jobs/aiJobs");
+const { startAssessmentAutoSubmitJob } = require("./jobs/assessmentAutoSubmitJob");
 
 const PORT = process.env.PORT || 3000;
 
@@ -42,6 +43,7 @@ const startServer = async () => {
   startSessionLifecycleJob();
   startMaintenanceJob();
   startAiJobs();
+  startAssessmentAutoSubmitJob();
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on port ${PORT}`);

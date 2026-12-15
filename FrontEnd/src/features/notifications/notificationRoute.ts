@@ -13,15 +13,33 @@ export function getNotificationRoute(
   data?: Record<string, any> | null,
 ): string {
   const t = type || "";
+  const targetId = typeof data?.targetId === "string" ? data.targetId : null;
+  const classId = typeof data?.classId === "string" ? data.classId : null;
+  const sessionId = typeof data?.sessionId === "string" ? data.sessionId : null;
+  const withQuery = (path: string, values: Record<string, string | null>) => {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(values)) if (value) query.set(name, value);
+    return query.size ? `${path}?${query}` : path;
+  };
+  const childProgress = (openSession = false) => targetId ? withQuery(
+    ROUTES.PARENT.CHILD_PROGRESS.replace(":studentId", encodeURIComponent(targetId)),
+    { classId, sessionId: openSession ? sessionId : null },
+  ) : ROUTES.PARENT.HOME;
+  const teacherClass = (tab: string, id = classId, assignmentId: string | null = null) => id ? withQuery(
+    ROUTES.TEACHER.CLASS_DETAIL.replace(":classId", encodeURIComponent(id)), { tab, assignmentId, sessionId: tab === "evaluations" ? sessionId : null },
+  ) : ROUTES.TEACHER.CLASSES;
 
   // Exact types first
   switch (t) {
     case "FAMILY_LINK_REQUEST":
-      if (role === "PARENT") return data?.targetId ? `${ROUTES.PARENT.HOME}?request=${encodeURIComponent(data.targetId)}` : ROUTES.PARENT.HOME;
-      break;
     case "FAMILY_LINK_RESPONSE":
     case "FAMILY_LINK_REMOVED":
-      return role === "PARENT" ? ROUTES.PARENT.HOME : ROUTES.STUDENT.FAMILY;
+    case "FAMILY_LINK_CANCELLED":
+    case "FAMILY_LINK_SUPPORT": {
+      const path = role === "PARENT" ? ROUTES.PARENT.HOME : role === "STUDENT" ? ROUTES.STUDENT.FAMILY : null;
+      if (path) return data?.targetId ? `${path}?request=${encodeURIComponent(data.targetId)}` : path;
+      break;
+    }
     case "STUDENT_TUITION_REFUND_DECIDED":
       return ROUTES.STUDENT.ENROLLMENTS;
     case "FAMILY_TUITION_PAYMENT_REQUIRED":
@@ -45,6 +63,18 @@ export function getNotificationRoute(
       break;
     case "FAMILY_CLASS_CANCELLED":
       return data?.targetId ? ROUTES.PARENT.REFUND_HISTORY.replace(":studentId", encodeURIComponent(data.targetId)) : ROUTES.PARENT.HOME;
+    case "FAMILY_CLASS_CANCELLED_48H":
+    case "FAMILY_ENROLLMENT_TRANSFERRED":
+    case "FAMILY_CANCELLATION_REFUND_QUEUED":
+    case "FAMILY_CHOICE_WINDOW_REMINDER":
+      return role === "PARENT" ? targetId ? ROUTES.PARENT.CHILD.replace(":studentId", encodeURIComponent(targetId)) : ROUTES.PARENT.HOME : ROUTES.NOTIFICATIONS;
+    case "ENROLLMENT_TRANSFERRED":
+    case "CANCELLATION_REFUND_SELECTED":
+    case "CANCELLATION_CHOICE_EXPIRED":
+    case "CHOICE_WINDOW_REMINDER":
+      return role === "STUDENT" ? ROUTES.STUDENT.ENROLLMENTS : ROUTES.NOTIFICATIONS;
+    case "ENROLLMENT_TRANSFERRED_IN":
+      return role === "TEACHER" ? teacherClass("students", targetId) : ROUTES.NOTIFICATIONS;
     case "FAMILY_CLASS_RESCHEDULED":
       return data?.targetId ? ROUTES.PARENT.CHILD_SCHEDULE.replace(":studentId", encodeURIComponent(data.targetId)) : ROUTES.PARENT.HOME;
     case "FAMILY_REFUND_RESPONSE":
@@ -94,6 +124,49 @@ export function getNotificationRoute(
     case "REPORT_CREATED":
       return role === "ADMIN" ? ROUTES.ADMIN.REPORTS : ROUTES.REPORTS;
     case "NEW_ENROLLMENT":
+      return role === "TEACHER" ? ROUTES.TEACHER.CLASSES : ROUTES.NOTIFICATIONS;
+    case "ASSIGNMENT_PUBLISHED":
+    case "ASSIGNMENT_DUE_SOON":
+    case "ASSIGNMENT_RETURNED":
+    case "ASSIGNMENT_GRADED":
+    case "ASSIGNMENT_GRADE_UPDATED":
+      if (role === "STUDENT") return withQuery(ROUTES.STUDENT.ASSIGNMENTS, { assignmentId: targetId });
+      if (role === "PARENT") return childProgress();
+      return ROUTES.NOTIFICATIONS;
+    case "ASSIGNMENT_SUBMITTED":
+      return role === "TEACHER" ? teacherClass("assignments", classId, targetId) : ROUTES.NOTIFICATIONS;
+    case "ASSESSMENT_PUBLISHED":
+    case "ASSESSMENT_OPENED":
+    case "ASSESSMENT_GRADED":
+    case "ASSESSMENT_GRADE_UPDATED":
+      if (role === "STUDENT") return withQuery(ROUTES.STUDENT.ASSESSMENTS, { assessmentId: targetId });
+      if (role === "PARENT") return childProgress();
+      return role === "TEACHER" ? ROUTES.TEACHER.CLASSES : ROUTES.NOTIFICATIONS;
+    case "SESSION_EVALUATION_PUBLISHED":
+    case "SESSION_EVALUATION_UPDATED":
+      if (role === "STUDENT") {
+        const id = classId || targetId;
+        return id
+          ? withQuery(ROUTES.STUDENT.CLASS_SESSIONS.replace(":classId", encodeURIComponent(id)), { sessionId })
+          : ROUTES.STUDENT.CLASSES;
+      }
+      if (role === "PARENT") return childProgress(true);
+      return role === "TEACHER" ? ROUTES.TEACHER.CLASSES : ROUTES.NOTIFICATIONS;
+    case "SESSION_EVALUATION_REMINDER":
+    case "SESSION_EVALUATION_REVIEW_REQUIRED":
+      return role === "TEACHER" ? teacherClass("evaluations", classId || targetId) : ROUTES.NOTIFICATIONS;
+    case "GRADEBOOK_EDIT_UNLOCKED":
+      return role === "TEACHER" ? teacherClass("gradebook", classId || targetId) : ROUTES.NOTIFICATIONS;
+    case "GRADEBOOK_CONFIG_UPDATED":
+    case "FINAL_SUMMARY_PUBLISHED":
+    case "PERIODIC_REVIEW_PUBLISHED":
+      if (role === "STUDENT") {
+        const id = classId || targetId;
+        return id
+          ? `${ROUTES.STUDENT.CLASS_SESSIONS.replace(":classId", encodeURIComponent(id))}#ket-qua`
+          : ROUTES.STUDENT.CLASSES;
+      }
+      if (role === "PARENT") return childProgress();
       return role === "TEACHER" ? ROUTES.TEACHER.CLASSES : ROUTES.NOTIFICATIONS;
     case "PAYMENT_FAILED":
       if (role === "PARENT") return ROUTES.PARENT.HOME;
@@ -195,6 +268,10 @@ export function getNotificationLabel(type: string | undefined): string {
   if (type === "FAMILY_TUITION_REFUND_CONFIRM" || type === "FAMILY_REFUND_CASE") return "Hoàn học phí";
   if (type?.startsWith("FAMILY_")) return "Gia đình";
   const t = type || "";
+  if (t.startsWith("ASSIGNMENT_")) return "Bài tập";
+  if (t.startsWith("ASSESSMENT_")) return "Kiểm tra";
+  if (t.startsWith("SESSION_EVALUATION_") || t === "PERIODIC_REVIEW_PUBLISHED") return "Nhận xét học tập";
+  if (t.startsWith("GRADEBOOK_") || t === "FINAL_SUMMARY_PUBLISHED") return "Bảng điểm và tổng kết";
   if (t.startsWith("ATTENDANCE_CORRECTION_")) return "Điểm danh";
   if (t === "NEW_MESSAGE") return "Tin nhắn";
   if (t.includes("RECORDING")) return "Bản ghi";

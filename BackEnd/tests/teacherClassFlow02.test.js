@@ -848,21 +848,23 @@ describe("Session materials", () => {
     const adminRead = await materials(session._id, admin);
     expect(adminRead.statusCode).toBe(200);
     expect(adminRead.body.data[0]).toMatchObject({ id: added.body.data[0].id, title: "Bài 1 – Đa thức.pptx" });
-    const adminDownload = new URL(adminRead.body.data[0].url);
-    await request(app).get(adminDownload.pathname + adminDownload.search).expect(200);
+    expect(adminRead.body.data[0].url).toBeNull();
+    await call(admin, "get", adminRead.body.data[0].downloadPath).expect(200);
     expect((await call(admin, "delete", `/teacher/sessions/${session._id}/materials/${added.body.data[0].id}`)).statusCode).toBe(403);
     await Enrollment.create({ classId, courseId: cls.courseId, teacherId: teacher._id, studentId: student._id, enrollmentStatus: "CONFIRMED", paymentSource: "DIRECT_PAYMENT" });
     const read = await materials(session._id, student);
     expect(read.statusCode).toBe(200);
     expect(read.body.data[0].title).toBe("Bài 1 – Đa thức.pptx");
 
-    const { pathname, search } = new URL(read.body.data[0].url);
-    const file = await request(app).get(pathname + search);
+    const filePath = read.body.data[0].downloadPath;
+    expect(read.body.data[0].url).toBeNull();
+    const file = await call(student, "get", filePath);
     expect(file.statusCode).toBe(200);
     expect(file.headers["content-type"]).toContain(PPTX);
-    expect(file.headers["content-disposition"]).toBe(`attachment; filename*=UTF-8''${encodeURIComponent("Bài 1 – Đa thức.pptx")}`);
-    // The name is signed with the key: it cannot be swapped
-    expect((await request(app).get(pathname + search.replace(/name=[^&]+/, "name=khac.pptx"))).statusCode).toBe(403);
+    expect(file.headers["content-disposition"]).toMatch(/^attachment;/);
+    expect(file.headers["content-disposition"]).toContain(`filename*=UTF-8''${encodeURIComponent("Bài 1 – Đa thức.pptx")}`);
+    const renamed = await call(student, "get", `${filePath}?name=khac.pptx`).expect(200);
+    expect(renamed.headers["content-disposition"]).toBe(file.headers["content-disposition"]);
 
     // The public list names the material but not where the file is
     const pub = await request(app).get(`/api/classes/${classId}/sessions`);

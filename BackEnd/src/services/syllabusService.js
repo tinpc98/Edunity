@@ -1,9 +1,10 @@
 const mongoose = require("mongoose");
-const { Course, SyllabusVersion, CurriculumUnit } = require("../models");
+const { Class, Course, SyllabusVersion, CurriculumUnit, Subject } = require("../models");
 const { AppError } = require("../utils/errors");
 const { toPublic } = require("../utils/publicView");
 const { assertId, validationError, isBlank } = require("../utils/http");
 const { audit } = require("./auditService");
+const { loadLearningClass, authorizeLearning } = require("./learningAccess");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 
@@ -91,7 +92,41 @@ const validateUnitInput = (input, { requireTitle = true } = {}) => {
 const normalizeTopics = (topics) =>
   Array.isArray(topics) ? topics.map((t) => t.trim()).filter(Boolean) : [];
 
-const prepareInitialUnits = (unitsInput, { courseId, syllabusVersionId, adminId }) => {
+const readSkills = async (course) => (await Subject.findOne({ _id: course.subjectId, ...NOT_DELETED }).select("learningSkills").lean())?.learningSkills || [];
+
+const unitLearningFields = (input, subjectSkills, existing = []) => {
+  const updates = {};
+  if (input.chapter !== undefined) {
+    if (typeof input.chapter !== "string" || input.chapter.trim().length > 200) throw validationError("Tên chương không hợp lệ.");
+    updates.chapter = input.chapter.trim();
+  }
+  if (input.expectedSessions !== undefined) {
+    const value = input.expectedSessions;
+    if (value !== null && (!Number.isInteger(value) || value < 1 || value > 366)) throw validationError("Số buổi dự kiến không hợp lệ.");
+    updates.expectedSessions = value;
+  }
+  if (input.objectives !== undefined) {
+    if (!Array.isArray(input.objectives) || input.objectives.length > 30) throw validationError("Danh sách mục tiêu không hợp lệ.");
+    const allowed = new Set(existing.map((entry) => String(entry._id)));
+    updates.objectives = input.objectives.map((entry) => {
+      const title = typeof entry?.title === "string" ? entry.title.trim() : "";
+      if (!title || title.length > 300 || (entry.id != null && !allowed.delete(entry.id))) throw validationError("Mục tiêu hoặc mã mục tiêu không hợp lệ.");
+      return { title, ...(entry.id && { _id: entry.id }) };
+    });
+  }
+  if (input.skillIds !== undefined) {
+    if (!Array.isArray(input.skillIds) || input.skillIds.length > 30) throw validationError("Danh sách kỹ năng không hợp lệ.");
+    const byId = new Map(subjectSkills.map((skill) => [String(skill._id), skill]));
+    updates.skills = [...new Set(input.skillIds)].map((id) => {
+      const skill = byId.get(id);
+      if (!skill) throw validationError("Kỹ năng phải thuộc môn học của khóa học.");
+      return { skillId: skill._id, name: skill.name };
+    });
+  }
+  return updates;
+};
+
+const prepareInitialUnits = (unitsInput, { courseId, syllabusVersionId, adminId, subjectSkills }) => {
   if (!Array.isArray(unitsInput) || unitsInput.length === 0) return [];
   const usedOrders = new Set();
   let nextAutoOrder = 1;
@@ -120,6 +155,7 @@ const prepareInitialUnits = (unitsInput, { courseId, syllabusVersionId, adminId 
           : "",
       durationMinutes: raw.durationMinutes !== undefined ? raw.durationMinutes : null,
       topics: normalizeTopics(raw.topics),
+      ...unitLearningFields(raw, subjectSkills),
       migratedFromLegacy: false,
       createdBy: adminId,
     };
@@ -131,6 +167,7 @@ const prepareInitialUnits = (unitsInput, { courseId, syllabusVersionId, adminId 
  */
 const createDraftVersion = async (adminId, courseId, body = {}) => {
   const course = await getCourseOrThrow(courseId);
+  const subjectSkills = body.units?.some?.((unit) => unit?.skillIds !== undefined) ? await readSkills(course) : [];
 
   if (body.cloneFromVersionId && Array.isArray(body.units) && body.units.length > 0) {
     throw validationError("Cannot specify both cloneFromVersionId and units");
@@ -212,6 +249,7 @@ const createDraftVersion = async (adminId, courseId, body = {}) => {
           learningObjectives: u.learningObjectives || "",
           durationMinutes: u.durationMinutes !== undefined ? u.durationMinutes : null,
           topics: Array.isArray(u.topics) ? u.topics : [],
+          chapter: u.chapter, expectedSessions: u.expectedSessions, objectives: u.objectives, skills: u.skills,
           migratedFromLegacy: false,
           createdBy: adminId,
         }));
@@ -220,6 +258,7 @@ const createDraftVersion = async (adminId, courseId, body = {}) => {
           courseId: course._id,
           syllabusVersionId: createdVersion._id,
           adminId,
+          subjectSkills,
         });
       }
 
@@ -409,6 +448,7 @@ const addUnit = async (adminId, courseId, versionId, body = {}) => {
           : "",
       durationMinutes: body.durationMinutes !== undefined ? body.durationMinutes : null,
       topics: normalizeTopics(body.topics),
+      ...unitLearningFields(body, body.skillIds === undefined ? [] : await readSkills(course)),
       migratedFromLegacy: false,
       createdBy: adminId,
     });
@@ -431,6 +471,7 @@ const updateUnit = async (adminId, courseId, versionId, unitId, body = {}) => {
 
   const unit = await getUnitForVersionOrThrow(version._id, course._id, unitId);
   validateUnitInput(body, { requireTitle: false });
+  unit.set(unitLearningFields(body, body.skillIds === undefined ? [] : await readSkills(course), unit.objectives || []));
 
   if (body.title !== undefined) unit.title = body.title.trim();
   if (body.description !== undefined) {
@@ -759,46 +800,13 @@ const archiveVersion = async (adminId, courseId, versionId) => {
  * Retrieves the exact immutable SyllabusVersion and CurriculumUnits referenced by a Class.
  * Never falls back to the latest or Course.publishedSyllabusVersionId.
  */
-const getClassSyllabus = async (classId, user = null) => {
-  assertId(classId, "Class not found", "CLASS_NOT_FOUND");
-  const { Class, Enrollment } = require("../models");
-  const classDoc = await Class.findOne({ _id: classId, ...NOT_DELETED }).lean();
-  if (!classDoc) throw new AppError("Class not found", "CLASS_NOT_FOUND", 404);
+const getClassSyllabus = async (classId, user = null, studentId) => {
+  const cls = await loadLearningClass(classId);
+  await authorizeLearning(user, cls, { studentId, publicSyllabus: true });
+  return readClassSnapshot(cls);
+};
 
-  // Role-based access control with safe teacherId handling
-  const PUBLIC_STATUSES = ["OPEN", "IN_PROGRESS", "COMPLETED"];
-  const isPublic = PUBLIC_STATUSES.includes(classDoc.status);
-  const isAdmin = Boolean(user && user.role === "ADMIN");
-  const isTeacherOwner = Boolean(
-    user && classDoc.teacherId && user.id === classDoc.teacherId.toString()
-  );
-
-  // Unified RBAC policy: DRAFT, PENDING_APPROVAL, NEED_CHANGES, REJECTED strictly restricted to Teacher Owner and Admin
-  if (["DRAFT", "PENDING_APPROVAL", "NEED_CHANGES", "REJECTED"].includes(classDoc.status)) {
-    if (!isAdmin && !isTeacherOwner) {
-      if (!user) {
-        throw new AppError("Authentication required to view non-public class syllabus", "UNAUTHORIZED", 401);
-      }
-      throw new AppError("You do not have permission to view this class syllabus", "FORBIDDEN", 403);
-    }
-  } else if (!isPublic && !isAdmin && !isTeacherOwner) {
-    // For other non-public statuses (e.g. CANCELLED), allow enrolled students
-    let isEnrolled = false;
-    if (user && user.role === "STUDENT") {
-      isEnrolled = await Enrollment.exists({
-        classId: classDoc._id,
-        studentId: user.id,
-        enrollmentStatus: { $in: ["PENDING_PAYMENT", "CONFIRMED", "COMPLETED"] },
-      });
-    }
-    if (!isEnrolled) {
-      if (!user) {
-        throw new AppError("Authentication required to view non-public class syllabus", "UNAUTHORIZED", 401);
-      }
-      throw new AppError("You do not have permission to view this class syllabus", "FORBIDDEN", 403);
-    }
-  }
-
+const readClassSnapshot = async (classDoc) => {
   // Requirement: If Class lacks version or snapshot, return structured error, do not guess or fallback
   if (!classDoc.syllabusVersionId) {
     throw new AppError(
@@ -814,7 +822,7 @@ const getClassSyllabus = async (classId, user = null) => {
     ...NOT_DELETED,
   }).lean();
 
-  if (!version) {
+  if (!version || version.status === "DRAFT") {
     throw new AppError("Referenced syllabus version not found", "SYLLABUS_VERSION_NOT_FOUND", 404);
   }
 
@@ -851,6 +859,8 @@ const getClassSyllabus = async (classId, user = null) => {
 
   return {
     classId: classDoc._id,
+    source: "CLASS_SNAPSHOT",
+    version: toPublicSyllabusVersion(version),
     className: classDoc.className,
     courseId: classDoc.courseId,
     courseTitle: classDoc.courseTitle,
@@ -870,6 +880,7 @@ module.exports = {
   getVersionDetail,
   getPublishedSyllabus,
   getClassSyllabus,
+  readClassSnapshot,
   updateDraftVersion,
   addUnit,
   updateUnit,

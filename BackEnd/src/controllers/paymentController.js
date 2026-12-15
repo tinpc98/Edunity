@@ -170,6 +170,9 @@ const getPaymentById = async (req, res, next) => {
 
 const getPaymentHistory = async (req, res, next) => {
   try {
+    if (!req.user || req.user.role !== "PARENT") {
+      throw require("../utils/errors").FORBIDDEN("Only PARENT can perform this action");
+    }
     const enrollmentId = req.params.id;
 
     if (!isObjectIdOrHexString(enrollmentId)) throw ENROLLMENT_NOT_FOUND();
@@ -177,11 +180,7 @@ const getPaymentHistory = async (req, res, next) => {
     if (!enrollment) throw ENROLLMENT_NOT_FOUND();
     await family.assertLinkedChild(req.user.id, enrollment.studentId);
     const payments = await paymentService.getPaymentHistory(enrollment.studentId, enrollmentId);
-    const safePayments = payments.map((payment) => {
-      const item = payment.toObject();
-      const { qrCode, checkoutUrl, providerMetadata, paymentLinkId, ...summary } = item;
-      return summary;
-    });
+    const safePayments = payments.map((payment) => paymentService.tuitionHistoryItem(payment, req.user.id));
 
     res.status(200).json({
       success: true,

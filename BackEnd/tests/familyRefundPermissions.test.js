@@ -19,10 +19,20 @@ const api = (user, method, path, body) => {
 };
 const data = (response) => response.body.data;
 
-beforeAll(async () => { await connectDB(); await syncIndexes(); });
+const originalActivation = process.env.FAMILY_LINK_V4_ACTIVATED_AT;
+beforeAll(async () => {
+  // This suite also verifies the original single-use invite and scheduled cutover compatibility.
+  process.env.FAMILY_LINK_V4_ACTIVATED_AT = new Date(Date.now() + 86_400_000).toISOString();
+  await connectDB();
+  await syncIndexes();
+});
 beforeEach(clearDB);
 afterEach(() => jest.restoreAllMocks());
-afterAll(disconnectDB);
+afterAll(async () => {
+  if (originalActivation === undefined) delete process.env.FAMILY_LINK_V4_ACTIVATED_AT;
+  else process.env.FAMILY_LINK_V4_ACTIVATED_AT = originalActivation;
+  await disconnectDB();
+});
 
 test("the OTP demo cannot be enabled on the ordinary test database", () => {
   const { enableLocalOtpDemo } = require("../src/services/smsService");

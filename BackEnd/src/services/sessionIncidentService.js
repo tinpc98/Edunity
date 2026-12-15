@@ -907,7 +907,7 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
 
       const originalSession = await Session.findById(
         reqDoc.originalSessionId,
-      ).session(dbSession);
+      ).select("+learningDraft +publishedLearning").session(dbSession);
       if (!originalSession) {
         throw new AppError("Original session not found", "SESSION_NOT_FOUND", 404);
       }
@@ -968,6 +968,8 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
               scheduleVersion: cls.scheduleVersion ?? 0,
               description: originalSession.description,
               contents: originalSession.contents || [],
+              learningDraft: originalSession.learningDraft,
+              publishedLearning: originalSession.publishedLearning,
               startDatetime: reqDoc.proposedStartDatetime,
               endDatetime: reqDoc.proposedEndDatetime,
               status: "SCHEDULED",
@@ -1025,6 +1027,32 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
             (originalSession.rescheduleMetadata?.rescheduleCount || 0) + 1,
         };
         await originalSession.save({ session: dbSession });
+        // Prompt 06 & 07: Preserve class-scoped assignments & assessments by re-linking to the makeup session
+        const { Assignment, Assessment } = require("../models");
+        for (const Model of [Assignment, Assessment]) {
+          await Model.updateMany(
+            {
+              classId: originalSession.classId,
+              sessionId: originalSession._id,
+              isDeleted: { $ne: true },
+              status: { $in: ["DRAFT", "PUBLISHED"] },
+              originalSessionId: null,
+            },
+            { $set: { originalSessionId: originalSession._id, sessionId: makeupSession._id } },
+            { session: dbSession },
+          );
+          await Model.updateMany(
+            {
+              classId: originalSession.classId,
+              sessionId: originalSession._id,
+              isDeleted: { $ne: true },
+              status: { $in: ["DRAFT", "PUBLISHED"] },
+              originalSessionId: { $ne: null },
+            },
+            { $set: { sessionId: makeupSession._id } },
+            { session: dbSession },
+          );
+        }
         await require("./scheduleRefundService").supersede({ effectiveSessionId: originalSession._id }, dbSession);
 
         await SessionAttendance.updateMany(

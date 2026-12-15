@@ -3,6 +3,8 @@ const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
 const rateLimit = require("../middlewares/rateLimit");
 const ai = require("../services/aiChatService");
+const { AssessmentAttempt } = require("../models");
+const { AppError } = require("../utils/errors");
 const { handle } = require("../utils/http");
 
 // Server-Sent Events: validation and availability errors are plain JSON, everything after that is an event
@@ -10,6 +12,16 @@ router.post("/ai/chat", authMiddleware, requireRole(...ai.CHAT_ROLES), rateLimit
   let messages;
   try {
     await ai.assertAvailable(ai.featureFor(req.user.role));
+    if (req.user.role === "STUDENT") {
+      const inActiveExam = await AssessmentAttempt.exists({
+        studentId: req.user.id,
+        status: "IN_PROGRESS",
+        serverExpiresAt: { $gt: new Date() },
+      });
+      if (inActiveExam) {
+        throw new AppError("Không thể sử dụng trợ lý AI trong khi đang làm bài kiểm tra.", "AI_BLOCKED_DURING_ASSESSMENT", 403);
+      }
+    }
     messages = ai.validateMessages(req.body?.messages);
   } catch (error) {
     return next(error);

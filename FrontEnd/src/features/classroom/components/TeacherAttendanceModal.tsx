@@ -42,14 +42,22 @@ interface TeacherAttendanceModalProps {
   onClose: () => void;
 }
 
-export default function TeacherAttendanceModal({
-  open,
+export default function TeacherAttendanceModal(props: TeacherAttendanceModalProps) {
+  return <TeacherAttendancePanel {...props} />;
+}
+
+export function TeacherAttendancePanel({
+  open = true,
   sessionId,
   isSessionActive,
   canOpenPresenceCheck = false,
   sessionTitle,
   onClose,
-}: TeacherAttendanceModalProps) {
+  includeRoster = false,
+  upcoming = false,
+}: Omit<TeacherAttendanceModalProps, "open" | "onClose"> & {
+  open?: boolean; onClose?: () => void; includeRoster?: boolean; upcoming?: boolean;
+}) {
   const { message } = AntdApp.useApp();
   const [selectedAttendance, setSelectedAttendance] = useState<SessionAttendanceItem | null>(null);
   const correction = useMutation({
@@ -70,8 +78,8 @@ export default function TeacherAttendanceModal({
     refetch,
     error,
   } = useQuery({
-    queryKey: sessionKeys.attendance(sessionId),
-    queryFn: () => sessionService.getSessionAttendance(sessionId),
+    queryKey: [...sessionKeys.attendance(sessionId), includeRoster],
+    queryFn: () => sessionService.getSessionAttendance(sessionId, includeRoster),
     enabled: open && Boolean(sessionId),
     refetchInterval: open && isSessionActive ? 15000 : false, // Poll every 15s during active session
   });
@@ -86,6 +94,10 @@ export default function TeacherAttendanceModal({
     (a) => a.attendanceStatus === "ABSENT",
   ).length;
   const totalCount = attendanceList.length;
+  const excusedCount = attendanceList.filter((row) => row.attendanceStatus === "EXCUSED").length;
+  const pendingCount = attendanceList.filter((row) => row.attendanceStatus === null).length;
+  const finalizedCount = presentCount + lateCount + absentCount + excusedCount;
+  const participation = finalizedCount ? Math.round(100 * (presentCount + lateCount) / finalizedCount) : null;
 
   const columns = [
     {
@@ -118,7 +130,7 @@ export default function TeacherAttendanceModal({
       dataIndex: "attendanceStatus",
       key: "attendanceStatus",
       width: 165,
-      render: (status: string, record: SessionAttendanceItem) => {
+      render: (status: SessionAttendanceItem["attendanceStatus"], record: SessionAttendanceItem) => {
         switch (status) {
           case "PRESENT":
             return (
@@ -173,7 +185,7 @@ export default function TeacherAttendanceModal({
               </Tag>
             );
           default:
-            return <Tag className="rounded-md">Chưa đánh giá</Tag>;
+            return <Tag className="rounded-md">Chưa ghi nhận</Tag>;
         }
       },
     },
@@ -182,6 +194,7 @@ export default function TeacherAttendanceModal({
       key: "duration",
       width: 170,
       render: (_: any, record: SessionAttendanceItem) => {
+        if (record.scheduledOnlineSeconds == null && record.attendancePercentage == null) return "—";
         const pct = Math.round(record.attendancePercentage ?? 0);
         const mins = Math.floor((record.scheduledOnlineSeconds ?? 0) / 60);
         return (
@@ -238,9 +251,7 @@ export default function TeacherAttendanceModal({
                   hour: "2-digit",
                   minute: "2-digit",
                 })
-              : isSessionActive
-                ? "Đang trong lớp"
-                : "—"}
+              : "—"}
         </Text>
       ),
     },
@@ -268,22 +279,7 @@ export default function TeacherAttendanceModal({
     }] : []),
   ];
 
-  return (
-    <>
-    <Modal
-      open={open}
-      onCancel={onClose}
-      footer={[
-        <Button
-          key="close"
-          type="primary"
-          onClick={onClose}
-          className="rounded-xl"
-        >
-          Đóng
-        </Button>,
-      ]}
-      title={
+  const heading = (
         <div className="flex items-center justify-between pr-8">
           <Space>
             <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
@@ -296,7 +292,7 @@ export default function TeacherAttendanceModal({
               <Text className="text-gray-400 text-xs">
                 {isSessionActive
                   ? "Tự động ghi nhận thời gian hiện diện thực tế từ phòng học LiveKit"
-                  : "Dữ liệu điểm danh chính thức đã chốt từ hệ thống"}
+                  : upcoming ? "Buổi học chưa diễn ra" : "Kết quả điểm danh của buổi học"}
               </Text>
             </div>
           </Space>
@@ -309,13 +305,10 @@ export default function TeacherAttendanceModal({
             Làm mới
           </Button>
         </div>
-      }
-      width={isSessionActive ? 780 : 960}
-      centered
-      className="rounded-2xl overflow-hidden"
-    >
+  );
+  const body = (
       <div className="py-2">
-        {open && <TeacherPresenceChecks key={sessionId} sessionId={sessionId} canOpen={canOpenPresenceCheck} />}
+        {open && !upcoming && <TeacherPresenceChecks key={sessionId} sessionId={sessionId} canOpen={canOpenPresenceCheck} />}
         {/* Statistics Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4 p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
           <div>
@@ -352,6 +345,10 @@ export default function TeacherAttendanceModal({
           </div>
         </div>
 
+        {includeRoster && !isLoading && !error && <Space wrap className="mb-3">
+          <Tag>Vắng có phép: {excusedCount}</Tag><Tag>Chưa ghi nhận: {pendingCount}</Tag>
+          <Tag>Tỷ lệ tham gia trên số đã ghi nhận: {participation === null ? "Chưa có dữ liệu" : `${participation}%`}</Tag>
+        </Space>}
         {error && (
           <Alert
             type="error"
@@ -381,7 +378,11 @@ export default function TeacherAttendanceModal({
           />
         )}
       </div>
-    </Modal>
+  );
+  return (
+    <>
+    {onClose ? <Modal open={open} onCancel={onClose} title={heading} width={isSessionActive ? 780 : 960} centered
+      footer={<Button type="primary" onClick={onClose}>Đóng</Button>}>{body}</Modal> : <>{heading}{body}</>}
     <Modal
       open={Boolean(selectedAttendance)}
       title={`Điều chỉnh điểm danh · ${selectedAttendance?.studentId?.studentProfile?.fullName || "Học viên"}`}

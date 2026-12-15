@@ -454,7 +454,7 @@ const dispatchTuitionWithinTransaction = async (eventDoc, session, options = {})
 
   // Verify Class is PAID and active
   const cls = await Class.findById(enrollment.classId).session(session);
-  if (!cls || cls.classType === "FREE") {
+  if (!cls || cls.classType === "FREE" || cls.isDeleted) {
     const recon = await ensureReconciliationInSession(session, {
       eventDoc,
       reason: "NEEDS_REVIEW",
@@ -513,6 +513,75 @@ const dispatchTuitionWithinTransaction = async (eventDoc, session, options = {})
     eventDoc.dispatchLeaseUntil = null;
     await eventDoc.save({ session });
 
+    return {
+      dispatched: false,
+      idempotent: false,
+      reconciliationRequired: true,
+      reconciliationId: recon._id,
+      reconciliationReason: recon.reason,
+      eventStatus: eventDoc.eventStatus,
+      dispatchStatus: eventDoc.dispatchStatus,
+    };
+  }
+
+  if (cls.status === "CANCELLED") {
+    await Payment.updateOne(
+      { _id: payment._id },
+      { $set: { paymentStatus: "COMPLETED", providerStatus: "PAID", paidAt: payment.paidAt || now } },
+      { session }
+    );
+    await Enrollment.updateOne(
+      { _id: enrollment._id, enrollmentStatus: "PENDING_PAYMENT" },
+      { $set: { enrollmentStatus: "CANCELLED", holdExpiresAt: null, cancellationReason: "CLASS_CANCELLED_LOW_ENROLLMENT" } },
+      { session }
+    );
+    let receipt = await Transaction.findOne({ relatedBankEventId: eventDoc._id, transactionType: "UNAPPLIED_TUITION_RECEIPT" }).session(session);
+    if (!receipt) {
+      const existingReceipt = await Transaction.exists({ relatedPaymentId: payment._id, transactionType: "UNAPPLIED_TUITION_RECEIPT" }).session(session);
+      [receipt] = await Transaction.create([{
+        transactionType: "UNAPPLIED_TUITION_RECEIPT", sourceUserId: payment.payerUserId,
+        relatedEnrollmentId: enrollment._id, relatedPaymentId: existingReceipt ? null : payment._id,
+        relatedBankEventId: eventDoc._id, amount: eventDoc.amount, status: "COMPLETED",
+      }], { session });
+    }
+    const recon = await ensureReconciliationInSession(session, {
+      eventDoc, reason: "LATE_PAYMENT_REVIEW", paymentId: payment._id, enrollmentId: enrollment._id,
+      expectedAmount: payment.amount, receivedAmount: eventDoc.amount,
+      note: "Verified tuition was received after class cancellation", now,
+    });
+    await refunds.queueTuitionRefund({
+      enrollment, cls, payment, receipt, amount: toNum(eventDoc.amount), reason: "LATE_PAYMENT_AFTER_CANCELLATION",
+      eventId: eventDoc._id, reconciliationId: recon._id, now,
+    }, session);
+    eventDoc.eventStatus = "EXPIRED_PAYMENT";
+    eventDoc.dispatchStatus = "RECONCILIATION_REQUIRED";
+    eventDoc.normalizedError = "Verified tuition received after class cancellation";
+    eventDoc.dispatchLeaseOwner = null;
+    eventDoc.dispatchLeaseUntil = null;
+    eventDoc.linkedTransactionIds = [receipt._id];
+    await eventDoc.save({ session });
+    return {
+      dispatched: false, idempotent: false, reconciliationRequired: true, reconciliationId: recon._id,
+      reconciliationReason: recon.reason, eventStatus: eventDoc.eventStatus, dispatchStatus: eventDoc.dispatchStatus,
+    };
+  }
+
+  if (cls.status !== "OPEN" && cls.status !== "COMPLETED") {
+    const recon = await ensureReconciliationInSession(session, {
+      eventDoc,
+      reason: "NEEDS_REVIEW",
+      paymentId: payment._id,
+      enrollmentId: enrollment._id,
+      expectedAmount: payment.amount,
+      receivedAmount: eventDoc.amount,
+      note: `Class status ${cls.status} cannot accept tuition dispatch`,
+      now,
+    });
+    eventDoc.eventStatus = "NEEDS_REVIEW";
+    eventDoc.dispatchStatus = "RECONCILIATION_REQUIRED";
+    eventDoc.dispatchLeaseOwner = null;
+    eventDoc.dispatchLeaseUntil = null;
+    await eventDoc.save({ session });
     return {
       dispatched: false,
       idempotent: false,

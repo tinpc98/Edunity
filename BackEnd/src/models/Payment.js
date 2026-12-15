@@ -98,6 +98,7 @@ const paymentSchema = new Schema(
 );
 
 paymentSchema.index({ enrollmentId: 1, createdAt: -1 }); // lịch sử các lần thử thanh toán của 1 Enrollment
+paymentSchema.index({ payerUserId: 1, createdAt: -1, _id: -1 });
 paymentSchema.index({ campaignId: 1, sponsorId: 1, createdAt: -1 }); // lịch sử intent tài trợ
 paymentSchema.index(
   { orderCode: 1 },

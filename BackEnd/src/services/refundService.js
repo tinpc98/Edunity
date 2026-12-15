@@ -57,18 +57,28 @@ const isPolicyCancelledEnrollment = async (enrollment, session = null) => {
 };
 const confirmedTuition = async (enrollment, session) => {
   if (["FREE", "SCHOLARSHIP"].includes(enrollment.paymentSource)) return null;
+  const enrollmentIds = enrollment.transferRootEnrollmentId
+    ? [enrollment._id, enrollment.transferRootEnrollmentId]
+    : [enrollment._id];
   const applied = await inSession(Transaction.findOne({
-    relatedEnrollmentId: enrollment._id, transactionType: "ENROLLMENT_PAYMENT", status: "COMPLETED",
+    relatedEnrollmentId: { $in: enrollmentIds },
+    ...(enrollment.sourcePaymentId && { relatedPaymentId: enrollment.sourcePaymentId }),
+    transactionType: "ENROLLMENT_PAYMENT",
+    status: "COMPLETED",
   }), session).lean();
-  const payments = await inSession(Payment.find({
-    enrollmentId: enrollment._id,
+  const paymentFilter = {
+    enrollmentId: { $in: enrollmentIds },
     paymentStatus: "COMPLETED",
-    ...(applied?.relatedPaymentId && { _id: applied.relatedPaymentId }),
-  }).limit(2), session).lean();
+  };
+  if (applied?.relatedPaymentId) paymentFilter._id = applied.relatedPaymentId;
+  else if (enrollment.sourcePaymentId) paymentFilter._id = enrollment.sourcePaymentId;
+  const payments = await inSession(Payment.find(paymentFilter).limit(2), session).lean();
   if (payments.length !== 1) return null;
   const payment = payments[0];
   if (!applied && await inSession(Transaction.exists({
-    relatedEnrollmentId: enrollment._id, transactionType: "UNAPPLIED_TUITION_RECEIPT",
+    relatedEnrollmentId: { $in: enrollmentIds },
+    relatedPaymentId: payment._id,
+    transactionType: "UNAPPLIED_TUITION_RECEIPT",
   }), session)) return null;
   return { payment, receipt: applied, amount: toNum(applied?.amount || payment.amount) };
 };
@@ -167,6 +177,34 @@ const queueClassCancellationRefund = async (enrollment, className, now, session,
   return queueTuitionRefund({ ...source, enrollment, cls: { className }, reason, now, scheduleRequest }, session);
 };
 
+const holdV4ChoiceWindowEarning = async (enrollment, reason, now, session) => {
+  const earning = await TeacherEarning.findOne({ enrollmentId: enrollment._id }).session(session);
+  if (!earning) return null;
+  const payout = earning.payoutId && await Payout.findById(earning.payoutId).session(session).lean();
+  const alreadyPaid = earning.status === "PAID_OUT" || ["AWAITING_BANK_VERIFICATION", "COMPLETED"].includes(payout?.status);
+  if (alreadyPaid || earning.status === "CANCELLED") return earning;
+  earning.settlementBlockers.addToSet("V4_CHOICE_WINDOW_PENDING");
+  if (reason) earning.settlementBlockers.addToSet(reason);
+  if (earning.status !== "HELD") {
+    earning.status = "HELD";
+    earning.settlementAuditTrail.push({
+      action: "V4_CHOICE_WINDOW_HOLD",
+      note: `Tạm giữ doanh thu trong cửa sổ 48h chờ học viên chọn chuyển lớp/hoàn tiền (${reason || "LOW_ENROLLMENT"})`,
+      timestamp: now,
+    });
+  }
+  await earning.save({ session });
+  await TeacherSettlement.updateOne(
+    { earningId: earning._id },
+    {
+      $set: { status: "HELD" },
+      $push: { auditLogs: { action: "V4_CHOICE_WINDOW_HOLD", note: reason || "LOW_ENROLLMENT", timestamp: now } },
+    },
+    { session }
+  );
+  return earning;
+};
+
 const holdCancelledEnrollmentEarning = async (enrollment, reason, now, session) => {
   const earning = await TeacherEarning.findOne({ enrollmentId: enrollment._id }).session(session);
   if (!earning) return;
@@ -203,12 +241,24 @@ const restoreConsumedScholarship = async (enrollmentId, now, session) => {
     const scholarship = await Scholarship.findById(usage.scholarshipId).session(session);
     if (!scholarship || amount <= 0) continue;
     scholarship.remainingAmount = toDec(toNum(scholarship.remainingAmount) + amount);
+    const expiredNow = Boolean(scholarship.expiresAt && scholarship.expiresAt <= now);
     if (scholarship.status === "EXHAUSTED") {
-      scholarship.status = scholarship.expiresAt && scholarship.expiresAt <= now ? "EXPIRED" : "ACTIVE";
+      scholarship.status = expiredNow ? "EXPIRED" : "ACTIVE";
+    } else if (scholarship.status === "ACTIVE" && expiredNow) {
+      scholarship.status = "EXPIRED";
     }
     await scholarship.save({ session });
     if (scholarship.campaignId) {
-      await ScholarshipCampaign.updateOne({ _id: scholarship.campaignId }, { $inc: { usedAmount: toDec(-amount) } }, { session });
+      await ScholarshipCampaign.updateOne(
+        { _id: scholarship.campaignId },
+        {
+          $inc: {
+            usedAmount: toDec(-amount),
+            ...(scholarship.status === "EXPIRED" ? { allocatedAmount: toDec(-amount) } : {}),
+          },
+        },
+        { session }
+      );
     }
   }
 };
@@ -1650,12 +1700,14 @@ const getRefundCaseById = async (refundCaseId) => {
 module.exports = {
   generateCaseNumber,
   createRefundCase,
+  confirmedTuition,
   queueClassCancellationRefund,
   queueTuitionRefund,
   isPolicyCancelledEnrollment,
   refundCapacity,
   previewTuitionRefund,
   scheduleRefundQuote,
+  holdV4ChoiceWindowEarning,
   holdCancelledEnrollmentEarning,
   readBeneficiaryAccount,
   restoreConsumedScholarship,
