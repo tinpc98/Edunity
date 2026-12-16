@@ -462,7 +462,7 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
     const stuMix = await makeStudent("mix");
     const stuFree = await makeStudent("free");
 
-    const { scholarship: schFull } = await makeScholarship({
+    const { scholarship: schFull, campaign: fullCampaign } = await makeScholarship({
       student: stuSch,
       amount: 500000,
       scopeCourseIds: [course1._id],
@@ -547,9 +547,18 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
     expect(dupRes.statusCode).toBe(409);
     expect(dupRes.body.error).toBe("DUPLICATE_ENROLLMENT");
 
-    // Pre-confirm Scenario 14 out-of-scope scholarship
-    const schCourse2Only = await makeScholarship({ student: stuSch, amount: 500000, scopeCourseIds: [course2._id] });
-    expect(schCourse2Only).toBeDefined();
+    await ScholarshipCampaign.updateOne({ _id: fullCampaign._id }, {
+      $set: { verificationWorkflow: "ORGANIZATION_BASED", "scope.courseIds": [course2._id] },
+    });
+    await Scholarship.updateOne({ _id: schFull._id }, { $set: { benefitScope: "ALL_COURSES" } });
+    const forbidden = await request(app)
+      .post(`/api/student/enrollments/${eSchPending.body.data._id}/transfer`)
+      .set(as(stuSch)).send({ targetClassId: targetPaidReady._id }).expect(409);
+    expect(forbidden.body.code).toBe("CLASS_OUT_OF_SCHOLARSHIP_SCOPE");
+    const scopedOptions = await request(app)
+      .get(`/api/student/enrollments/${eSchPending.body.data._id}/transfer-options`).set(as(stuSch)).expect(200);
+    expect(scopedOptions.body.data.items).toEqual([]);
+    await ScholarshipCampaign.updateOne({ _id: fullCampaign._id }, { $set: { "scope.courseIds": [course1._id] } });
 
     // Execute transfers for all 4 paid types!
     const xSelf = await request(app).post(`/api/student/enrollments/${eSelf._id}/transfer`).set(as(stuSelf)).send({ targetClassId: targetPaidReady._id }).expect(200);
@@ -582,6 +591,8 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
     expect(String(movedSchUsage.enrollmentId)).toBe(String(xSch.body.data.targetEnrollmentId));
     expect(String(movedSchUsage.originalEnrollmentId)).toBe(String(eSchPending.body.data._id));
     expect(movedSchUsage.isReverted).toBe(false);
+    expect(toNum((await ScholarshipCampaign.findById(fullCampaign._id)).usedAmount)).toBe(500000);
+    expect(await Transaction.countDocuments({ relatedScholarshipUsageId: movedSchUsage._id, transactionType: "SCHOLARSHIP_USAGE" })).toBe(1);
 
     // Mixed preserves both cash and scholarship
     const movedMixEnr = await Enrollment.findById(xMix.body.data.targetEnrollmentId).lean();

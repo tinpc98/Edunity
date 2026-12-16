@@ -26,6 +26,11 @@ const scholarshipAwardBatchSchema = new Schema(
       type: Schema.Types.ObjectId,
       ref: "ScholarshipCampaign",
       required: true,
+    },
+    awardWorkflow: {
+      type: String,
+      enum: ["LEGACY_V3", "CAMPAIGN_NOMINATION"],
+      default: "LEGACY_V3",
       index: true,
     },
     batchCode: {
@@ -100,6 +105,10 @@ const scholarshipAwardBatchSchema = new Schema(
       type: [Schema.Types.Mixed],
       default: [],
     },
+    workflowHistory: {
+      type: [Schema.Types.Mixed],
+      default: [],
+    },
     notes: {
       type: String,
       trim: true,
@@ -165,6 +174,10 @@ const scholarshipAwardBatchSchema = new Schema(
 );
 
 scholarshipAwardBatchSchema.index({ campaignId: 1, status: 1 });
+scholarshipAwardBatchSchema.index(
+  { campaignId: 1 },
+  { unique: true, partialFilterExpression: { awardWorkflow: "CAMPAIGN_NOMINATION" } }
+);
 scholarshipAwardBatchSchema.index(
   { idempotencyKey: 1 },
   {

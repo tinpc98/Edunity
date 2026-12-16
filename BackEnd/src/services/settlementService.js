@@ -19,6 +19,8 @@ const {
 const { getSetting, resolveCommissionPolicy } = require("../utils/settings");
 const { toNum, toDec } = require("../utils/money");
 const { AppError } = require("../utils/errors");
+const { calculateCampaignBudget, getCampaignPendingDonationRefunds } = require("./campaignBudgetService");
+const { syncScholarshipUsedAmount } = require("./scholarshipBalanceService");
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -146,25 +148,35 @@ const confirmScholarshipUsage = async (
       404,
     );
   }
+  if (scholarship.status === "REVOKED") {
+    throw new AppError("Scholarship was revoked before settlement", "SCHOLARSHIP_REVOKED", 409);
+  }
 
   if (isLiveDb) {
     const updatedCampaign = await ScholarshipCampaign.findOneAndUpdate(
       {
         _id: scholarship.campaignId,
         $expr: {
-          $lte: [{ $add: ["$usedAmount", usage.amount] }, "$fundedAmount"],
+          $lte: [
+            { $add: [{ $ifNull: ["$usedAmount", 0] }, usage.amount] },
+            { $subtract: ["$fundedAmount", { $ifNull: ["$refundedAmount", 0] }] },
+          ],
         },
       },
       { $inc: { usedAmount: usage.amount } },
       { session, returnDocument: "after" },
     );
-    if (!updatedCampaign) {
+    const pendingRefunds = updatedCampaign &&
+      await getCampaignPendingDonationRefunds(updatedCampaign._id, session);
+    if (!updatedCampaign || toNum(updatedCampaign.usedAmount) >
+        calculateCampaignBudget(updatedCampaign, pendingRefunds).netEligibleFund) {
       throw new AppError(
         "Campaign fund is insufficient to confirm scholarship usage",
         "CAMPAIGN_FUND_UNAVAILABLE",
         409,
       );
     }
+    await syncScholarshipUsedAmount(scholarship, session);
   } else {
     await ScholarshipCampaign.updateOne(
       { _id: scholarship.campaignId },
@@ -173,13 +185,11 @@ const confirmScholarshipUsage = async (
     );
   }
 
-  if (
-    toNum(scholarship.remainingAmount) <= 0 &&
-    scholarship.status !== "EXHAUSTED"
-  ) {
+  const exhausted = toNum(scholarship.remainingAmount) <= 0 && scholarship.status === "ACTIVE";
+  if (exhausted) {
     scholarship.status = "EXHAUSTED";
-    await scholarship.save({ session });
   }
+  if (isLiveDb || exhausted) await scholarship.save({ session });
 
   const [tx] = await Transaction.create(
     [

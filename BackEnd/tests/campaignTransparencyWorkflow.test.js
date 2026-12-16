@@ -121,7 +121,7 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
       title: "Chiến Dịch Học Bổng Nâng Bước Tương Lai 2026",
       description: "Học bổng hỗ trợ học sinh có hoàn cảnh khó khăn vươn lên trong học tập.",
       eligibilityCriteria: "Học sinh thuộc hộ nghèo, cận nghèo hoặc mồ côi.",
-      verificationWorkflow: "ORGANIZATION_BASED",
+      verificationWorkflow: "LEGACY_DIRECT",
       status: "CLOSED",
       applicationClosed: true,
       targetBudget: 50000000,
@@ -160,7 +160,8 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
       campaignId: campaign._id,
       studentId: studentUser1._id,
       applicationCode: "APP-P6-001",
-      verificationWorkflow: "ORGANIZATION_BASED",
+      verificationWorkflow: "LEGACY_DIRECT",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: {
         fullName: "Nguyễn Văn Nhất",
         citizenId: "001200000001",
@@ -187,7 +188,8 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
       campaignId: campaign._id,
       studentId: studentUser2._id,
       applicationCode: "APP-P6-002",
-      verificationWorkflow: "ORGANIZATION_BASED",
+      verificationWorkflow: "LEGACY_DIRECT",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: {
         fullName: "Trần Thị Nhị",
         citizenId: "001200000002",
@@ -214,7 +216,8 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
       campaignId: campaign._id,
       studentId: studentUser3._id,
       applicationCode: "APP-P6-003",
-      verificationWorkflow: "ORGANIZATION_BASED",
+      verificationWorkflow: "LEGACY_DIRECT",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: {
         fullName: "Lê Văn Tam",
         citizenId: "001200000003",
@@ -383,9 +386,10 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
         },
       });
 
-      await awardService.executeBulkDisbursement(adminUser._id, awardBatch._id, {
+      const disbursement = await awardService.executeBulkDisbursement(adminUser._id, awardBatch._id, {
         isConfirmed: true,
       });
+      expect(disbursement.itemResults.filter((item) => item.status === "FAILED")).toEqual([]);
 
       // Now query public results
       const res = await request(app).get(`/api/public/campaigns/${campaign._id}/results`);
@@ -487,6 +491,7 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
         targetId: String(publishRes.body.data._id),
       });
       expect(audit).toBeDefined();
+      expect(String(audit.actorAdminId)).toBe(String(adminUser._id));
     });
 
     test("TC-P6-11: Sau khi công bố, API công khai trả về đầy đủ bài viết tổng kết, lời tri ân và ảnh hoạt động công khai", async () => {
@@ -534,7 +539,7 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
         title: "Chiến dịch kiểm thử an toàn D",
         description: "Mục 2 Safety audit campaign",
         eligibilityCriteria: "Hộ nghèo",
-        verificationWorkflow: "ORGANIZATION_BASED",
+        verificationWorkflow: "LEGACY_DIRECT",
         status: "CLOSED",
         applicationClosed: true,
         targetBudget: 20000000,
@@ -570,7 +575,8 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
         campaignId: campaignD._id,
         studentId: studentUser1._id,
         applicationCode: "APP-D-001",
-        verificationWorkflow: "ORGANIZATION_BASED",
+        verificationWorkflow: "LEGACY_DIRECT",
+        nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
         applicantInfo: {
           fullName: "Học sinh Audit D",
           residenceProvinceCode: "01",
@@ -876,7 +882,7 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
         title: "Chiến dịch FIX09 chưa trao học bổng",
         description: "Test block message",
         eligibilityCriteria: "Hộ nghèo",
-        verificationWorkflow: "ORGANIZATION_BASED",
+        verificationWorkflow: "LEGACY_DIRECT",
         status: "CLOSED",
         applicationClosed: true,
         targetBudget: 10000000,
@@ -907,7 +913,7 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
         title: "Chiến dịch FIX09 ít ứng viên hơn chỉ tiêu",
         description: "1 selected vs 5 expected",
         eligibilityCriteria: "Hộ nghèo",
-        verificationWorkflow: "ORGANIZATION_BASED",
+        verificationWorkflow: "LEGACY_DIRECT",
         status: "CLOSED",
         applicationClosed: true,
         awardStatus: "NOT_STARTED",
@@ -926,7 +932,7 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
         campaignId: campPartialSlots._id,
         studentId: studentUser1._id,
         applicationCode: `APP-FIX09-${Date.now()}`,
-        verificationWorkflow: "ORGANIZATION_BASED",
+        verificationWorkflow: "LEGACY_DIRECT",
         applicantInfo: {
           fullName: "Nguyễn Văn Nhất",
           citizenId: "001200000099",
@@ -1123,7 +1129,7 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
     test("TC-FIX11-04: Công khai tên trường đã xác minh cho nhóm không gây nhận diện (k>=2) và tổng hợp cả dòng đơn lẻ vào bảng trường học", async () => {
       const kCamp = await ScholarshipCampaign.create({
         title: "Chiến dịch Kiểm chứng Trường học K-Anonymity",
-        verificationWorkflow: "ORGANIZATION_BASED",
+        verificationWorkflow: "LEGACY_DIRECT",
         status: "CLOSED",
         awardStatus: "DISBURSED",
         applicationClosed: true,
@@ -1149,7 +1155,7 @@ describe("EDUNITY V3 — Prompt 06: Campaign Transparency, Public Results & Impa
           campaignId: kCamp._id,
           studentId: u._id,
           applicationCode: `APP-K-${idx}`,
-          verificationWorkflow: "ORGANIZATION_BASED",
+          verificationWorkflow: "LEGACY_DIRECT",
           applicantInfo: {
             fullName: `Học sinh Test K${idx}`,
             residenceProvinceName: "Khánh Hòa",

@@ -41,13 +41,102 @@ function normalizeAwardBatch(batch: AwardBatch): AwardBatch {
 export const scholarshipAwardKeys = {
   all: ["scholarshipAward"] as const,
   readiness: (campaignId: string) => ["scholarshipAward", "readiness", campaignId] as const,
+  nominationReadiness: (campaignId: string) => ["scholarshipAward", "nominationReadiness", campaignId] as const,
   candidates: (campaignId: string, params?: Record<string, any>) =>
     ["scholarshipAward", "candidates", campaignId, params] as const,
   batches: (campaignId: string) => ["scholarshipAward", "batches", campaignId] as const,
   batchDetail: (batchId: string) => ["scholarshipAward", "batchDetail", batchId] as const,
 };
 
+export interface NominationAwardCandidate {
+  applicationId: string;
+  studentId: string;
+  applicationCode: string;
+  fullName: string;
+  schoolName: string;
+  organizationId: string;
+  organizationName: string;
+  gradeLevel?: string | null;
+  className?: string | null;
+  accountLinkStatus?: string | null;
+  eligibleForAward?: boolean;
+  ineligibleReason?: string | null;
+  awardAmount: number;
+  scholarshipCode?: string | null;
+  scholarshipStatus?: string | null;
+}
+
+export interface NominationAwardReadiness {
+  campaignId: string;
+  totalSchools: number;
+  completedSchools: number;
+  totalStudents: number;
+  awardAmountPerStudent: number;
+  totalAllocatedAmount: number;
+  netEligibleFund: number;
+  allocatedAmount: number;
+  usedAmount: number;
+  availableFund: number;
+  officialSlots: number;
+  totalQuota: number;
+  remainingSlots: number;
+  validityDays: number;
+  fundingEnded: boolean;
+  nominationDeadline: string | null;
+  conditions: Array<{ code: string; message: string; organizationId: string | null; studentName: string | null }>;
+  ready: boolean;
+  schools: Array<{
+    organizationId: string;
+    organizationName: string;
+    quota: number;
+    nominatedCount: number;
+    acceptedCount: number;
+    status: string;
+    complete: boolean;
+    returnedSlots: number;
+    reclaimedSlots: number;
+  }>;
+  candidates: NominationAwardCandidate[];
+  ineligibleDossiers?: Array<{
+    applicationId: string;
+    applicationCode?: string | null;
+    fullName: string;
+    organizationId: string;
+    organizationName: string;
+    gradeLevel?: string | null;
+    className?: string | null;
+    reason: string;
+  }>;
+  batch: null | {
+    id: string;
+    batchCode: string;
+    version: number;
+    status: string;
+    selectedCount: number;
+    totalAllocatedAmount: number;
+    lockedAt?: string | null;
+    disbursedAt?: string | null;
+    disbursementSummary?: { totalTarget: number; successCount: number; failedCount: number; totalDisbursedAmount: number; completedAt?: string | null };
+  };
+  canLock: boolean;
+  canGrant: boolean;
+  canUnlock: boolean;
+  completed: boolean;
+}
+
 export const scholarshipAwardService = {
+  async getNominationAwardReadiness(campaignId: string): Promise<NominationAwardReadiness> {
+    return apiClient<NominationAwardReadiness>(`/admin/campaigns/${campaignId}/nomination-awards/readiness`);
+  },
+
+  async createAndLockNominationAwardBatch(campaignId: string): Promise<AwardBatch> {
+    const batch = await apiClient<AwardBatch>(`/admin/campaigns/${campaignId}/nomination-awards/batches`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    return normalizeAwardBatch(batch);
+  },
+
   async getSelectionReadiness(campaignId: string): Promise<SelectionReadinessData> {
     return apiClient<SelectionReadinessData>(
       `/admin/campaigns/${campaignId}/awards/readiness`

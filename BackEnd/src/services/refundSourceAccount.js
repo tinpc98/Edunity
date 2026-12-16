@@ -1,4 +1,4 @@
-const { BankTransferEvent, Payment, Transaction } = require("../models");
+const { BankTransferEvent, Payment, SponsorContribution, Transaction } = require("../models");
 const pii = require("../utils/pii");
 const { toNum } = require("../utils/money");
 const payos = require("./payosService");
@@ -54,6 +54,57 @@ async function resolve(refund, { lookup = false, session = null } = {}) {
   return account && { account, reference: tx.reference, eventId: event?._id, receiptId: receipt?._id, provenance: "SERVER_PROVIDER_QUERY" };
 }
 
+async function resolveDonation(refund, { session = null } = {}) {
+  const contrib = refund.relatedContributionId
+    ? await SponsorContribution.findById(refund.relatedContributionId).session(session).lean()
+    : null;
+  const eventId = refund.relatedBankEventId;
+  if (!eventId) return null;
+
+  const event = await BankTransferEvent.findOne({
+    _id: eventId,
+    channelKey: "DONATION",
+    purpose: "DONATION",
+    providerEventCode: "00",
+  })
+    .select("+sourceAccountCipher")
+    .session(session)
+    .lean();
+  if (!event) return null;
+
+  const expectedAmount = toNum(refund.originalAmount ?? contrib?.amount ?? event.amount);
+  if (expectedAmount > 0 && toNum(event.amount) !== expectedAmount) return null;
+
+  if (event.sourceAccountCipher) {
+    try {
+      const account = JSON.parse(pii.decrypt(event.sourceAccountCipher));
+      if (account?.accountNumber) {
+        return {
+          account,
+          reference: event.providerReference || null,
+          eventId: event._id,
+          provenance: event.metadata?.sourceAccountProvenance || "VERIFIED_WEBHOOK",
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  if (event.metadata && typeof event.metadata === "object") {
+    const account = accountFromTransfer(event.metadata);
+    if (account) {
+      return {
+        account,
+        reference: event.providerReference || null,
+        eventId: event._id,
+        provenance: "VERIFIED_WEBHOOK",
+      };
+    }
+  }
+  return null;
+}
+
 function snapshot(evidence, now, adminId) {
   if (!evidence) return {};
   return { beneficiaryBankAccount: evidence.account, sourceAccountReference: evidence.reference,
@@ -62,4 +113,4 @@ function snapshot(evidence, now, adminId) {
     ...(adminId && { sourceAccountVerifiedBy: adminId }) };
 }
 
-module.exports = { encode, resolve, snapshot };
+module.exports = { encode, resolve, resolveDonation, snapshot };

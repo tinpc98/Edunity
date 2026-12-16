@@ -1,6 +1,8 @@
 import { apiClient } from "../../api/apiClient";
 import type { ApiPayment, RefundStatus } from "../../types/payment";
 import { adaptPayment } from "../../api/paymentAdapters";
+import type { ApiScholarship, Scholarship } from "../../types/scholarship";
+import { adaptScholarships } from "../../api/scholarshipAdapters";
 
 export type Items<T> = { items: T[]; total: number };
 export type Person = { id: string; fullName: string };
@@ -153,6 +155,10 @@ export const familyApi = {
     const response = await apiClient<Items<ApiPayment> & { student: Person; holds: { id: string; className: string; holdExpiresAt: string }[] }>(
       `/parent/children/${encodeURIComponent(id)}/payments?page=${page}`);
     return { ...response, items: response.items.map(adaptPayment) };
+  },
+  childScholarships: async (id: string): Promise<Scholarship[]> => {
+    const rows = await apiClient<ApiScholarship[]>(`/parent/children/${encodeURIComponent(id)}/scholarships`);
+    return adaptScholarships(rows || []);
   },
   ownPayments: async (page: number) => {
     const response = await apiClient<Items<ApiPayment & { refundCases: Pick<RefundHistory, "id" | "caseNumber" | "status">[] }>>(`/parent/payments?page=${page}`);

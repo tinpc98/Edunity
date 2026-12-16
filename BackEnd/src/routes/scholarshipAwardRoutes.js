@@ -7,6 +7,14 @@ const requireRole = require("../middlewares/requireRole");
 // All award and disbursement endpoints require authenticated ADMIN
 router.use("/admin", authMiddleware, requireRole("ADMIN"));
 
+// Atomic school nomination award workflow (FIX-SCH-05).
+router.get("/admin/campaigns/:campaignId/nomination-awards/readiness", (req, res, next) =>
+  controller.getNominationAwardReadiness(req, res, next)
+);
+router.post("/admin/campaigns/:campaignId/nomination-awards/batches", (req, res, next) =>
+  controller.createAndLockNominationAwardBatch(req, res, next)
+);
+
 // Selection readiness checklist
 router.get("/admin/campaigns/:campaignId/awards/readiness", (req, res, next) =>
   controller.getSelectionReadiness(req, res, next)

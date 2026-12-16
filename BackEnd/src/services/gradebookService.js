@@ -32,6 +32,34 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const round2 = (n) => (n === null || n === undefined || !Number.isFinite(n) ? null : Math.round(n * 100) / 100);
 
+const getFinalReviewReadiness = async (cls, session = null) => {
+  const sessions = await Session.find({ classId: cls._id, status: { $ne: "CANCELLED" }, lifecycleState: { $ne: "RESCHEDULED" }, ...NOT_DELETED })
+    .select("_id status lifecycleState rescheduleMetadata.rescheduledToSessionId").session(session).lean();
+  const currentSessions = sessions.filter((item) => !item.rescheduleMetadata?.rescheduledToSessionId);
+  const completedCount = currentSessions.filter((item) => item.status === "COMPLETED").length;
+  const totalCount = currentSessions.length;
+  const pendingCount = totalCount - completedCount;
+  const reason = totalCount === 0
+    ? "Chưa có buổi học hợp lệ trong chương trình để đánh giá tiến độ."
+    : pendingCount > 0
+      ? `Còn ${pendingCount} buổi học chưa hoàn thành.`
+      : null;
+  return { canReview: totalCount > 0 && completedCount === totalCount, completedCount, totalCount, pendingCount, reason };
+};
+
+const assertFinalReviewReady = async (cls, session = null) => {
+  const readiness = await getFinalReviewReadiness(cls, session);
+  if (!readiness.canReview) {
+    throw new AppError(
+      `Chức năng nhận xét cuối khóa sẽ được mở sau khi lớp học hoàn thành toàn bộ chương trình. Tiến độ: ${readiness.completedCount}/${readiness.totalCount} buổi. ${readiness.reason || ""}`.trim(),
+      "CLASS_PROGRAM_NOT_COMPLETE",
+      409,
+      readiness
+    );
+  }
+  return readiness;
+};
+
 const defaultConfigShape = (classId, teacherId) => ({
   classId: String(classId),
   teacherId: teacherId ? String(teacherId) : null,
@@ -182,7 +210,7 @@ const loadGradebookSources = async (classId, { studentIdFilter, session, isDemo,
         ...NOT_DELETED,
       })
         .sort({ dueAt: 1, createdAt: 1 })
-        .select("_id classId title maxScore dueAt lateUntil status publishAt publishedAt archivedAt")
+        .select("_id classId title maxScore dueAt lateUntil status publishAt publishedAt archivedAt sessionId")
         .lean(),
       Assessment.find({
         classId,
@@ -191,7 +219,7 @@ const loadGradebookSources = async (classId, { studentIdFilter, session, isDemo,
         ...NOT_DELETED,
       })
         .sort({ openAt: 1, createdAt: 1 })
-        .select("_id classId title assessmentType totalPoints openAt closeAt status scoringMethod publishedAt archivedAt")
+        .select("_id classId title assessmentType totalPoints openAt closeAt status scoringMethod publishedAt archivedAt sessionId")
         .lean(),
       Session.find({ classId, status: "COMPLETED", ...demoScope })
         .select("_id classId title sessionNumber startDatetime actualEndAt attendanceFinalizedAt endDatetime rescheduleMetadata.rescheduledToSessionId")
@@ -306,6 +334,7 @@ const computeClassGradebookData = async (cls, {
     reviewsByStudent.set(sid, list);
   }
 
+  const sessionNumbers = new Map(sessions.map((item) => [String(item._id), item.sessionNumber ?? null]));
   const columns = [
     ...assignments.map((a) => ({
       id: String(a._id),
@@ -313,6 +342,8 @@ const computeClassGradebookData = async (cls, {
       title: a.title,
       maxScore: a.maxScore,
       dueAt: a.dueAt,
+      sessionId: a.sessionId ? String(a.sessionId) : null,
+      sessionNumber: a.sessionId ? sessionNumbers.get(String(a.sessionId)) ?? null : null,
       status: a.status,
       archived: a.status === "ARCHIVED",
     })),
@@ -323,6 +354,8 @@ const computeClassGradebookData = async (cls, {
       assessmentType: a.assessmentType,
       maxScore: a.totalPoints,
       closeAt: a.closeAt,
+      sessionId: a.sessionId ? String(a.sessionId) : null,
+      sessionNumber: a.sessionId ? sessionNumbers.get(String(a.sessionId)) ?? null : null,
       status: a.status,
       archived: a.status === "ARCHIVED",
     })),
@@ -859,6 +892,7 @@ const getClassGradebookForStaff = async (user, classId, query = {}) => {
   // Strip internal _sourceItems from response
   return {
     ...data,
+    finalReviewReadiness: await getFinalReviewReadiness(cls),
     rows: data.rows.map(({ _sourceItems, ...rest }) => rest),
   };
 };
@@ -1032,6 +1066,9 @@ const createOrUpdateProgressReview = async (teacherId, classId, body = {}) => {
   }
 
   const reviewType = body.reviewType === "FINAL_SUMMARY" ? "FINAL_SUMMARY" : "PERIODIC";
+  if (reviewType === "FINAL_SUMMARY") {
+    await assertFinalReviewReady(cls);
+  }
   const publishNow = Boolean(body.publishNow);
   assertId(body.studentId, "Học sinh không hợp lệ.", "VALIDATION_ERROR");
 
@@ -1053,6 +1090,9 @@ const createOrUpdateProgressReview = async (teacherId, classId, body = {}) => {
   const dbSession = await mongoose.startSession();
   try {
     await dbSession.withTransaction(async () => {
+      if (reviewType === "FINAL_SUMMARY") {
+        await assertFinalReviewReady(cls, dbSession);
+      }
       if (reviewType === "FINAL_SUMMARY") await assertGradeEditAllowed(cls._id, dbSession, body.studentId);
       const gb = await computeClassGradebookData(cls, { studentIdFilter: body.studentId, session: dbSession });
       const row = gb.rows[0];
@@ -1708,4 +1748,6 @@ module.exports = {
   getAdminGradeAudits,
   getStudentClassSummaryForProgress,
   getStudentClassSummariesForProgress,
+  getFinalReviewReadiness,
+  assertFinalReviewReady,
 };

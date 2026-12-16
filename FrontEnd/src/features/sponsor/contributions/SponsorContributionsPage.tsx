@@ -1,6 +1,6 @@
 import CampaignStoriesSection from "./CampaignStoriesSection";
 import { useState, useMemo, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -69,6 +69,7 @@ const VIETNAMESE_CONTRIBUTION_STATUS: Record<
 };
 
 export default function SponsorContributionsPage() {
+  const navigate = useNavigate();
   const { user } = useAuthStore();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
@@ -316,15 +317,10 @@ export default function SponsorContributionsPage() {
                   size="small"
                   type="link"
                   icon={<FundProjectionScreenOutlined />}
-                  onClick={() =>
-                    setSelectedCampaignForImpact({
-                      id: record.campaignId,
-                      title: record.campaignTitle || "Chiến dịch học bổng",
-                    })
-                  }
+                  onClick={() => navigate(`/campaigns/${record.campaignId}`)}
                   className="text-teal-700 hover:text-teal-800 p-0 text-xs font-semibold"
                 >
-                  Tác động
+                  Xem báo cáo công khai
                 </Button>
               </>
             )}

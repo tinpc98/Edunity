@@ -243,12 +243,35 @@ describe("chat: admin tools and hand-off", () => {
 });
 
 describe("one-shot helpers", () => {
+  test("course comment AI and direct send are blocked before the last session is completed", async () => {
+    process.env.AI_ENABLED = "true";
+    const scheduled = await Session.create({
+      classId: cls._id, className: cls.className, teacherId: users.teacher._id, title: "Buổi tiếp theo", sessionNumber: 2,
+      startDatetime: new Date(Date.now() + 86_400_000), endDatetime: new Date(Date.now() + 90_000_000), status: "SCHEDULED",
+    });
+    const url = (who) => `/api/teacher/classes/${cls._id}/students/${users.student._id}/${who}`;
+    reply({ academicResult: "Đã hoàn thành nội dung được giao.", strengths: "", improvements: "", nextSteps: "" });
+    const earlyDraft = await post("teacher", url("ai/comment-draft"), { notes: "chăm chỉ" });
+    expect(earlyDraft.status).toBe(409);
+    expect(earlyDraft.body.code).toBe("CLASS_PROGRAM_NOT_COMPLETE");
+    expect(earlyDraft.body.details).toMatchObject({ completedCount: 1, totalCount: 2 });
+    expect(Anthropic.requests).toHaveLength(0);
+    const earlySend = await post("teacher", url("comment"), { text: "Nhận xét sớm" });
+    expect(earlySend.status).toBe(409);
+    expect(await Notification.countDocuments({ type: "COURSE_COMMENT" })).toBe(0);
+
+    await Session.updateOne({ _id: scheduled._id }, { $set: { status: "COMPLETED", actualEndAt: new Date() } });
+    const readyDraft = await post("teacher", url("ai/comment-draft"), { notes: "chăm chỉ" });
+    expect(readyDraft.status).toBe(200);
+    expect(Anthropic.requests).toHaveLength(1);
+  });
+
   test("end-of-course comment: own class only, no student name sent, delivered once to student and parent", async () => {
     const url = (who) => `/api/teacher/classes/${cls._id}/students/${users.student._id}/${who}`;
     expect((await post("otherTeacher", url("ai/comment-draft"))).status).toBe(404);
 
     process.env.AI_ENABLED = "true";
-    reply({ nhanXet: "Em tiến bộ rõ ở phần đa thức." });
+    reply({ academicResult: "Đã hoàn thành nội dung được giao.", strengths: "", improvements: "", nextSteps: "" });
     const draft = await post("teacher", url("ai/comment-draft"), { notes: "chăm chỉ" });
     expect(draft.status).toBe(200);
     expect(lastPrompt()).not.toContain("Bí Mật");

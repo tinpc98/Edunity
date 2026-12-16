@@ -286,7 +286,7 @@ export default function TeacherAssignmentsTab({
             }
           />
         </div>
-        {canManage && editableClass && (
+        {isSessionMode && canManage && editableClass && (
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -296,7 +296,7 @@ export default function TeacherAssignmentsTab({
               setEditorOpen(true);
             }}
           >
-            {isSessionMode ? "Giao bài tập" : "Tạo bài tập toàn khóa"}
+            Giao bài tập
           </Button>
         )}
       </div>

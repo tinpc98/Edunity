@@ -12,6 +12,8 @@ const { generateJson } = require("./aiProvider");
 const { notify } = require("./notificationService");
 const { notifyLinkedParents } = require("./familyLinkService");
 const campaignTransparencyService = require("./campaignTransparencyService");
+const gradebookService = require("./gradebookService");
+const { SessionEvaluation } = require("../models");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const TIMEZONE = "Asia/Ho_Chi_Minh";
@@ -32,6 +34,12 @@ const optionalText = (value, field, max) => {
   if (typeof value !== "string" || value.length > max) throw validationError(`${field} must be text of at most ${max} characters`);
   return value.trim();
 };
+const redactLearningText = (value) => String(value || "")
+  .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, "[đã ẩn email]")
+  .replace(/\b(?:\+?84|0)(?:[\s.-]?\d){8,10}\b/g, "[đã ẩn số điện thoại]")
+  .replace(/\b\d{9,12}\b/g, "[đã ẩn mã định danh]")
+  .replace(/(?:địa chỉ|CCCD|căn cước|sức khỏe|bệnh|gia đình|hoàn cảnh)\s*[:：].*/gi, "[đã ẩn thông tin riêng tư]")
+  .replace(/\b(?:học sinh|em|bạn)\s+[A-ZÀ-Ỹ][a-zà-ỹ]+(?:\s+[A-ZÀ-Ỹ][a-zà-ỹ]+){1,3}/g, "học viên");
 
 // ---------- Teacher: own session ----------
 
@@ -370,20 +378,45 @@ const ownEnrollment = async (teacherId, classId, studentId) => {
 
 /** Draft of the teacher's end-of-course comment. Sends attendance counts and the teacher's notes, never the student's name. */
 const draftCourseComment = async (teacherId, classId, studentId, notes) => {
-  const teacherNotes = optionalText(notes, "notes", MAX_NOTES);
+  const rawNotes = optionalText(notes, "notes", MAX_NOTES);
+  const teacherNotes = redactLearningText(rawNotes);
   const { cls, enrollment } = await ownEnrollment(teacherId, classId, studentId);
-  const rows = await SessionAttendance.aggregate([
-    { $match: { classId: cls._id, studentId: enrollment.studentId } },
-    { $group: { _id: "$attendanceStatus", soBuoi: { $sum: 1 } } },
-  ]);
-  const attendance = Object.fromEntries(rows.map((row) => [row._id ?? "CHUA_DANH_GIA", row.soBuoi]));
+  await gradebookService.assertFinalReviewReady(cls);
+  let row = null;
+  try {
+    const gradebook = await gradebookService.getClassGradebookForStaff({ id: teacherId, role: "TEACHER" }, classId);
+    row = gradebook.rows.find((entry) => entry.student.id === String(studentId)) || null;
+  } catch (error) {
+    if (error.statusCode !== 404 && error.status !== 404 && error.code !== "NOT_FOUND" && error.code !== "CLASS_NOT_FOUND") throw error;
+  }
+  const evaluations = await SessionEvaluation.find({ classId: cls._id, studentId: enrollment.studentId, status: "PUBLISHED" })
+    .select("masteryLevel attitudeLevel personalComment nextPracticeContent improvementAreas")
+    .lean();
+  const countLevels = (field) => evaluations.reduce((counts, item) => {
+    if (item[field]) counts[item[field]] = (counts[item[field]] || 0) + 1;
+    return counts;
+  }, {});
+  const evidence = {
+    sessions: { attended: row ? row.attendance.present + row.attendance.late + row.attendance.partial : null,
+      total: row?.attendance.sessionsCompleted ?? null, attendanceRate: row?.attendance.attendanceRate ?? null },
+    assignments: { completed: row?.assignmentCompletion.completed ?? null, total: row?.assignmentCompletion.total ?? null,
+      average10: row?.assignmentAverage10 ?? null },
+    assessments: { completed: row?.assessmentCompletion.completed ?? null, total: row?.assessmentCompletion.total ?? null,
+      average10: row?.testAverage10 ?? null },
+    finalScore10: row?.finalScore10 ?? null, isProvisional: row?.isProvisional ?? null,
+    masteryDistribution: countLevels("masteryLevel"), attitudeDistribution: countLevels("attitudeLevel"),
+    publishedSessionNotes: evaluations.map(({ personalComment, nextPracticeContent, improvementAreas }) => ({
+      comment: redactLearningText(personalComment), practice: redactLearningText(nextPracticeContent), improvements: (improvementAreas || []).map(redactLearningText),
+    })).filter((item) => item.comment || item.practice || item.improvements.length),
+    teacherNotes,
+  };
   return generateJson({
     feature: "course_comment",
     userId: teacherId,
-    system: `${RULES} Bạn viết BẢN NHÁP nhận xét cuối khóa của giáo viên gửi một học viên và phụ huynh, 4 đến 7 câu, tích cực và cụ thể: điểm tiến bộ, điều cần cố gắng, gợi ý tiếp theo. Gọi học viên là "em". Không suy đoán điều không có trong dữ liệu; không chẩn đoán sức khỏe hay hoàn cảnh gia đình.`,
-    prompt: `Viết nhận xét cuối khóa.\n${data({ lop: cls.className, khoaHoc: cls.courseTitle, khoi: cls.gradeLevel ?? null, diemDanh: attendance, ghiChuCuaGiaoVien: teacherNotes || null })}`,
-    schema: object({ nhanXet: { type: "string" } }),
-    sandbox: () => ({ nhanXet: `[SANDBOX] Em đã hoàn thành khóa ${cls.courseTitle || cls.className}. ${teacherNotes}`.trim() }),
+    system: `${RULES} Tổng hợp nhận xét cuối khóa thành đúng 4 trường: đánh giá kết quả học tập, điểm mạnh, nội dung cần cải thiện, định hướng học tập tiếp theo. Chỉ nêu điều có bằng chứng; dữ liệu null/rỗng là chưa có dữ liệu, tuyệt đối không quy thành 0 hoặc mức thấp. Không suy diễn năng lực, tính cách hay tiến bộ.`,
+    prompt: `Tạo bản nháp đánh giá cuối khóa từ số liệu đã ẩn danh.\n${data(evidence)}`,
+    schema: object({ academicResult: { type: "string" }, strengths: { type: "string" }, improvements: { type: "string" }, nextSteps: { type: "string" } }),
+    sandbox: () => ({ academicResult: evidence.finalScore10 == null ? "Chưa có đủ dữ liệu điểm tổng kết." : `Điểm tổng kết ${evidence.finalScore10}/10${evidence.isProvisional ? " (tạm tính)" : ""}.`, strengths: "", improvements: "", nextSteps: "" }),
   });
 };
 
@@ -392,6 +425,7 @@ const sendCourseComment = async (teacherId, classId, studentId, text) => {
   const content = optionalText(text, "text", MAX_SUMMARY);
   if (!content) throw validationError("text is required");
   const { cls, enrollment } = await ownEnrollment(teacherId, classId, studentId);
+  await gradebookService.assertFinalReviewReady(cls);
   const dedupeKey = `${COMMENT_TYPE}:${enrollment._id}`;
   if (await Notification.exists({ dedupeKey })) throw new AppError("Nhận xét cho học viên này đã được gửi", "COMMENT_ALREADY_SENT", 409);
   const title = `Nhận xét cuối khóa - ${cls.className}`;

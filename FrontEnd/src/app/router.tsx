@@ -10,8 +10,6 @@ import CheckoutPage from "../features/enrollment/CheckoutPage";
 import PaymentSuccessPage from "../features/enrollment/PaymentSuccessPage";
 import EnrollmentPage from "../features/enrollment/EnrollmentPage";
 import StudentLayout from "../components/layout/StudentLayout";
-import SponsorLayout from "../components/layout/SponsorLayout";
-import SponsorContributionsPage from "../features/sponsor/contributions/SponsorContributionsPage";
 import StudentFamilyPage from "../features/family/StudentFamilyPage";
 import { ParentLayout, ParentRefundCasePage, ParentRefundPage } from "../features/family/ParentPortal";
 import ParentPaymentsPage from "../features/family/ParentPaymentsPage";
@@ -24,7 +22,6 @@ import ParentRefundVerificationPage from "../features/family/ParentRefundVerific
 import AdminFamilyPage, { AdminFamilyDetailPage } from "../features/family/AdminFamilyPage";
 import AdminPermissionsPage from "../features/family/AdminPermissionsPage";
 import PermissionGate from "../features/family/PermissionGate";
-import SponsorProfilePage from "../features/sponsor/profile/SponsorProfilePage";
 
 // Jade/teal Ant Design tokens (same as Admin/Public) for the Student learning + classroom screens.
 // Student pages get it from StudentLayout; used here for screens outside that layout.
@@ -41,8 +38,6 @@ import StudentPaymentHistoryPage from "../features/student/payment/StudentPaymen
 import StudentEnrollmentsPage from "../features/student/enrollments/StudentEnrollmentsPage";
 import StudentScholarshipsPage from "../features/student/scholarships/StudentScholarshipsPage";
 import StudentScholarshipApplicationsPage from "../features/student/scholarships/StudentScholarshipApplicationsPage";
-import StudentScholarshipExplorePage from "../features/student/scholarships/StudentScholarshipExplorePage";
-import StudentScholarshipDetailPage from "../features/student/scholarships/StudentScholarshipDetailPage";
 import TeacherDiscoveryPage from "../features/teacher/discovery/TeacherDiscoveryPage";
 import TeacherDetailPage from "../features/teacher/discovery/TeacherDetailPage";
 import TeacherLayout from "../components/layout/TeacherLayout";
@@ -52,6 +47,7 @@ import TeacherClassesPage from "../features/teacher/classes/TeacherClassesPage";
 import CreateTeacherClassPage from "../features/teacher/classes/create/CreateTeacherClassPage";
 import TeacherClassDetailPage from "../features/teacher/classes/detail/TeacherClassDetailPage";
 import TeacherSessionDetailPage from "../features/teacher/classes/detail/TeacherSessionDetailPage";
+import TeacherFinalReviewPage from "../features/learning/TeacherFinalReviewPage";
 import TeacherQuestionBankPage from "../features/learning/TeacherQuestionBankPage";
 import StudentAssignmentsPage from "../features/learning/StudentAssignmentsPage";
 import TeacherCourseProposalsPage from "../features/teacher/courses/TeacherCourseProposalsPage";
@@ -67,6 +63,8 @@ import TeacherVerificationDetailPage from "../features/admin/teachers/verificati
 import AdminCampaignsPage from "../features/admin/campaigns/AdminCampaignsPage";
 import CreateCampaignPage from "../features/admin/campaigns/CreateCampaignPage";
 import CampaignDetailPage from "../features/admin/campaigns/CampaignDetailPage";
+import AdminSchoolNominationListPage from "../features/admin/campaigns/AdminSchoolNominationListPage";
+import AdminNomineeDossierDetailPage from "../features/admin/campaigns/AdminNomineeDossierDetailPage";
 import ScholarshipApplicationsPage from "../features/admin/scholarships/ScholarshipApplicationsPage";
 import ScholarshipApplicationReviewPage from "../features/admin/scholarships/ScholarshipApplicationReviewPage";
 import PaperDossierIntakePage from "../features/admin/scholarships/PaperDossierIntakePage";
@@ -118,14 +116,11 @@ import VerificationOrganizationDetailPage from "../features/admin/verificationOr
 import VerifierLayout from "../components/layout/VerifierLayout";
 import VerifierDashboardPage from "../features/verifier/VerifierDashboardPage";
 import VerifierOrganizationPage from "../features/verifier/VerifierOrganizationPage";
-import VerifierMembersPage from "../features/verifier/VerifierMembersPage";
 import VerifierProfilePage from "../features/verifier/VerifierProfilePage";
 import AcceptVerifierInvitationPage from "../features/auth/AcceptVerifierInvitationPage";
-import VerifierScholarshipApplicationsPage from "../features/verifier/VerifierScholarshipApplicationsPage";
-import VerifierDossierDetailPage from "../features/verifier/VerifierDossierDetailPage";
-import VerifierReviewDetailPage from "../features/verifier/VerifierReviewDetailPage";
 import VerifierBatchDetailPage from "../features/verifier/VerifierBatchDetailPage";
 import VerifierNominationsPage from "../features/verifier/VerifierNominationsPage";
+import VerifierCampaignsPage, { VerifierAwardResultsPage } from "../features/verifier/VerifierCampaignsPage";
 import AdminCampaignVerificationResultsPage from "../features/admin/campaigns/AdminCampaignVerificationResultsPage";
 import AdminCampaignAwardPage from "../features/admin/campaigns/AdminCampaignAwardPage";
 
@@ -217,6 +212,7 @@ const router = createBrowserRouter([
         path: ROUTES.AUTH.RESET_PASSWORD,
         element: <PasswordRecoveryPage reset />,
       },
+      { path: "/activate-student-account", element: <PasswordRecoveryPage activation /> },
       {
         path: ROUTES.AUTH.TEACHER_REGISTER,
         element: <TeacherRegisterPage />,
@@ -331,11 +327,11 @@ const router = createBrowserRouter([
       },
       {
         path: "scholarships/explore",
-        element: <StudentScholarshipExplorePage />,
+        element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
       },
       {
         path: "scholarships/explore/:campaignId",
-        element: <StudentScholarshipDetailPage />,
+        element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
       },
     ],
   },
@@ -381,6 +377,14 @@ const router = createBrowserRouter([
         element: (
           <RequireVerifiedTeacher>
             <TeacherClassDetailPage />
+          </RequireVerifiedTeacher>
+        ),
+      },
+      {
+        path: "classes/:classId/students/:studentId/final-review",
+        element: (
+          <RequireVerifiedTeacher>
+            <TeacherFinalReviewPage />
           </RequireVerifiedTeacher>
         ),
       },
@@ -487,6 +491,14 @@ const router = createBrowserRouter([
       {
         path: "campaigns/:campaignId",
         element: <CampaignDetailPage />,
+      },
+      {
+        path: "campaigns/:campaignId/nomination-schools/:organizationId",
+        element: <AdminSchoolNominationListPage />,
+      },
+      {
+        path: "campaigns/:campaignId/nomination-schools/:organizationId/nominees/:applicationId",
+        element: <AdminNomineeDossierDetailPage />,
       },
       {
         path: "campaigns/:campaignId/verification-results",
@@ -603,17 +615,7 @@ const router = createBrowserRouter([
     { path: "payments", element: <PermissionGate permission="parent.payment"><ParentPaymentsPage /></PermissionGate> },
     { path: "checkout/:enrollmentId", element: <PermissionGate permission="parent.payment"><CheckoutPage /></PermissionGate> },
   ] },
-  {
-    path: ROUTES.SPONSOR.HOME,
-    element: <SponsorLayout />,
-    errorElement: <RouteErrorBoundary />,
-    children: [
-      { index: true, element: <Navigate to={ROUTES.SPONSOR.CONTRIBUTIONS} replace /> },
-      { path: "contributions", element: <PermissionGate permission="sponsor.contributions"><SponsorContributionsPage /></PermissionGate> },
-      { path: "profile", element: <SponsorProfilePage /> },
-      { path: "*", element: <Navigate to={ROUTES.CAMPAIGNS} replace /> },
-    ],
-  },
+  { path: "/sponsor/*", element: <Navigate to={ROUTES.CAMPAIGNS} replace /> },
   {
     path: ROUTES.VERIFIER.ACCEPT_INVITATION,
     element: <Jade><AcceptVerifierInvitationPage /></Jade>,
@@ -643,39 +645,43 @@ const router = createBrowserRouter([
       },
       {
         path: "members",
-        element: <VerifierMembersPage />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "scholarship-applications",
-        element: <PermissionGate permission="verifier.dossiers"><VerifierScholarshipApplicationsPage /></PermissionGate>,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
+      { path: "allocated-campaigns", element: <PermissionGate permission="verifier.dossiers"><VerifierCampaignsPage /></PermissionGate> },
+      { path: "award-results", element: <PermissionGate permission="verifier.dossiers"><VerifierAwardResultsPage /></PermissionGate> },
+      { path: "messages", element: <MessagesPage /> },
+      { path: "notifications", element: <NotificationsPage /> },
       {
         path: "nominations",
         element: <PermissionGate permission="verifier.dossiers"><VerifierNominationsPage /></PermissionGate>,
       },
       {
         path: "reviews",
-        element: <Navigate to="/verifier/scholarship-applications?tab=reviews" replace />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "reviews/:reportId",
-        element: <PermissionGate permission="verifier.dossiers"><VerifierReviewDetailPage /></PermissionGate>,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "verification-batches",
-        element: <Navigate to="/verifier/scholarship-applications?tab=handover" replace />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "verification-batches/:batchId",
-        element: <PermissionGate permission="verifier.dossiers"><VerifierBatchDetailPage /></PermissionGate>,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "scholarship-applications/:assignmentId",
-        element: <PermissionGate permission="verifier.dossiers"><VerifierDossierDetailPage /></PermissionGate>,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "applications/:assignmentId",
-        element: <PermissionGate permission="verifier.dossiers"><VerifierDossierDetailPage /></PermissionGate>,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "profile",

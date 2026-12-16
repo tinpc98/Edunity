@@ -6,6 +6,7 @@ const {
   AssessmentAttempt,
   AssessmentQuestion,
   Class,
+  Course,
   CurriculumUnit,
   Enrollment,
   FamilyLink,
@@ -14,6 +15,8 @@ const {
   Session,
   Subject,
   SyllabusVersion,
+  TeacherQuestion,
+  TeacherSubjectAuthorization,
   User,
 } = require("../src/models");
 const { signAccessToken } = require("../src/utils/jwt");
@@ -105,6 +108,7 @@ async function seedAssessmentFixture() {
     syllabusVersionId: syllabus._id,
     subjectId: subject._id,
     categoryId: category._id,
+    gradeLevel: "GRADE_10",
     teacherId: teacher._id,
     teacherName: teacher.teacherProfile?.fullName || "Giáo viên Kiểm tra",
     status: "IN_PROGRESS",
@@ -506,6 +510,7 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
       .send({
         title: "Kiểm tra tự động nộp",
         assessmentType: "MID_SESSION",
+        sessionId: String(f.session._id),
         openAt: new Date(Date.now() - 60_000).toISOString(),
         closeAt: new Date(Date.now() + 3600_000).toISOString(),
         durationMinutes: 10,
@@ -572,6 +577,7 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
       .send({
         title: "Kiểm tra cron quét hết hạn",
         assessmentType: "POST_SESSION",
+        sessionId: String(f.session._id),
         openAt: new Date(Date.now() - 60_000).toISOString(),
         closeAt: new Date(Date.now() + 3600_000).toISOString(),
         durationMinutes: 10,
@@ -748,6 +754,7 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
       .send({
         title: "Kiểm tra FIX 05",
         assessmentType: "UNIT_QUIZ",
+        sessionId: String(f.session._id),
         openAt: new Date(Date.now() - 60_000).toISOString(),
         closeAt: new Date(Date.now() + 3600_000).toISOString(),
         durationMinutes: 15,
@@ -762,6 +769,8 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
       .post("/api/teacher/question-bank")
       .set(auth(f.teacher))
       .send({
+        gradeLevel: "GRADE_10",
+        subjectId: f.subject._id,
         questionType: "TRUE_FALSE",
         difficulty: "EASY",
         prompt: "Trái đất hình cầu.",
@@ -919,6 +928,7 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
     const base = {
       title: "FIX 13 Check",
       assessmentType: "UNIT_QUIZ",
+      sessionId: String(f.session._id),
       openAt: new Date(nowMs - 10 * 60_000).toISOString(),
       closeAt: new Date(nowMs - 10 * 60_000 + 24 * 3600_000).toISOString(),
       durationMinutes: 180,
@@ -990,5 +1000,648 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
         .send({ ...base, maxAttempts: badAtt });
       expect(r.status).toBe(400);
     }
+  });
+
+  test("FIX 17: Question bank classification by gradeLevel & subjectId, bulk-classify, and locked assessment scope", async () => {
+    const f = await seedAssessmentFixture();
+
+    const nguVan = await Subject.create({
+      categoryId: f.category._id,
+      categoryName: f.category.name,
+      name: "Ngữ văn",
+      slug: `ngu-van-fix17-${Date.now()}`,
+      status: "ACTIVE",
+      createdBy: f.admin._id,
+    });
+
+    // Authorize f.teacher for Ngữ văn (GRADE_6 & GRADE_7) and f.subject (GRADE_6)
+    await TeacherSubjectAuthorization.create([
+      {
+        teacherId: f.teacher._id,
+        subjectId: nguVan._id,
+        categoryId: f.category._id,
+        gradeLevel: "GRADE_6",
+        level: "BEGINNER",
+        status: "APPROVED",
+        createdBy: f.admin._id,
+      },
+      {
+        teacherId: f.teacher._id,
+        subjectId: nguVan._id,
+        categoryId: f.category._id,
+        gradeLevel: "GRADE_7",
+        level: "BEGINNER",
+        status: "APPROVED",
+        createdBy: f.admin._id,
+      },
+      {
+        teacherId: f.teacher._id,
+        subjectId: f.subject._id,
+        categoryId: f.category._id,
+        gradeLevel: "GRADE_6",
+        level: "BEGINNER",
+        status: "APPROVED",
+        createdBy: f.admin._id,
+      },
+    ]);
+
+    // Create a Grade 6 Ngữ văn course & class + assessment
+    const course6 = await Course.create({
+      subjectId: nguVan._id,
+      subjectName: nguVan.name,
+      categoryId: f.category._id,
+      categoryName: f.category.name,
+      title: "Ngữ văn 6 Cơ bản",
+      slug: `ngu-van-6-${Date.now()}`,
+      level: "BEGINNER",
+      gradeLevel: "GRADE_6",
+      status: "ACTIVE",
+      createdBy: f.admin._id,
+    });
+    const cls6 = await Class.create({
+      className: "Ngữ văn 6A",
+      classType: "FREE",
+      price: 0,
+      courseId: course6._id,
+      courseTitle: course6.title,
+      subjectId: nguVan._id,
+      categoryId: f.category._id,
+      gradeLevel: "GRADE_6",
+      teacherId: f.teacher._id,
+      teacherName: "Giáo viên Kiểm tra",
+      status: "IN_PROGRESS",
+      capacity: 20,
+      enrolledCount: 1,
+      startDate: new Date(Date.now() - 2 * 24 * 3600_000),
+      endDate: new Date(Date.now() + 30 * 24 * 3600_000),
+    });
+
+    const session6 = await Session.create({
+      classId: cls6._id,
+      className: cls6.className,
+      teacherId: f.teacher._id,
+      title: "Buổi 1 Ngữ văn 6",
+      sessionNumber: 1,
+      startDatetime: new Date(Date.now() + 3600_000),
+      endDatetime: new Date(Date.now() + 2 * 3600_000),
+      status: "SCHEDULED",
+    });
+
+    const a6Res = await request(app)
+      .post(`/api/teacher/classes/${cls6._id}/assessments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Kiểm tra Ngữ văn 6",
+        assessmentType: "UNIT_QUIZ",
+        sessionId: String(session6._id),
+        openAt: new Date(Date.now() + 60_000).toISOString(),
+        closeAt: new Date(Date.now() + 2 * 3600_000).toISOString(),
+        durationMinutes: 15,
+        maxAttempts: 1,
+      });
+    expect(a6Res.status).toBe(201);
+    const a6Id = a6Res.body.data.id;
+
+    // Assessment detail exposes classGradeLevel & classSubjectName
+    const a6Detail = await request(app)
+      .get(`/api/teacher/assessments/${a6Id}`)
+      .set(auth(f.teacher));
+    expect(a6Detail.status).toBe(200);
+    expect(a6Detail.body.data.classGradeLevel).toBe("GRADE_6");
+    expect(a6Detail.body.data.classSubjectName).toBe("Ngữ văn");
+
+    // 1. Teacher creates questions in authorized grades/subjects
+    const q6Van = await request(app)
+      .post("/api/teacher/question-bank")
+      .set(auth(f.teacher))
+      .send({
+        gradeLevel: "GRADE_6",
+        subjectId: nguVan._id,
+        questionType: "TRUE_FALSE",
+        difficulty: "EASY",
+        prompt: "Thánh Gióng thuộc thể loại truyền thuyết.",
+        correctAnswerKey: "TRUE",
+        suggestedPoints: 5,
+      });
+    expect(q6Van.status).toBe(201);
+    expect(q6Van.body.data.gradeLevel).toBe("GRADE_6");
+    expect(q6Van.body.data.subjectName).toBe("Ngữ văn");
+
+    const q7Van = await request(app)
+      .post("/api/teacher/question-bank")
+      .set(auth(f.teacher))
+      .send({
+        gradeLevel: "GRADE_7",
+        subjectId: nguVan._id,
+        questionType: "TRUE_FALSE",
+        difficulty: "MEDIUM",
+        prompt: "Bài thơ Cảnh khuya do Hồ Chí Minh sáng tác.",
+        correctAnswerKey: "TRUE",
+        suggestedPoints: 5,
+      });
+    expect(q7Van.status).toBe(201);
+
+    const q6Toan = await request(app)
+      .post("/api/teacher/question-bank")
+      .set(auth(f.teacher))
+      .send({
+        gradeLevel: "GRADE_6",
+        subjectId: f.subject._id,
+        questionType: "TRUE_FALSE",
+        difficulty: "EASY",
+        prompt: "Số nguyên tố nhỏ nhất là 2.",
+        correctAnswerKey: "TRUE",
+        suggestedPoints: 5,
+      });
+    expect(q6Toan.status).toBe(201);
+
+    // Unauthorized grade is blocked (403)
+    const unauthGrade = await request(app)
+      .post("/api/teacher/question-bank")
+      .set(auth(f.teacher))
+      .send({
+        gradeLevel: "GRADE_12",
+        subjectId: nguVan._id,
+        questionType: "TRUE_FALSE",
+        difficulty: "EASY",
+        prompt: "Câu hỏi lớp 12 trái phép",
+        correctAnswerKey: "TRUE",
+        suggestedPoints: 2,
+      });
+    expect(unauthGrade.status).toBe(403);
+
+    // Missing gradeLevel/subjectId on new bank question is blocked (400)
+    const missingClassif = await request(app)
+      .post("/api/teacher/question-bank")
+      .set(auth(f.teacher))
+      .send({
+        questionType: "TRUE_FALSE",
+        difficulty: "EASY",
+        prompt: "Thiếu phân loại",
+        correctAnswerKey: "TRUE",
+        suggestedPoints: 2,
+      });
+    expect(missingClassif.status).toBe(400);
+
+    // 2. Legacy unclassified question + another teacher's Grade 6 Ngữ văn question
+    const legacyUnclassified = await TeacherQuestion.create({
+      teacherId: f.teacher._id,
+      gradeLevel: null,
+      subjectId: null,
+      questionType: "TRUE_FALSE",
+      difficulty: "EASY",
+      prompt: "Câu hỏi lịch sử chưa phân loại",
+      options: [{ key: "TRUE", text: "Đúng" }, { key: "FALSE", text: "Sai" }],
+      correctAnswerKey: "TRUE",
+      suggestedPoints: 2,
+    });
+    const otherTeacherQ6 = await TeacherQuestion.create({
+      teacherId: f.teacher2._id,
+      gradeLevel: "GRADE_6",
+      subjectId: nguVan._id,
+      questionType: "TRUE_FALSE",
+      difficulty: "EASY",
+      prompt: "Câu hỏi lớp 6 của giáo viên khác",
+      options: [{ key: "TRUE", text: "Đúng" }, { key: "FALSE", text: "Sai" }],
+      correctAnswerKey: "TRUE",
+      suggestedPoints: 5,
+    });
+
+    // Summary shows folders per grade + unclassifiedCount
+    const summaryRes = await request(app)
+      .get("/api/teacher/question-bank/summary")
+      .set(auth(f.teacher));
+    expect(summaryRes.status).toBe(200);
+    expect(summaryRes.body.data.unclassifiedCount).toBe(1);
+    const folder6 = summaryRes.body.data.gradeFolders.find((g) => g.gradeLevel === "GRADE_6");
+    const folder7 = summaryRes.body.data.gradeFolders.find((g) => g.gradeLevel === "GRADE_7");
+    expect(folder6.count).toBe(2);
+    expect(folder7.count).toBe(1);
+
+    // Filtering by gradeLevel + subjectId + UNCLASSIFIED works
+    const listGrade6Van = await request(app)
+      .get(`/api/teacher/question-bank?gradeLevel=GRADE_6&subjectId=${nguVan._id}`)
+      .set(auth(f.teacher));
+    expect(listGrade6Van.status).toBe(200);
+    expect(listGrade6Van.body.data.items.map((i) => i.id)).toEqual([q6Van.body.data.id]);
+
+    const listUnclassified = await request(app)
+      .get("/api/teacher/question-bank?gradeLevel=UNCLASSIFIED")
+      .set(auth(f.teacher));
+    expect(listUnclassified.status).toBe(200);
+    expect(listUnclassified.body.data.items.map((i) => i.id)).toEqual([String(legacyUnclassified._id)]);
+
+    // 3. Locked Assessment Picker API ignores spoofed gradeLevel/subjectId & returns ONLY Grade 6 Ngữ văn of f.teacher
+    const pickerRes = await request(app)
+      .get(`/api/teacher/question-bank?assessmentId=${a6Id}&gradeLevel=GRADE_7&subjectId=${f.subject._id}`)
+      .set(auth(f.teacher));
+    expect(pickerRes.status).toBe(200);
+    expect(pickerRes.body.data.lockedScope.gradeLevel).toBe("GRADE_6");
+    expect(pickerRes.body.data.items.map((i) => i.id)).toEqual([q6Van.body.data.id]);
+
+    // 4. Direct import-bank API rejects wrong grade, wrong subject, unclassified, and other teacher's questions
+    const impWrongGrade = await request(app)
+      .post(`/api/teacher/assessments/${a6Id}/questions/import-bank`)
+      .set(auth(f.teacher))
+      .send({ items: [{ questionId: q7Van.body.data.id, points: 5 }] });
+    expect(impWrongGrade.status).toBe(400);
+
+    const impWrongSubject = await request(app)
+      .post(`/api/teacher/assessments/${a6Id}/questions/import-bank`)
+      .set(auth(f.teacher))
+      .send({ items: [{ questionId: q6Toan.body.data.id, points: 5 }] });
+    expect(impWrongSubject.status).toBe(400);
+
+    const impUnclassified = await request(app)
+      .post(`/api/teacher/assessments/${a6Id}/questions/import-bank`)
+      .set(auth(f.teacher))
+      .send({ items: [{ questionId: String(legacyUnclassified._id), points: 5 }] });
+    expect(impUnclassified.status).toBe(400);
+
+    const impOtherTeacher = await request(app)
+      .post(`/api/teacher/assessments/${a6Id}/questions/import-bank`)
+      .set(auth(f.teacher))
+      .send({ items: [{ questionId: String(otherTeacherQ6._id), points: 5 }] });
+    expect(impOtherTeacher.status).toBe(403);
+
+    // Valid import succeeds & preserves snapshot after bank edit
+    const impValid = await request(app)
+      .post(`/api/teacher/assessments/${a6Id}/questions/import-bank`)
+      .set(auth(f.teacher))
+      .send({ items: [{ questionId: q6Van.body.data.id, points: 5 }] });
+    expect(impValid.status).toBe(200);
+    expect(impValid.body.data.addedCount).toBe(1);
+
+    await request(app)
+      .patch(`/api/teacher/question-bank/${q6Van.body.data.id}`)
+      .set(auth(f.teacher))
+      .send({ prompt: "Nội dung đã chỉnh sửa trong ngân hàng" });
+    const a6AfterEdit = await request(app)
+      .get(`/api/teacher/assessments/${a6Id}`)
+      .set(auth(f.teacher));
+    expect(a6AfterEdit.body.data.questions[0].prompt).toBe("Thánh Gióng thuộc thể loại truyền thuyết.");
+
+    // 5. Save question from assessment into bank auto-assigns class gradeLevel & subjectId (ignores spoofed grade)
+    const savedFromAssessment = await request(app)
+      .post("/api/teacher/question-bank")
+      .set(auth(f.teacher))
+      .send({
+        assessmentId: a6Id,
+        gradeLevel: "GRADE_7",
+        subjectId: f.subject._id,
+        questionType: "TRUE_FALSE",
+        difficulty: "MEDIUM",
+        prompt: "Câu hỏi lưu từ đề Ngữ văn 6",
+        correctAnswerKey: "FALSE",
+        suggestedPoints: 5,
+      });
+    expect(savedFromAssessment.status).toBe(201);
+    expect(savedFromAssessment.body.data.gradeLevel).toBe("GRADE_6");
+    expect(savedFromAssessment.body.data.subjectId).toBe(String(nguVan._id));
+
+    // 6. Bulk-classify historical unclassified question into Grade 6 Ngữ văn
+    const bulkRes = await request(app)
+      .post("/api/teacher/question-bank/bulk-classify")
+      .set(auth(f.teacher))
+      .send({
+        questionIds: [String(legacyUnclassified._id)],
+        gradeLevel: "GRADE_6",
+        subjectId: nguVan._id,
+      });
+    expect(bulkRes.status).toBe(200);
+    expect(bulkRes.body.data.updatedCount).toBe(1);
+
+    const summaryAfterBulk = await request(app)
+      .get("/api/teacher/question-bank/summary")
+      .set(auth(f.teacher));
+    expect(summaryAfterBulk.body.data.unclassifiedCount).toBe(0);
+  });
+
+  test("FIX 17.1: AI question generation, CSV/XLSX import with per-row errors, idempotent batch commit, and 4-method assessment assembly", async () => {
+    const f = await seedAssessmentFixture();
+    const aiProvider = require("../src/services/aiProvider");
+    const { buildXlsxBuffer } = require("../src/utils/xlsxBuilder");
+
+    // Authorize f.teacher for GRADE_10 + f.subject
+    await TeacherSubjectAuthorization.create({
+      teacherId: f.teacher._id,
+      subjectId: f.subject._id,
+      categoryId: f.category._id,
+      gradeLevel: "GRADE_10",
+      level: "BEGINNER",
+      status: "APPROVED",
+      createdBy: f.admin._id,
+    });
+
+    // Create a DRAFT assessment for f.cls (GRADE_10, f.subject)
+    const aRes = await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assessments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Đề kiểm tra tổng hợp 4 phương thức (FIX 17.1)",
+        assessmentType: "UNIT_QUIZ",
+        sessionId: String(f.session._id),
+        openAt: new Date(Date.now() + 60_000).toISOString(),
+        closeAt: new Date(Date.now() + 2 * 3600_000).toISOString(),
+        durationMinutes: 30,
+        maxAttempts: 2,
+      });
+    expect(aRes.status).toBe(201);
+    const aId = aRes.body.data.id;
+
+    // 1. Method 1: Manual question (2.5 pts)
+    const manualRes = await request(app)
+      .post(`/api/teacher/assessments/${aId}/questions`)
+      .set(auth(f.teacher))
+      .send({
+        questionType: "TRUE_FALSE",
+        difficulty: "EASY",
+        prompt: "Câu 1 thủ công: Hàm số bậc nhất có đồ thị là đường thẳng.",
+        correctAnswerKey: "TRUE",
+        points: 2.5,
+      });
+    expect(manualRes.status).toBe(201);
+
+    // 2. Method 2: From Question Bank (2.5 pts)
+    const bankQ = await request(app)
+      .post("/api/teacher/question-bank")
+      .set(auth(f.teacher))
+      .send({
+        gradeLevel: "GRADE_10",
+        subjectId: f.subject._id,
+        questionType: "TRUE_FALSE",
+        difficulty: "EASY",
+        prompt: "Câu 2 từ ngân hàng: Tập xác định của đa thức là R.",
+        correctAnswerKey: "TRUE",
+        suggestedPoints: 2.5,
+      });
+    expect(bankQ.status).toBe(201);
+    const impBank = await request(app)
+      .post(`/api/teacher/assessments/${aId}/questions/import-bank`)
+      .set(auth(f.teacher))
+      .send({ items: [{ questionId: bankQ.body.data.id, points: 2.5 }] });
+    expect(impBank.status).toBe(200);
+    expect(impBank.body.data.addedCount).toBe(1);
+
+    // 3. Method 3: AI Question Generation (mocked/sandbox -> preview only, never auto-saves/publishes)
+    // Cap > 30 rejected
+    const aiTooMany = await request(app)
+      .post("/api/teacher/question-bank/ai-generate")
+      .set(auth(f.teacher))
+      .send({
+        assessmentId: aId,
+        topic: "Hàm số bậc hai",
+        questionTypes: ["SINGLE_CHOICE"],
+        counts: { easy: 15, medium: 10, hard: 6 },
+      });
+    expect(aiTooMany.status).toBe(400);
+
+    // AI returning malformed data does not corrupt the in-progress assessment
+    const spyBad = jest.spyOn(aiProvider, "generateJson").mockResolvedValueOnce({
+      questions: [{ questionType: "INVALID_TYPE", prompt: "" }],
+    });
+    const aiMalformed = await request(app)
+      .post("/api/teacher/question-bank/ai-generate")
+      .set(auth(f.teacher))
+      .send({
+        assessmentId: aId,
+        topic: "Hàm số bậc hai",
+        questionTypes: ["SINGLE_CHOICE"],
+        counts: { easy: 1, medium: 0, hard: 0 },
+      });
+    spyBad.mockRestore();
+    expect(aiMalformed.status).toBe(502);
+
+    // Existing 2 questions in assessment are untouched
+    const detailAfterAiErr = await request(app)
+      .get(`/api/teacher/assessments/${aId}`)
+      .set(auth(f.teacher));
+    expect(detailAfterAiErr.body.data.questions.length).toBe(2);
+    expect(detailAfterAiErr.body.data.status).toBe("DRAFT");
+
+    // Valid AI generation (SANDBOX mode, locked to GRADE_10 even if client tries GRADE_6)
+    const aiGen = await request(app)
+      .post("/api/teacher/question-bank/ai-generate")
+      .set(auth(f.teacher))
+      .send({
+        assessmentId: aId,
+        gradeLevel: "GRADE_6",
+        topic: "Hàm số bậc hai",
+        questionTypes: ["SINGLE_CHOICE", "SHORT_ANSWER"],
+        counts: { easy: 1, medium: 1, hard: 0 },
+      });
+    expect(aiGen.status).toBe(200);
+    expect(aiGen.body.data.scope.gradeLevel).toBe("GRADE_10");
+    expect(aiGen.body.data.generatedCount).toBe(2);
+    expect(aiGen.body.data.questions.length).toBe(2);
+
+    // Commit 1 AI question (2.5 pts) with saveToBank: true
+    const aiQToCommit = { ...aiGen.body.data.questions[0], suggestedPoints: 2.5 };
+    const commitAi = await request(app)
+      .post("/api/teacher/question-bank/batch-commit")
+      .set(auth(f.teacher))
+      .send({
+        assessmentId: aId,
+        saveToBank: true,
+        questions: [aiQToCommit],
+      });
+    expect(commitAi.status).toBe(200);
+    expect(commitAi.body.data.addedToAssessmentCount).toBe(1);
+    expect(commitAi.body.data.addedToBankCount).toBe(1);
+    expect(commitAi.body.data.gradeLevel).toBe("GRADE_10");
+
+    // Resending the exact same batch-commit request does NOT save duplicates!
+    const commitAiRetry = await request(app)
+      .post("/api/teacher/question-bank/batch-commit")
+      .set(auth(f.teacher))
+      .send({
+        assessmentId: aId,
+        saveToBank: true,
+        questions: [aiQToCommit],
+      });
+    expect(commitAiRetry.status).toBe(200);
+    expect(commitAiRetry.body.data.addedToAssessmentCount).toBe(0);
+    expect(commitAiRetry.body.data.addedToBankCount).toBe(0);
+    expect(commitAiRetry.body.data.skippedDuplicateCount).toBe(1);
+
+    // Cross-teacher cannot commit into f.teacher's assessment (403)
+    const crossCommit = await request(app)
+      .post("/api/teacher/question-bank/batch-commit")
+      .set(auth(f.teacher2))
+      .send({
+        assessmentId: aId,
+        questions: [aiQToCommit],
+      });
+    expect(crossCommit.status).toBe(403);
+
+    // 4. Method 4: Download CSV & XLSX templates + Preview CSV (UTF-8 BOM) with mixed valid/error/HTML/dup rows
+    const tplCsv = await request(app)
+      .get("/api/teacher/question-bank/import-template?format=csv")
+      .set(auth(f.teacher));
+    expect(tplCsv.status).toBe(200);
+    expect(tplCsv.headers["content-type"]).toContain("text/csv");
+
+    const tplXlsx = await request(app)
+      .get("/api/teacher/question-bank/import-template?format=xlsx")
+      .set(auth(f.teacher));
+    expect(tplXlsx.status).toBe(200);
+    expect(tplXlsx.headers["content-type"]).toContain("spreadsheetml");
+
+    const csvContent =
+      "\uFEFFLoại câu hỏi,Nội dung câu hỏi,Đáp án A,Đáp án B,Đáp án C,Đáp án D,Đáp án đúng,Lời giải,Độ khó,Điểm gợi ý\r\n" +
+      "SINGLE_CHOICE,Câu 4 từ CSV: Đỉnh parabol y = x^2 ở đâu?,(0;0),(1;1),(0;1),(1;0),A,Đỉnh ở gốc tọa độ,EASY,2.5\r\n" +
+      "SINGLE_CHOICE,Câu 4 từ CSV: Đỉnh parabol y = x^2 ở đâu?,(0;0),(1;1),,,A,Trùng dòng trên,EASY,1\r\n" +
+      "SINGLE_CHOICE,Câu lỗi thiếu đáp án đúng,A1,B1,,,Z,Sai đáp án,HARD,1\r\n" +
+      "TRUE_FALSE,<script>alert(1)</script> Nội dung XSS,,,,,TRUE,Nguy hiểm,EASY,1\r\n" +
+      "SHORT_ANSWER,Câu tự luận hợp lệ không cần A-D,,,,,Nêu định nghĩa và ví dụ,Gợi ý chấm,MEDIUM,1\r\n" +
+      "TRUE_FALSE,Câu lỗi độ khó,,,,,TRUE,Giải thích,SUPER_HARD,1\r\n";
+
+    const csvPreview = await request(app)
+      .post("/api/teacher/question-bank/import-preview")
+      .set(auth(f.teacher))
+      .field("assessmentId", aId)
+      .attach("file", Buffer.from(csvContent, "utf8"), "cau-hoi.csv");
+    expect(csvPreview.status).toBe(200);
+    expect(csvPreview.body.data.totalRows).toBe(6);
+    expect(csvPreview.body.data.validCount).toBe(2);
+    expect(csvPreview.body.data.errorCount).toBe(4);
+    expect(csvPreview.body.data.duplicateCount).toBe(1);
+    expect(csvPreview.body.data.errors.map((e) => e.rowNumber)).toEqual([3, 4, 5, 7]);
+
+    // XLSX preview works using buildXlsxBuffer
+    const xlsxBuf = buildXlsxBuffer("CauHoi", [
+      ["Loại câu hỏi", "Nội dung câu hỏi", "Đáp án A", "Đáp án B", "Đáp án C", "Đáp án D", "Đáp án đúng", "Lời giải", "Độ khó", "Điểm gợi ý"],
+      ["SINGLE_CHOICE", "Câu 4 từ XLSX: Giá trị lớn nhất của -x^2 là?", "0", "1", "-1", "2", "A", "Vì -x^2 <= 0", "EASY", 2.5],
+    ]);
+    const xlsxPreview = await request(app)
+      .post("/api/teacher/question-bank/import-preview")
+      .set(auth(f.teacher))
+      .field("assessmentId", aId)
+      .attach("file", xlsxBuf, "cau-hoi.xlsx");
+    expect(xlsxPreview.status).toBe(200);
+    expect(xlsxPreview.body.data.validCount).toBe(1);
+    expect(xlsxPreview.body.data.errorCount).toBe(0);
+
+    // Reject unsupported file extension (.xlsm)
+    const badExt = await request(app)
+      .post("/api/teacher/question-bank/import-preview")
+      .set(auth(f.teacher))
+      .field("assessmentId", aId)
+      .attach("file", Buffer.from("fake"), "macro.xlsm");
+    expect(badExt.status).toBe(400);
+
+    // Commit the 1 valid XLSX question (2.5 pts) -> total becomes 2.5 + 2.5 + 2.5 + 2.5 = 10 pts!
+    const commitXlsx = await request(app)
+      .post("/api/teacher/question-bank/batch-commit")
+      .set(auth(f.teacher))
+      .send({
+        assessmentId: aId,
+        saveToBank: true,
+        questions: xlsxPreview.body.data.validQuestions,
+      });
+    expect(commitXlsx.status).toBe(200);
+    expect(commitXlsx.body.data.addedToAssessmentCount).toBe(1);
+    expect(commitXlsx.body.data.totalPoints).toBe(10);
+    expect(commitXlsx.body.data.questionCount).toBe(4);
+
+    // Still DRAFT (never auto-published), now publishes cleanly with exact 10 points!
+    const detailBeforePub = await request(app)
+      .get(`/api/teacher/assessments/${aId}`)
+      .set(auth(f.teacher));
+    expect(detailBeforePub.body.data.status).toBe("DRAFT");
+
+    const pubRes = await request(app)
+      .post(`/api/teacher/assessments/${aId}/publish`)
+      .set(auth(f.teacher))
+      .send({ action: "PUBLISH" });
+    expect(pubRes.status).toBe(200);
+    expect(pubRes.body.data.status).toBe("PUBLISHED");
+  });
+
+  test("FIX 17.2: Blocks course-wide assessment creation, requires valid sessionId in class, preserves historical course-wide assessments", async () => {
+    const f = await seedAssessmentFixture();
+    const baseWindow = {
+      openAt: new Date(Date.now() + 60_000).toISOString(),
+      closeAt: new Date(Date.now() + 2 * 3600_000).toISOString(),
+      durationMinutes: 30,
+      maxAttempts: 1,
+    };
+
+    // 1. Creating assessment without sessionId or with null/empty sessionId is rejected (400)
+    for (const badSession of [undefined, null, ""]) {
+      const payload = { title: "Kiểm tra toàn khóa", assessmentType: "FINAL_EXAM", ...baseWindow };
+      if (badSession !== undefined) payload.sessionId = badSession;
+      const res = await request(app)
+        .post(`/api/teacher/classes/${f.cls._id}/assessments`)
+        .set(auth(f.teacher))
+        .send(payload);
+      expect(res.status).toBe(400);
+    }
+
+    // 2. Creating assessment with a sessionId belonging to another class is rejected (400)
+    const otherSession = await Session.create({
+      classId: new mongoose.Types.ObjectId(),
+      className: "Lớp khác",
+      teacherId: f.teacher._id,
+      title: "Buổi của lớp khác",
+      sessionNumber: 1,
+      startDatetime: new Date(Date.now() + 3600_000),
+      endDatetime: new Date(Date.now() + 2 * 3600_000),
+      status: "SCHEDULED",
+    });
+    const wrongClassSession = await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assessments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Sai lớp",
+        assessmentType: "FINAL_EXAM",
+        sessionId: String(otherSession._id),
+        ...baseWindow,
+      });
+    expect(wrongClassSession.status).toBe(400);
+
+    // 3. Creating FINAL_EXAM inside a valid session of the class succeeds (201)
+    const validSessionExam = await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assessments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Kiểm tra cuối khóa (tại buổi học)",
+        assessmentType: "FINAL_EXAM",
+        sessionId: String(f.session._id),
+        ...baseWindow,
+      });
+    expect(validSessionExam.status).toBe(201);
+    expect(validSessionExam.body.data.sessionId).toBe(String(f.session._id));
+
+    // Detaching sessionId on update is blocked (400)
+    const detachRes = await request(app)
+      .patch(`/api/teacher/assessments/${validSessionExam.body.data.id}`)
+      .set(auth(f.teacher))
+      .send({ sessionId: null });
+    expect(detachRes.status).toBe(400);
+
+    // 4. Historical course-wide assessment (sessionId: null already in DB) is preserved in class overview & editable
+    const legacy = await Assessment.create({
+      classId: f.cls._id,
+      courseId: f.course._id,
+      teacherId: f.teacher._id,
+      sessionId: null,
+      assessmentType: "FINAL_EXAM",
+      title: "Đề toàn khóa lịch sử",
+      openAt: new Date(Date.now() + 60_000),
+      closeAt: new Date(Date.now() + 2 * 3600_000),
+      durationMinutes: 45,
+      maxAttempts: 1,
+      status: "PUBLISHED",
+      totalPoints: 10,
+      questionCount: 1,
+    });
+    const overview = await request(app)
+      .get(`/api/teacher/classes/${f.cls._id}/assessments`)
+      .set(auth(f.teacher));
+    expect(overview.status).toBe(200);
+    const legacyItem = overview.body.data.items.find((i) => i.id === String(legacy._id));
+    expect(legacyItem).toBeTruthy();
+    expect(legacyItem.sessionId).toBeNull();
   });
 });

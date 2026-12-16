@@ -12,8 +12,6 @@ import {
   MessageOutlined,
   DownOutlined,
   GiftOutlined,
-  FileSearchOutlined,
-  SafetyCertificateOutlined,
 } from "@ant-design/icons";
 import { useAuthStore } from "../../stores/auth.store";
 import { logoutUser } from "../../services/auth.service";
@@ -181,20 +179,8 @@ export default function StudentLayout() {
 
             {[
               {
-                to: ROUTES.STUDENT.SCHOLARSHIP_EXPLORE,
-                label: "Tìm học bổng",
-                icon: <SafetyCertificateOutlined className="text-sm" />,
-                active: location.pathname.startsWith(ROUTES.STUDENT.SCHOLARSHIP_EXPLORE),
-              },
-              {
-                to: ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS,
-                label: "Hồ sơ của tôi",
-                icon: <FileSearchOutlined className="text-sm" />,
-                active: location.pathname === ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS,
-              },
-              {
                 to: ROUTES.STUDENT.SCHOLARSHIPS,
-                label: "Học bổng đã nhận",
+                label: "Học bổng của tôi",
                 icon: <GiftOutlined className="text-sm" />,
                 active: location.pathname === ROUTES.STUDENT.SCHOLARSHIPS,
               },
@@ -285,8 +271,6 @@ export default function StudentLayout() {
               <Link to={`${ROUTES.STUDENT.LEARNING}?view=results`} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Kết quả học tập</Link>
               <Link to={ROUTES.STUDENT.FAMILY} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Gia đình</Link>
               <Link to={ROUTES.STUDENT.ENROLLMENTS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Đăng ký & Thanh toán lớp</Link>
-              <Link to={ROUTES.STUDENT.SCHOLARSHIP_EXPLORE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tìm học bổng</Link>
-              <Link to={ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Hồ sơ học bổng</Link>
               <Link to={ROUTES.STUDENT.SCHOLARSHIPS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Học bổng của tôi</Link>
               <Link to={ROUTES.STUDENT.PAYMENTS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Thanh toán & Hoàn tiền</Link>
               <Link to={ROUTES.STUDENT.MESSAGES} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tin nhắn</Link>

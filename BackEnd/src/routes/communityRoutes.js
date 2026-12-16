@@ -6,6 +6,7 @@ const requireRole = require("../middlewares/requireRole");
 const { singleFile } = require("../middlewares/upload");
 const rateLimit = require("../middlewares/rateLimit");
 const { requirePermission } = require("../services/rolePermissionService");
+const { requireVerifierOrg } = require("../middlewares/verifierOrgMiddleware");
 
 const router = express.Router();
 const admin = [authMiddleware, requireRole("ADMIN")];
@@ -23,10 +24,15 @@ router.post("/me/avatar", authMiddleware, rateLimit.uploads, singleFile, control
 router.post("/me/password", authMiddleware, rateLimit.changePassword, controller.changeMyPassword);
 
 const parentMessaging = requirePermission("parent.messaging");
-const messaging = [authMiddleware, (req, res, next) =>
-  req.user.role === "PARENT" ? parentMessaging(req, res, next) : next()];
+const schoolMessaging = requireVerifierOrg({ requireManager: true });
+const messaging = [authMiddleware, (req, res, next) => {
+  if (req.user.role === "PARENT") return parentMessaging(req, res, next);
+  if (req.user.role === "VERIFIER") return schoolMessaging(req, res, next);
+  return next();
+}];
 router.get("/conversations", messaging, controller.listMyConversations);
 router.post("/conversations", messaging, controller.openConversation);
+router.post("/conversations/school-support", messaging, requireRole("VERIFIER"), controller.openSchoolSupport);
 router.get("/conversations/:id", messaging, controller.getConversation);
 router.get("/conversations/:id/messages", messaging, controller.listMessages);
 router.post("/conversations/:id/messages", messaging, rateLimit.messages, controller.sendMessage);

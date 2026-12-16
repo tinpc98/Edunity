@@ -59,7 +59,7 @@ export default function PaymentSuccessPage() {
           }
           description="Hệ thống không xác nhận thanh toán qua tham số đường dẫn (URL). Vui lòng kiểm tra trạng thái thực tế trong danh sách đơn đăng ký hoặc lịch sử đóng góp của bạn."
           onBack={() =>
-            navigate(isSponsorRoute ? ROUTES.SPONSOR.CONTRIBUTIONS : tuitionHome)
+            navigate(isSponsorRoute ? ROUTES.CAMPAIGNS : tuitionHome)
           }
           backLabel={isSponsorRoute ? "Về lịch sử tài trợ" : "Về đơn đăng ký của tôi"}
         />
@@ -89,7 +89,7 @@ export default function PaymentSuccessPage() {
           onRetry={() => refetch()}
           retryLoading={isFetching}
           onBack={() =>
-            navigate(isSponsorRoute ? ROUTES.SPONSOR.CONTRIBUTIONS : tuitionHome)
+            navigate(isSponsorRoute ? ROUTES.CAMPAIGNS : tuitionHome)
           }
           backLabel={isSponsorRoute ? "Về lịch sử tài trợ" : "Về đơn đăng ký của tôi"}
         />
@@ -172,7 +172,7 @@ export default function PaymentSuccessPage() {
               ? () => navigate((isParent ? ROUTES.PARENT.CHECKOUT : ROUTES.CHECKOUT)
                 .replace(":enrollmentId", encodeURIComponent(payment.enrollmentId!)))
               : purpose === "DONATION"
-              ? () => navigate(ROUTES.SPONSOR.CONTRIBUTIONS)
+              ? () => navigate(ROUTES.CAMPAIGNS)
               : undefined
           }
           primaryActionLabel={
@@ -200,7 +200,7 @@ export default function PaymentSuccessPage() {
           onClick={() =>
             navigate(
               purpose === "DONATION"
-                ? ROUTES.SPONSOR.CONTRIBUTIONS
+                ? ROUTES.CAMPAIGNS
                 : tuitionHome
             )
           }

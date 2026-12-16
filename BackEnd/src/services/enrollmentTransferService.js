@@ -33,7 +33,7 @@ const {
 const { notify, notifyAdmins } = require("./notificationService");
 const { notifyLinkedParents, assertLinkedChild } = require("./familyLinkService");
 const { releaseReservation } = require("./reservationService");
-const { isClassInCampaignScope } = require("./scholarshipPaymentService");
+const { isScholarshipAllowedForClass } = require("./scholarshipPaymentService");
 const { createTeacherEarning } = require("./settlementService");
 const {
   confirmedTuition,
@@ -98,7 +98,7 @@ const resolveSourceFinancials = async (enrollment, session = null) => {
   const activeUsages = await ScholarshipUsage.find({
     enrollmentId: enrollment._id,
     status: "CONFIRMED",
-    isReverted: false,
+    isReverted: { $ne: true },
   })
     .session(session || null)
     .lean();
@@ -213,7 +213,7 @@ const validateScholarshipForTargetClass = async (usages, targetClass, session) =
       throw new AppError("Học bổng đã bị thu hồi, không thể chuyển sang lớp học mới.", "SCHOLARSHIP_REVOKED", 409);
     }
     const campaign = await ScholarshipCampaign.findById(scholarship.campaignId).session(session || null).lean();
-    if (!campaign || (scholarship.benefitScope !== "ALL_COURSES" && !isClassInCampaignScope(campaign, targetClass))) {
+    if (!isScholarshipAllowedForClass(scholarship, campaign, targetClass)) {
       throw new AppError(
         "Lớp học đích nằm ngoài phạm vi áp dụng của học bổng đã sử dụng.",
         "CLASS_OUT_OF_SCHOLARSHIP_SCOPE",
@@ -315,7 +315,7 @@ const getTransferOptions = async (studentId, enrollmentId, now = new Date()) => 
 
         let scopeOk = true;
         for (const { scholarship, campaign } of activeScholarshipRecords) {
-          if (!campaign || (scholarship.benefitScope !== "ALL_COURSES" && !isClassInCampaignScope(campaign, candidate))) {
+          if (!isScholarshipAllowedForClass(scholarship, campaign, candidate)) {
             scopeOk = false;
             break;
           }
@@ -723,7 +723,7 @@ const confirmTransfer = async (
       // Re-link active CONFIRMED ScholarshipUsage without losing history or reverting/re-consuming expired credits
       for (const usage of fin.activeUsages) {
         await ScholarshipUsage.updateOne(
-          { _id: usage._id, status: "CONFIRMED", isReverted: false },
+          { _id: usage._id, status: "CONFIRMED", isReverted: { $ne: true } },
           {
             $set: {
               enrollmentId: targetEnrollment._id,

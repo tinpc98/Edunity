@@ -16,6 +16,7 @@ exports.changeMyPassword = handle((req) =>
 
 // Messaging (1-1 Direct)
 exports.openConversation = handle((req) => messaging.openConversation(req.user, body(req)));
+exports.openSchoolSupport = handle((req) => messaging.openSchoolSupport(req.user.id));
 exports.listMyConversations = handle((req) => messaging.listMyConversations(req.user.id, parsePaging(req.query)));
 exports.getConversation = handle((req) => messaging.detail(req.user.id, req.params.id));
 exports.listMessages = handle((req) => messaging.listMessages(req.user.id, req.params.id, req.query));

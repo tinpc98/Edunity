@@ -26,6 +26,12 @@ export const campaignKeys = {
 };
 
 export const campaignService = {
+  async uploadCover(file: File): Promise<{ url: string; path: string }> {
+    const body = new FormData();
+    body.append("purpose", "CAMPAIGN_COVER");
+    body.append("file", file);
+    return apiClient("/uploads/public", { method: "POST", body });
+  },
   /**
    * Public: List published campaigns (OPEN_FOR_FUNDING by default, or CLOSED).
    * GET /api/campaigns?page=...&pageSize=...&status=...

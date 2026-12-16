@@ -125,6 +125,8 @@ const scholarshipCampaignSchema = new Schema(
     },
     title: { type: String, required: true, trim: true },
     description: String,
+    targetAudience: { type: String, trim: true },
+    coverImagePath: { type: String, default: null },
     eligibilityCriteria: String,
     scope: scopeSchema,
     documentChecklist: { type: [checklistItemSchema], default: [] },
@@ -154,12 +156,15 @@ const scholarshipCampaignSchema = new Schema(
           {
             organizationId: { type: Schema.Types.ObjectId, ref: "VerificationOrganization", required: true },
             quota: { type: Number, required: true, min: 0 },
+            reclaimedSlots: { type: Number, min: 0, default: 0 },
+            reclaimedAt: { type: Date, default: null },
           },
           { _id: false }
         ),
       ],
       default: [],
     },
+    reallocatedReturnedSlots: { type: Number, min: 0, default: 0 },
     awardAmountPerStudent: { type: Schema.Types.Decimal128, default: 2000000, required: true }, // BR-36
 
     fundingStart: Date,

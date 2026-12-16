@@ -1,10 +1,13 @@
 const { VerificationOrganizationMember, VerificationOrganization } = require("../models");
 const { AppError, FORBIDDEN, NOT_FOUND } = require("../utils/errors");
 
+const STAFF_RETIRED_MESSAGE =
+  "Vai trò chuyên viên không còn được sử dụng trong quy trình học bổng mới. Vui lòng liên hệ quản trị viên.";
+
 /**
- * Middleware ensuring current user is a VERIFIER and active member of an ACTIVE VerificationOrganization.
+ * Middleware ensuring current user is a VERIFIER and active MANAGER of an ACTIVE VerificationOrganization.
  * Options:
- * - requireManager: boolean (requires memberRole === "MANAGER")
+ * - requireManager: boolean (kept for backward compatibility; STAFF is retired across all new scholarship flows)
  * - allowSuspendedOrg: boolean (default false. If true, allows minimal read-only access when org is SUSPENDED)
  */
 const requireVerifierOrg = ({ requireManager = false, allowSuspendedOrg = false } = {}) => {
@@ -17,10 +20,14 @@ const requireVerifierOrg = ({ requireManager = false, allowSuspendedOrg = false 
       const member = await VerificationOrganizationMember.findOne({
         userId: req.user.id,
         isDeleted: { $ne: true },
-      });
+      }).sort({ createdAt: -1 });
 
       if (!member) {
         throw FORBIDDEN("Không tìm thấy thông tin thành viên đối tác xác minh");
+      }
+
+      if (member.memberRole === "STAFF") {
+        throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 403);
       }
 
       if (member.status === "REVOKED") {
@@ -61,7 +68,7 @@ const requireVerifierOrg = ({ requireManager = false, allowSuspendedOrg = false 
       }
 
       if (requireManager && member.memberRole !== "MANAGER") {
-        throw FORBIDDEN("Chỉ Trưởng nhóm xác minh (MANAGER) mới có quyền truy cập danh sách nhân sự");
+        throw FORBIDDEN("Chỉ người quản lý đơn vị (MANAGER) mới có quyền thực hiện thao tác này");
       }
 
       req.verifierMember = member;
@@ -75,4 +82,5 @@ const requireVerifierOrg = ({ requireManager = false, allowSuspendedOrg = false 
 
 module.exports = {
   requireVerifierOrg,
+  STAFF_RETIRED_MESSAGE,
 };

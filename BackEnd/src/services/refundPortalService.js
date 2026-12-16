@@ -118,9 +118,11 @@ const transferAction = async (adminId, refundId, body) => {
   return mongoose.connection.transaction(async (session) => {
     const current = await RefundCase.findById(idOf(refundId)).session(session).lean();
     if (!current) throw missing();
-    if (current.purpose === "TUITION" && start && (!current.sourceAccountVerifiedAt || !current.beneficiaryBankAccount?.bankId ||
+    if ((current.purpose === "TUITION" || current.sourceAccountRequired) && start &&
+        (!current.sourceAccountVerifiedAt || !current.beneficiaryBankAccount?.bankId ||
       !current.beneficiaryBankAccount.accountNumber)) {
-      throw new AppError("Cần xác minh tài khoản chuyển tiền gốc.", "TUITION_REFUND_SOURCE_REQUIRED", 409);
+      throw new AppError("Cần xác minh tài khoản chuyển tiền gốc.",
+        current.purpose === "DONATION" ? "DONATION_REFUND_SOURCE_REQUIRED" : "TUITION_REFUND_SOURCE_REQUIRED", 409);
     }
     if (current.sourceAccountRequired && !start && (body.transferAttemptId !== current.transferAttemptId || !current.transferAttemptId ||
       !checkReference || checkReference.length > 120 ||
@@ -145,7 +147,7 @@ const transferAction = async (adminId, refundId, body) => {
         actorId: adminId, actorRole: "ADMIN", note: checkReference ? `${checkReference} · ${note}` : note, timestamp: new Date() } },
     }, { session, returnDocument: "after" });
     if (!refund) throw new AppError("Hồ sơ đang đối soát hoặc cần một Admin khác xác nhận xử lý lại.", "INVALID_STATUS", 409);
-    if (failed) await notify(refund.recipientUserId, "Chuyển khoản hoàn tiền cần xử lý lại",
+    if (failed && refund.recipientUserId) await notify(refund.recipientUserId, "Chuyển khoản hoàn tiền cần xử lý lại",
       `Hồ sơ #${refund.caseNumber} vẫn đang được xử lý. Bạn có thể theo dõi trạng thái trong Thanh toán & Hoàn tiền.`,
       "REFUND_TRANSFER_FAILED", { session, throwOnError: true, dedupeKey: `transfer-failed:${refund._id}:${refund.updatedAt.getTime()}` });
     return { id: refund._id, status: refund.status, transferAttemptId: refund.transferAttemptId };

@@ -15,8 +15,6 @@ import {
 import {
   DashboardOutlined,
   BankOutlined,
-  TeamOutlined,
-  ProfileOutlined,
   UserOutlined,
   LogoutOutlined,
   MenuUnfoldOutlined,
@@ -25,6 +23,10 @@ import {
   LockOutlined,
   DownOutlined,
   SolutionOutlined,
+  FolderOpenOutlined,
+  GiftOutlined,
+  MailOutlined,
+  BellOutlined,
 } from "@ant-design/icons";
 import { adminThemeConfig } from "./admin/adminTheme";
 import { useAuthStore } from "../../stores/auth.store";
@@ -45,27 +47,7 @@ function resolveSelectedMenuKey(pathname: string): string {
   if (pathname === ROUTES.VERIFIER.HOME || pathname === ROUTES.VERIFIER.DASHBOARD) {
     return ROUTES.VERIFIER.HOME;
   }
-  if (pathname.startsWith(ROUTES.VERIFIER.NOMINATIONS)) {
-    return ROUTES.VERIFIER.NOMINATIONS;
-  }
-  if (
-    pathname.startsWith(ROUTES.VERIFIER.SCHOLARSHIP_APPLICATIONS) ||
-    pathname.startsWith("/verifier/applications") ||
-    pathname.startsWith(ROUTES.VERIFIER.REVIEWS) ||
-    pathname.startsWith(ROUTES.VERIFIER.BATCHES)
-  ) {
-    return ROUTES.VERIFIER.SCHOLARSHIP_APPLICATIONS;
-  }
-  if (pathname.startsWith(ROUTES.VERIFIER.MEMBERS)) {
-    return ROUTES.VERIFIER.MEMBERS;
-  }
-  if (pathname.startsWith(ROUTES.VERIFIER.ORGANIZATION)) {
-    return ROUTES.VERIFIER.ORGANIZATION;
-  }
-  if (pathname.startsWith(ROUTES.VERIFIER.PROFILE)) {
-    return ROUTES.VERIFIER.PROFILE;
-  }
-  return ROUTES.VERIFIER.HOME;
+  return pathname.replace(/\/$/, "");
 }
 
 export default function VerifierLayout() {
@@ -106,17 +88,22 @@ export default function VerifierLayout() {
     }
   }, [isAuthenticated, user, navigate, location.pathname]);
 
-  const { data: verifierInfo } = useQuery({
+  const { data: verifierInfo, error: verifierMeError } = useQuery({
     queryKey: verificationOrgKeys.verifierMe(),
     queryFn: () => verificationOrganizationService.getVerifierMe(),
     enabled: Boolean(isAuthenticated && (user?.role === "VERIFIER" || user?.role === "ADMIN")),
+    retry: false,
   });
+
+  const isStaffRetired =
+    (verifierMeError as any)?.code === "VERIFIER_STAFF_RETIRED" ||
+    (verifierMeError as any)?.response?.data?.code === "VERIFIER_STAFF_RETIRED" ||
+    verifierInfo?.member?.memberRole === "STAFF";
 
   const org = verifierInfo?.organization;
   const member = verifierInfo?.member;
   const verifierUser = verifierInfo?.user;
   const isSuspended = verifierInfo?.isOrgSuspended || org?.status === "SUSPENDED";
-  const isManager = member?.memberRole === "MANAGER" || user?.role === "ADMIN";
   const roleBadge = member?.memberRole ? ROLE_BADGE_MAP[member.memberRole] : null;
   const displayName =
     verifierUser?.verifierProfile?.fullName || user?.fullName || user?.email || "Cán bộ xác minh";
@@ -124,68 +111,18 @@ export default function VerifierLayout() {
     member?.position || verifierUser?.verifierProfile?.position || roleBadge?.label || "Cán bộ xác minh";
   const selectedKey = resolveSelectedMenuKey(location.pathname);
 
-  const menuItems = useMemo(() => {
-    const unitChildren = [
-      ...(isManager
-        ? [
-            {
-              key: ROUTES.VERIFIER.MEMBERS,
-              icon: <TeamOutlined className="text-[17px]" />,
-              label: <Link to={ROUTES.VERIFIER.MEMBERS}>Nhân sự đơn vị</Link>,
-            },
-          ]
-        : []),
-      {
-        key: ROUTES.VERIFIER.ORGANIZATION,
-        icon: <BankOutlined className="text-[17px]" />,
-        label: <Link to={ROUTES.VERIFIER.ORGANIZATION}>Thông tin tổ chức</Link>,
-      },
-    ];
-
-    return [
-      {
-        key: ROUTES.VERIFIER.HOME,
-        icon: <DashboardOutlined className="text-[17px]" />,
-        label: <Link to={ROUTES.VERIFIER.HOME}>Tổng quan</Link>,
-      },
-      ...(canUseDossiers ? [{
-        type: "group" as const,
-        label: collapsed ? "" : "QUẢN LÝ HỒ SƠ",
-        children: [
-          {
-            key: ROUTES.VERIFIER.NOMINATIONS,
-            icon: <SolutionOutlined className="text-[17px]" />,
-            label: <Link to={ROUTES.VERIFIER.NOMINATIONS}>Đề cử học bổng</Link>,
-          },
-          {
-            key: ROUTES.VERIFIER.SCHOLARSHIP_APPLICATIONS,
-            icon: <ProfileOutlined className="text-[17px]" />,
-            label: (
-              <Link to={ROUTES.VERIFIER.SCHOLARSHIP_APPLICATIONS}>
-                Hồ sơ học bổng
-              </Link>
-            ),
-          },
-        ],
-      }] : []),
-      {
-        type: "group" as const,
-        label: collapsed ? "" : "QUẢN LÝ ĐƠN VỊ",
-        children: unitChildren,
-      },
-      {
-        type: "group" as const,
-        label: collapsed ? "" : "TÀI KHOẢN",
-        children: [
-          {
-            key: ROUTES.VERIFIER.PROFILE,
-            icon: <UserOutlined className="text-[17px]" />,
-            label: <Link to={ROUTES.VERIFIER.PROFILE}>Hồ sơ cá nhân</Link>,
-          },
-        ],
-      },
-    ];
-  }, [isManager, collapsed, canUseDossiers]);
+  const menuItems = useMemo(() => [
+    { key: ROUTES.VERIFIER.HOME, icon: <DashboardOutlined />, label: <Link to={ROUTES.VERIFIER.HOME}>Tổng quan</Link> },
+    ...(canUseDossiers ? [
+      { key: ROUTES.VERIFIER.CAMPAIGNS, icon: <FolderOpenOutlined />, label: <Link to={ROUTES.VERIFIER.CAMPAIGNS}>Chiến dịch được phân bổ</Link> },
+      { key: ROUTES.VERIFIER.NOMINATIONS, icon: <SolutionOutlined />, label: <Link to={ROUTES.VERIFIER.NOMINATIONS}>Danh sách học sinh đề cử</Link> },
+      { key: ROUTES.VERIFIER.AWARD_RESULTS, icon: <GiftOutlined />, label: <Link to={ROUTES.VERIFIER.AWARD_RESULTS}>Kết quả cấp học bổng</Link> },
+    ] : []),
+    { key: ROUTES.VERIFIER.MESSAGES, icon: <MailOutlined />, label: <Link to={ROUTES.VERIFIER.MESSAGES}>Hộp thư</Link> },
+    { key: ROUTES.VERIFIER.NOTIFICATIONS, icon: <BellOutlined />, label: <Link to={ROUTES.VERIFIER.NOTIFICATIONS}>Thông báo</Link> },
+    { key: ROUTES.VERIFIER.ORGANIZATION, icon: <BankOutlined />, label: <Link to={ROUTES.VERIFIER.ORGANIZATION}>Thông tin nhà trường</Link> },
+    { key: ROUTES.VERIFIER.PROFILE, icon: <UserOutlined />, label: <Link to={ROUTES.VERIFIER.PROFILE}>Tài khoản cá nhân</Link> },
+  ], [canUseDossiers]);
 
   if (!isAuthenticated || !user || (user.role !== "VERIFIER" && user.role !== "ADMIN")) {
     return null;
@@ -414,7 +351,24 @@ export default function VerifierLayout() {
 
           {/* Main Page Content */}
           <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto overflow-x-hidden">
-            <Outlet />
+            {isStaffRetired ? (
+              <div className="max-w-xl mx-auto mt-10">
+                <Alert
+                  type="warning"
+                  showIcon
+                  className="rounded-2xl"
+                  title="Quyền truy cập đã ngừng sử dụng"
+                  description="Vai trò chuyên viên không còn được sử dụng trong quy trình học bổng mới. Vui lòng liên hệ quản trị viên."
+                  action={
+                    <Button type="primary" danger onClick={handleLogout} className="rounded-lg">
+                      Đăng xuất
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <Outlet />
+            )}
           </main>
         </div>
       </div>

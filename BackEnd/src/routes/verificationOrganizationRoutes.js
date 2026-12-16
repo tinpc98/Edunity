@@ -36,9 +36,10 @@ router.delete("/admin/verification-organizations/:id/scopes/:scopeId", controlle
 router.post("/admin/verification-organizations/:id/documents", controller.addDocument);
 router.post("/admin/verification-organizations/:id/documents/:docId/verify", controller.verifyDocument);
 
-// Members
+// Members (Single MANAGER model per organization)
 router.get("/admin/verification-organizations/:id/members", controller.listMembers);
 router.post("/admin/verification-organizations/:id/members/invite", controller.inviteMember);
+router.post("/admin/verification-organizations/:id/manager/replace", controller.replaceManager);
 router.post("/admin/verification-organizations/:id/members/:memberId/resend", controller.resendInvitation);
 router.put("/admin/verification-organizations/:id/members/:memberId/role", controller.updateMemberRole);
 router.post("/admin/verification-organizations/:id/members/:memberId/suspend", controller.suspendMember);

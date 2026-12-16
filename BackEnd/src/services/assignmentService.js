@@ -494,6 +494,10 @@ const createAssignment = async (teacherId, classId, body = {}) => {
     throw validationError("Số lần nộp tối đa phải là số nguyên dương hoặc để trống (không giới hạn).");
   }
 
+  if (body.sessionId === undefined || body.sessionId === null || String(body.sessionId).trim() === "") {
+    throw validationError("Vui lòng chọn buổi học (sessionId) khi tạo bài tập. Không hỗ trợ tạo bài tập toàn khóa.");
+  }
+
   const links = await validateAcademicLinks(cls, body);
   const attachments = (await sanitizeAttachments(teacherId, "ASSIGNMENT_ATTACHMENT", body.attachments)) || [];
 
@@ -597,6 +601,9 @@ const updateAssignment = async (teacherId, assignmentId, body = {}) => {
 
   const links = await validateAcademicLinks(cls, body);
   if (links.sessionId !== undefined) {
+    if (links.sessionId === null && assignment.sessionId) {
+      throw validationError("Không thể gỡ buổi học của bài tập để chuyển thành bài tập toàn khóa.");
+    }
     assignment.sessionId = links.sessionId;
     if (!assignment.originalSessionId && links.sessionId) assignment.originalSessionId = links.sessionId;
   }

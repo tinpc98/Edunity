@@ -251,7 +251,7 @@ export const VERIFICATION_ORG_STATUS_CONFIG: Record<
 };
 
 export const VERIFICATION_MEMBER_ROLE_LABELS: Record<VerificationMemberRole, { label: string; color: string }> = {
-  MANAGER: { label: "Trưởng nhóm xác minh", color: "purple" },
+  MANAGER: { label: "Người phụ trách nhà trường", color: "purple" },
   STAFF: { label: "Chuyên viên xác minh", color: "blue" },
 };
 

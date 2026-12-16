@@ -40,6 +40,8 @@ const taskLabels: Record<LearningTask["state"], string> = {
 };
 const levelLabels: Record<RatingLevel, string> = {
   GOOD: "Tốt", ACHIEVED: "Đạt", PARTIAL: "Đạt một phần", NOT_ACHIEVED: "Chưa đạt", NOT_EVALUATED: "Chưa đánh giá",
+  VERY_GOOD: "Rất tốt", GOOD_UNDERSTANDING: "Tiếp thu tốt", AVERAGE: "Trung bình", NEEDS_CONSOLIDATION: "Cần củng cố", NEEDS_SUPPORT: "Cần hỗ trợ",
+  VERY_ACTIVE: "Rất tích cực", ACTIVE: "Tích cực", MEETS_REQUIREMENTS: "Đạt yêu cầu", NEEDS_IMPROVEMENT: "Cần cải thiện", NEEDS_MORE_PRACTICE: "Cần rèn luyện",
 };
 const trendLabels: Record<RatingSeries["trend"], string> = {
   IMPROVING: "Có tiến bộ", STABLE: "Ổn định", NEEDS_ATTENTION: "Cần theo dõi", INSUFFICIENT_DATA: "Chưa đủ mẫu để nhận định xu hướng",
@@ -118,6 +120,17 @@ function Ratings({ title, series }: { title: string; series: RatingSeries[] }) {
   </div>;
 }
 
+function LevelDistribution({ title, values, levels }: { title: string; values: Record<string, number> | null; levels: string[] }) {
+  return <div className="rounded-xl border border-teal-100 bg-white p-3">
+    <h4 className="m-0 mb-2 text-sm font-semibold text-teal-950">{title}</h4>
+    {!values ? <p className="m-0 text-xs text-slate-500">Chưa có đánh giá được công bố.</p> : <div className="space-y-1.5">
+      {levels.map((level) => <div key={level} className="grid grid-cols-[1fr_2fr_24px] items-center gap-2 text-xs">
+        <span>{levelLabels[level as RatingLevel]}</span><div className="h-2 rounded bg-slate-100"><div className="h-2 rounded bg-teal-600" style={{ width: `${Math.min(100, values[level] / Math.max(1, ...Object.values(values)) * 100)}%` }} /></div><strong>{values[level]}</strong>
+      </div>)}
+    </div>}
+  </div>;
+}
+
 function ClassCard({ cls, studentId, onLesson }: {
   cls: LearningClass; studentId?: string; onLesson: (id: string, title: string) => void;
 }) {
@@ -152,6 +165,10 @@ function ClassCard({ cls, studentId, onLesson }: {
         <summary className="cursor-pointer font-semibold text-teal-900">Kiến thức và kỹ năng</summary>
         <div className="mt-3 grid gap-4 lg:grid-cols-2"><Ratings title="Mục tiêu kiến thức" series={cls.objectives} /><Ratings title="Kỹ năng" series={cls.skills} /></div>
       </details>
+      <div className="grid gap-3 md:grid-cols-2">
+        <LevelDistribution title="Phân bố mức độ tiếp thu" values={cls.masteryDistribution} levels={["VERY_GOOD", "GOOD_UNDERSTANDING", "AVERAGE", "NEEDS_CONSOLIDATION", "NEEDS_SUPPORT"]} />
+        <LevelDistribution title="Phân bố ý thức và thái độ" values={cls.attitudeDistribution} levels={["VERY_ACTIVE", "ACTIVE", "MEETS_REQUIREMENTS", "NEEDS_IMPROVEMENT", "NEEDS_MORE_PRACTICE"]} />
+      </div>
       {cls.comments.length > 0 && <section className="space-y-2">
         <h4 className="m-0 font-semibold">Nhận xét gần đây</h4>
         {cls.comments.map((review, index) => <details key={review.id} open={index === 0} className="rounded-lg border border-slate-100 px-3 py-2">
@@ -164,6 +181,9 @@ function ClassCard({ cls, studentId, onLesson }: {
       </section>}
       {studentId ? <CurriculumOverviewPanel classId={cls.id} studentId={studentId} openLesson={onLesson} />
         : <Link className={textLink} to={`${classUrl(cls.id)}#ket-qua`}>Xem kết quả chi tiết</Link>}
+      {official && cls.status === "COMPLETED" && <Link className={textLink} to={studentId
+        ? `/parent/children/${encodeURIComponent(studentId)}/classes/${encodeURIComponent(cls.id)}?tab=final-review`
+        : `${classUrl(cls.id)}?tab=final-review`}>Xem báo cáo cuối khóa</Link>}
     </div>
   </Card>;
 }

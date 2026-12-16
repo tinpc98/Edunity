@@ -42,6 +42,7 @@ const FEATURES = {
   incident_reading: { label: "Đọc báo cáo sự cố giảng dạy", defaultOn: true },
   proposal_review: { label: "Rà soát đề xuất khóa học", defaultOn: true },
   csv_mapping: { label: "Ghép cột file CSV đề cử học bổng", defaultOn: true },
+  question_generation: { label: "AI tạo câu hỏi kiểm tra", defaultOn: true },
   moderation: { label: "Gắn cờ tin nhắn/đánh giá cần xem (chạy định kỳ)", defaultOn: false, scheduled: true },
   parent_digest: { label: "Bản tin tuần cho phụ huynh (chạy định kỳ)", defaultOn: false, scheduled: true },
   sponsor_thanks: { label: "Lời cảm ơn nhà tài trợ (chạy định kỳ)", defaultOn: false, scheduled: true },

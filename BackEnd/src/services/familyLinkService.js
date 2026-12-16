@@ -519,7 +519,7 @@ async function childClasses(studentId, { learningDetails = false } = {}) {
   const classes = await Class.find({
     _id: { $in: enrollments.map(({ classId }) => classId) },
     status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] }, isDeleted: { $ne: true }, isDemo: { $ne: true },
-  }).select(learningDetails ? "className courseTitle status subjectId startDate endDate" : "className courseTitle status")
+  }).select(learningDetails ? "className courseTitle status subjectId startDate endDate teacherName" : "className courseTitle status")
     .sort({ className: 1, _id: 1 }).lean();
   return classes.map((cls) => {
     const enrollment = byClass.get(String(cls._id));

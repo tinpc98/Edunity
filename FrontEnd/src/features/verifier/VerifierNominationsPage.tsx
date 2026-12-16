@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import {
   Alert,
   Button,
@@ -43,6 +44,8 @@ import { verificationOrganizationService, verificationOrgKeys } from "../../serv
 import { LocationSelector } from "../../components/location/LocationSelector";
 import { AdminTableCard } from "../../components/admin";
 import VerifierPageHero from "./components/VerifierPageHero";
+import { NominationStatusTag } from "./components/NominationStatusTag";
+import { DocumentPreviewModal, type PreviewableFile } from "../../components/common/DocumentPreviewModal";
 
 const GRADE_OPTIONS = [6, 7, 8, 9, 10, 11, 12].map((g) => ({ value: `GRADE_${g}`, label: `Lớp ${g}` }));
 const RELATIONSHIP_OPTIONS = [
@@ -66,11 +69,13 @@ const statusTag = (n: Nominee) => {
     case "DRAFT":
       return <Tag>Nháp – chưa gửi</Tag>;
     case "SUBMITTED":
-      return <Tag color="blue">Chờ Admin tiếp nhận</Tag>;
+      return n.handoverStatus === "ADMIN_REVIEWING"
+        ? <Tag color="processing">Admin đang kiểm tra</Tag>
+        : <Tag color="blue">Đã gửi danh sách</Tag>;
     case "DOSSIER_VERIFIED":
       return <Tag color="green">Admin đã chấp nhận</Tag>;
     case "APPROVED":
-      return <Tag color="green">Đã nhận học bổng</Tag>;
+      return <Tag color="green">{n.hasAward ? "Đã cấp học bổng" : "Hồ sơ đã duyệt"}</Tag>;
     case "REJECTED":
       return <Tag color="red">Không được chọn</Tag>;
     case "WITHDRAWN":
@@ -113,15 +118,22 @@ const toFormValues = (n: Nominee) => ({
 
 export default function VerifierNominationsPage() {
   const queryClient = useQueryClient();
-  const [pickedCampaignId, setCampaignId] = useState<string>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pickedCampaignId = searchParams.get("campaign");
   const [editing, setEditing] = useState<Nominee | "new" | null>(null);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [importResult, setImportResult] = useState<AddNomineesResult | null>(null);
   const [columnMapping, setColumnMapping] = useState<{ rows: Record<string, string>[]; items: { header: string; column: string | null }[] } | null>(null);
-  const [credentials, setCredentials] = useState<{ fullName: string; loginEmail: string; temporaryPassword: string } | null>(null);
+  const [credentials, setCredentials] = useState<{
+    fullName: string;
+    loginEmail: string;
+    activationToken: string;
+    activationPath: string;
+    expiresAt: string;
+  } | null>(null);
   const [form] = Form.useForm();
   const [submitForm] = Form.useForm();
-  const [letter, setLetter] = useState<{ storageKey: string; originalFileName: string } | null>(null);
+  const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
   const [uploading, setUploading] = useState(false);
 
   const { data: me } = useQuery({
@@ -134,20 +146,23 @@ export default function VerifierNominationsPage() {
     queryKey: nominationKeys.campaigns,
     queryFn: api.listCampaigns,
   });
-  const campaignId = pickedCampaignId ?? campaigns[0]?.id;
+  const campaignId = campaigns.find((campaign) => campaign.id === pickedCampaignId)?.id ?? campaigns[0]?.id;
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError: nomineesFailed, refetch: retryNominees } = useQuery({
     queryKey: nominationKeys.nominees(campaignId || ""),
     queryFn: () => api.getNominees(campaignId!),
     enabled: Boolean(campaignId),
   });
   const nominees = useMemo(() => data?.nominees ?? [], [data]);
-  const pendingCount = nominees.filter((n) => n.editable).length;
+  const pendingCount = data?.pendingCount ?? 0;
+  const letter = data?.draftConfirmationDocument;
+  const canAdd = Boolean(isManager && data?.campaign.isAcceptingNominations);
+  const canSubmit = Boolean(isManager && data?.campaign.canSubmit);
 
-  const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: nominationKeys.nominees(campaignId || "") });
-    queryClient.invalidateQueries({ queryKey: nominationKeys.campaigns });
-  };
+  const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: nominationKeys.nominees(campaignId || "") }),
+    queryClient.invalidateQueries({ queryKey: nominationKeys.campaigns }),
+  ]);
   const onError = (err: any) => message.error(err?.message || "Thao tác thất bại");
 
   const saveMutation = useMutation({
@@ -213,16 +228,16 @@ export default function VerifierNominationsPage() {
   const submitMutation = useMutation({
     mutationFn: (values: any) =>
       api.submitList(campaignId!, {
-        confirmationDocument: letter!,
+        confirmationDocument: { storageKey: letter!.storageKey, originalFileName: letter!.originalFileName || "" },
         isConfirmed: values.isConfirmed === true,
+        confirmNoNominees: data?.used === 0 && values.isConfirmed === true,
         submissionNote: values.submissionNote,
       }),
-    onSuccess: (res) => {
-      message.success(`Đã gửi ${res.count} học sinh cho Edunity (đợt ${res.batchCode})`);
+    onSuccess: async (res) => {
+      message.success(res.count ? `Đã gửi ${res.count} hồ sơ` : "Đã gửi xác nhận hoàn thành với 0 học sinh");
       setSubmitOpen(false);
-      setLetter(null);
       submitForm.resetFields();
-      refresh();
+      await refresh();
     },
     onError,
   });
@@ -255,13 +270,24 @@ export default function VerifierNominationsPage() {
     setUploading(true);
     try {
       const { storageKey } = await api.uploadConfirmation(file);
-      setLetter({ storageKey, originalFileName: file.name });
+      const saved = await api.saveDraftConfirmation(campaignId!, { storageKey, originalFileName: file.name });
+      queryClient.setQueryData(nominationKeys.nominees(campaignId!), (current: typeof data) =>
+        current && { ...current, draftConfirmationDocument: saved });
     } catch (err) {
       onError(err);
     } finally {
       setUploading(false);
     }
     return false;
+  };
+
+  const viewConfirmation = async (file: { storageKey: string; originalFileName: string | null }) => {
+    try {
+      const { url } = await api.getFileUrl(file.storageKey);
+      setPreviewFile({ fileName: file.originalFileName || "Công văn xác nhận.pdf", url });
+    } catch (err) {
+      onError(err);
+    }
   };
 
   const columns: ColumnsType<Nominee> = [
@@ -301,12 +327,17 @@ export default function VerifierNominationsPage() {
           <div className="text-xs">
             <div>{n.loginEmail}</div>
             <div className="text-[#64748B]">
-              {n.accountStatus === "ACTIVE" ? "Đã kích hoạt" : "Mở khi Admin chấp nhận"}
-              {n.credentialsIssuedAt ? " · đã cấp mật khẩu" : ""}
+              {n.accountActivatedAt ? "Đã kích hoạt"
+                : n.accountStatus === "ACTIVE" ? "Chờ học sinh kích hoạt" : "Mở khi Admin chấp nhận"}
+              {!n.accountActivatedAt && n.credentialsIssuedAt ? " · đã tạo liên kết" : ""}
             </div>
           </div>
+        ) : n.accountLinkStatus === "NEEDS_ACCOUNT_VERIFICATION" ? (
+          <Tag color="warning">Cần xác minh tài khoản</Tag>
+        ) : n.accountLinkStatus === "PENDING_STUDENT_CONFIRMATION" ? (
+          <Tag color="processing">Chờ học sinh xác nhận liên kết</Tag>
         ) : (
-          <span className="text-xs text-[#64748B]">Học sinh dùng tài khoản sẵn có</span>
+          <span className="text-xs text-[#64748B]">Đã xác minh tài khoản học sinh</span>
         ),
     },
     ...(isManager
@@ -336,7 +367,7 @@ export default function VerifierNominationsPage() {
                     loading={credentialsMutation.isPending}
                     onClick={() => credentialsMutation.mutate(n)}
                   >
-                    {n.credentialsIssuedAt ? "Cấp lại mật khẩu" : "Cấp mật khẩu"}
+                    {n.credentialsIssuedAt ? "Tạo lại mã kích hoạt" : "Tạo mã kích hoạt"}
                   </Button>
                 )}
               </Space>
@@ -350,8 +381,7 @@ export default function VerifierNominationsPage() {
     <div className="space-y-5">
       <VerifierPageHero
         icon={<SolutionOutlined />}
-        title="Đề cử học bổng"
-        description="Đơn vị lập danh sách học sinh đủ điều kiện, gửi kèm văn bản xác nhận có dấu/chữ ký. Đơn vị chịu trách nhiệm về tính xác thực của danh sách."
+        title="Danh sách học sinh đề cử"
       />
 
       {!campaignsLoading && campaigns.length === 0 ? (
@@ -365,16 +395,17 @@ export default function VerifierNominationsPage() {
               <Select
                 className="min-w-[280px]"
                 value={campaignId}
-                onChange={setCampaignId}
+                onChange={(id) => setSearchParams({ campaign: id })}
+                disabled={uploading || submitMutation.isPending || Boolean(editing || submitOpen || columnMapping)}
                 loading={campaignsLoading}
                 options={campaigns.map((c) => ({ value: c.id, label: c.title }))}
               />
               {data && (
-                <Tag color={data.used >= data.quota ? "red" : "cyan"}>
-                  Đã dùng {data.used}/{data.quota} suất
-                </Tag>
+                <>
+                  <Tag color="cyan">Đã đề cử {data.used}/{data.quota} suất</Tag>
+                  <NominationStatusTag status={data.campaign.nominationStatus} />
+                </>
               )}
-              {data && !data.campaign.isAcceptingNominations && <Tag color="orange">Chiến dịch đang không nhận đề cử</Tag>}
             </Space>
             {isManager && (
               <Space wrap>
@@ -384,29 +415,32 @@ export default function VerifierNominationsPage() {
                 <Upload
                   accept=".csv,text/csv"
                   showUploadList={false}
+                  disabled={!canAdd}
                   beforeUpload={(file) => {
                     importMutation.mutate(file);
                     return false;
                   }}
                 >
-                  <Button icon={<UploadOutlined />} loading={importMutation.isPending}>
+                  <Button icon={<UploadOutlined />} disabled={!canAdd} loading={importMutation.isPending}>
                     Nhập từ CSV
                   </Button>
                 </Upload>
-                <Button icon={<UserAddOutlined />} onClick={() => openEditor("new")}>
+                <Button icon={<UserAddOutlined />} disabled={!canAdd} onClick={() => openEditor("new")}>
                   Thêm học sinh
                 </Button>
                 <Button
                   type="primary"
                   icon={<SendOutlined />}
-                  disabled={pendingCount === 0}
+                  disabled={!canSubmit || saveMutation.isPending || importMutation.isPending || deleteMutation.isPending}
                   onClick={() => setSubmitOpen(true)}
                 >
-                  Gửi danh sách ({pendingCount})
+                  {data?.used === 0 ? "Xác nhận 0 học sinh" : `Gửi danh sách (${pendingCount})`}
                 </Button>
               </Space>
             )}
           </div>
+          {nomineesFailed && <Alert type="error" showIcon title="Không tải được danh sách"
+            action={<Button onClick={() => retryNominees()}>Thử lại</Button>} />}
           <div className="overflow-x-auto">
             <Table<Nominee>
               rowKey="id"
@@ -421,6 +455,35 @@ export default function VerifierNominationsPage() {
         </AdminTableCard>
       )}
 
+      {data && (data.submissions.length > 0 || letter) && (
+        <AdminTableCard>
+          <div className="p-4 sm:p-5 border-b border-[#D6E5E2]">
+            <h2 className="m-0 text-base font-semibold text-slate-900">Công văn và lịch sử gửi</h2>
+            {letter && (
+              <Button type="link" className="px-0" onClick={() => viewConfirmation(letter)}>
+                Xem công văn nháp {letter.originalFileName}
+              </Button>
+            )}
+          </div>
+          {data.submissions.length > 0 && (
+            <Table rowKey="id" dataSource={data.submissions} pagination={false} scroll={{ x: "max-content" }}
+              columns={[
+                { title: "Lần gửi", key: "batch", render: (_, batch) => `Lần ${batch.version} · ${batch.batchCode}` },
+                { title: "Thời gian", dataIndex: "submittedAt", render: (date: string | null) =>
+                  date ? dayjs(date).format("DD/MM/YYYY HH:mm") : "Chưa gửi" },
+                { title: "Số hồ sơ trong lần gửi", dataIndex: "count" },
+                { title: "Suất đã trả", key: "released", render: (_, batch) =>
+                  batch.acceptedAt ? batch.releasedSlots : "—" },
+                { title: "Lý do chỉnh sửa", dataIndex: "revisionReason", render: (reason: string | null) => reason || "—" },
+                { title: "Công văn", key: "document", render: (_, batch) =>
+                  <Button type="link" onClick={() => viewConfirmation(batch.confirmationDocument)}>Xem công văn</Button> },
+              ]}
+            />
+          )}
+        </AdminTableCard>
+      )}
+      <DocumentPreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+
       <Modal
         title={editing === "new" ? "Thêm học sinh vào danh sách" : "Sửa thông tin học sinh"}
         open={editing !== null}
@@ -434,24 +497,24 @@ export default function VerifierNominationsPage() {
         <Form form={form} layout="vertical" onFinish={(v) => saveMutation.mutate(v)}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
             <Form.Item name="fullName" label="Họ tên học sinh" rules={[{ required: true, min: 2 }]}>
-              <Input />
+              <Input disabled={editing !== "new"} />
             </Form.Item>
             <Form.Item name="dob" label="Ngày sinh" rules={[{ required: true }]}>
-              <DatePicker className="w-full" format="DD/MM/YYYY" />
+              <DatePicker className="w-full" format="DD/MM/YYYY" disabled={editing !== "new"} />
             </Form.Item>
             <Form.Item
               name="cccd"
               label="Số định danh cá nhân (12 số)"
               rules={[{ required: editing === "new", pattern: /^\d{12}$/, message: "Gồm đúng 12 chữ số" }]}
-              extra={editing !== "new" ? "Để trống nếu giữ nguyên" : undefined}
+              extra={editing !== "new" ? "Với hồ sơ nháp, hãy xóa và đề cử lại nếu cần sửa định danh." : undefined}
             >
-              <Input maxLength={12} />
+              <Input maxLength={12} disabled={editing !== "new"} />
             </Form.Item>
             <Form.Item
               name="email"
               label="Email học sinh (nếu có)"
               rules={[{ type: "email" }]}
-              extra="Trùng email tài khoản học sinh có sẵn thì học bổng gắn vào tài khoản đó"
+              extra="Học sinh đã có tài khoản Edunity cần tự xác nhận liên kết đề cử."
             >
               <Input disabled={editing !== "new"} />
             </Form.Item>
@@ -496,15 +559,16 @@ export default function VerifierNominationsPage() {
         open={submitOpen}
         onCancel={() => setSubmitOpen(false)}
         onOk={() => submitForm.submit()}
-        okText={`Gửi ${pendingCount} học sinh`}
-        okButtonProps={{ disabled: !letter }}
+        okText={data?.used === 0 ? "Gửi xác nhận 0 học sinh" : `Gửi ${pendingCount} hồ sơ`}
+        okButtonProps={{ disabled: !letter || uploading || !canSubmit }}
         confirmLoading={submitMutation.isPending}
       >
         <Alert
           className="mb-4"
           type="info"
           showIcon
-          message="Edunity chỉ kiểm tra văn bản xác nhận của đơn vị, không thẩm định lại từng học sinh."
+          title={data?.used === 0 ? "Nhà trường xác nhận hoàn thành với 0 học sinh" : "Danh sách sẽ khóa sau khi gửi"}
+          description={data?.campaign.remaining ? `${data.campaign.remaining} suất dư sẽ được trả sau khi Admin chấp nhận.` : undefined}
         />
         <Form form={submitForm} layout="vertical" onFinish={(v) => submitMutation.mutate(v)}>
           <Form.Item label="Văn bản xác nhận danh sách (PDF/ảnh, có dấu hoặc chữ ký)" required>
@@ -513,7 +577,7 @@ export default function VerifierNominationsPage() {
                 {letter ? "Chọn file khác" : "Tải lên văn bản"}
               </Button>
             </Upload>
-            {letter && <div className="text-xs mt-2 text-[#0F766E]">Đã tải lên: {letter.originalFileName}</div>}
+            {letter && <Button type="link" onClick={() => viewConfirmation(letter)}>Xem công văn nháp</Button>}
           </Form.Item>
           <Form.Item name="submissionNote" label="Ghi chú">
             <Input.TextArea rows={2} maxLength={1000} />
@@ -523,7 +587,9 @@ export default function VerifierNominationsPage() {
             valuePropName="checked"
             rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error("Vui lòng xác nhận"))) }]}
           >
-            <Checkbox>Đơn vị xác nhận các học sinh trong danh sách đủ điều kiện và chịu trách nhiệm về thông tin đã cung cấp.</Checkbox>
+            <Checkbox>{data?.used === 0
+              ? "Nhà trường xác nhận không có học sinh đề cử trong chiến dịch này."
+              : "Nhà trường xác nhận danh sách và chịu trách nhiệm về hồ sơ đã cung cấp."}</Checkbox>
           </Form.Item>
         </Form>
       </Modal>
@@ -601,7 +667,7 @@ export default function VerifierNominationsPage() {
       </Modal>
 
       <Modal
-        title="Thông tin đăng nhập của học sinh"
+        title="Liên kết kích hoạt tài khoản học sinh"
         open={credentials !== null}
         onCancel={() => setCredentials(null)}
         footer={<Button onClick={() => setCredentials(null)}>Đã ghi lại</Button>}
@@ -611,14 +677,17 @@ export default function VerifierNominationsPage() {
             <Alert
               type="warning"
               showIcon
-              message="Mật khẩu chỉ hiển thị một lần. Học sinh phải đổi mật khẩu ở lần đăng nhập đầu tiên."
+              message="Liên kết kích hoạt chỉ sử dụng một lần và có thời hạn 24 giờ. Học sinh tự thiết lập mật khẩu riêng khi kích hoạt."
             />
             <div>Học sinh: <strong>{credentials.fullName}</strong></div>
             <div>
               Tên đăng nhập: <Typography.Text copyable>{credentials.loginEmail}</Typography.Text>
             </div>
             <div>
-              Mật khẩu tạm: <Typography.Text copyable code>{credentials.temporaryPassword}</Typography.Text>
+              Liên kết kích hoạt:{" "}
+              <Typography.Text copyable code>
+                {typeof window !== "undefined" ? `${window.location.origin}${credentials.activationPath}` : credentials.activationPath}
+              </Typography.Text>
             </div>
           </div>
         )}

@@ -10,7 +10,6 @@ import {
   FileDoneOutlined,
   BookOutlined,
   SafetyCertificateOutlined,
-  ProfileOutlined,
   SolutionOutlined,
   BarChartOutlined,
   FileTextOutlined,
@@ -134,14 +133,8 @@ const navGroups: NavGroup[] = [
         path: ROUTES.ADMIN.CAMPAIGNS,
       },
       {
-        key: ROUTES.ADMIN.SCHOLARSHIP_APPLICATIONS,
-        label: "Hồ sơ ứng tuyển",
-        icon: <ProfileOutlined className="text-[17px]" />,
-        path: ROUTES.ADMIN.SCHOLARSHIP_APPLICATIONS,
-      },
-      {
         key: ROUTES.ADMIN.VERIFICATION_ORGANIZATIONS,
-        label: "Đối tác xác minh",
+        label: "Nhà trường & Đối tác",
         icon: <TeamOutlined className="text-[17px]" />,
         path: ROUTES.ADMIN.VERIFICATION_ORGANIZATIONS,
       },

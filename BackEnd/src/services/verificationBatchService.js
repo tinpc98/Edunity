@@ -19,6 +19,43 @@ const { AppError, FORBIDDEN, NOT_FOUND } = require("../utils/errors");
 const { validationError } = require("../utils/http");
 const { computeSnapshotHash } = require("../utils/snapshotHash");
 const storage = require("./storageService");
+const NOMINATION_REVIEW_STATUSES = ["SUBMITTED_TO_ADMIN", "ADMIN_REVIEWING", "PARTIALLY_ACCEPTED"];
+
+async function releaseUnusedNominationQuota(batch, adminUserId, session, reason = null) {
+  if (!batch.confirmationDocument?.storageKey || batch.nominationSubmission?.releaseAppliedAt) return;
+
+  const campaign = await ScholarshipCampaign.findOneAndUpdate(
+    { _id: batch.campaignId },
+    { $inc: { __v: 1 } },
+    { session, returnDocument: "after" }
+  );
+  if (!campaign) throw NOT_FOUND("Chiến dịch học bổng không tồn tại");
+
+  const row = campaign.nominationQuotas.find((item) => String(item.organizationId) === String(batch.organizationId));
+  const before = row?.quota || 0;
+  const count = await ScholarshipApplication.countDocuments({
+    campaignId: batch.campaignId,
+    "nomination.organizationId": batch.organizationId,
+    status: { $nin: ["REJECTED", "WITHDRAWN"] },
+  }).session(session);
+  batch.nominationSubmission ??= { quotaAtSubmission: before, nomineeCount: count };
+  const released = Math.max(0, Math.min(before, batch.nominationSubmission.quotaAtSubmission) - count);
+  if (released > 0) {
+    row.quota -= released;
+    await campaign.save({ session });
+  }
+  batch.nominationSubmission.releasedSlots = released;
+  batch.nominationSubmission.releaseAppliedAt = new Date();
+  await AuditLog.create([{
+    actorAdminId: adminUserId,
+    actorType: "ADMIN",
+    action: "SCHOLARSHIP_NOMINATION_QUOTA_SETTLED",
+    targetType: "VerificationBatch",
+    targetId: batch._id,
+    beforeState: { quota: before },
+    afterState: { quota: before - released, releasedSlots: released, reason },
+  }], { session });
+}
 
 async function audit({
   actorUserId,
@@ -35,7 +72,7 @@ async function audit({
     await AuditLog.create(
       [
         {
-          actorUserId,
+          actorAdminId: actorUserId,
           actorType,
           action,
           targetType,
@@ -338,7 +375,7 @@ class VerificationBatchService {
    * POST /api/verifier/campaigns/:campaignId/batches
    * Creates and locks the batch (atomic operation)
    */
-  async createAndLockBatch(userId, campaignId, payload = {}) {
+  async createAndLockBatch(userId, campaignId, payload = {}, nomination = null) {
     const { submissionNote, idempotencyKey, readyOnly = false, reportIds = null } = payload;
 
     const user = await User.findById(userId);
@@ -374,13 +411,10 @@ class VerificationBatchService {
       }
     }
 
-    const campaign = await ScholarshipCampaign.findById(campaignId);
+    const campaign = await ScholarshipCampaign.findById(campaignId).session(nomination?.session || null);
     if (!campaign) throw NOT_FOUND("Chiến dịch học bổng không tồn tại");
 
-    const session = await mongoose.startSession();
-    session.startTransaction();
-
-    try {
+    const saveBatch = async (session) => {
       // Find all active assignments
       const assignments = await VerificationAssignment.find({
         campaignId,
@@ -389,7 +423,7 @@ class VerificationBatchService {
         isDeleted: false,
       }).session(session);
 
-      if (assignments.length === 0) {
+      if (assignments.length === 0 && !nomination) {
         throw validationError("Đơn vị chưa được phân công hồ sơ nào trong chiến dịch này");
       }
 
@@ -425,7 +459,7 @@ class VerificationBatchService {
             !HANDED_OVER_STATES.has(rep.handoverStatus)
           );
         });
-        if (targetReports.length === 0) {
+        if (targetReports.length === 0 && !nomination) {
           throw validationError("Không có hồ sơ đã phê duyệt nào chưa bàn giao để chốt danh sách.");
         }
       } else {
@@ -453,6 +487,16 @@ class VerificationBatchService {
         }
       }
 
+      if (!nomination && await ScholarshipApplication.exists({
+        _id: { $in: targetReports.map((report) => report.applicationId) },
+        "nomination.organizationId": targetOrgId,
+      }).session(session)) {
+        throw new AppError("Hãy gửi hồ sơ từ danh sách đề cử của nhà trường.", "NOMINATION_SUBMISSION_REQUIRED", 409);
+      }
+      if (nomination && targetReports.length !== reportIds.length) {
+        throw new AppError("Danh sách đề cử vừa thay đổi. Vui lòng tải lại.", "NOMINATION_LIST_CHANGED", 409);
+      }
+
       let eligibleCount = 0;
       let ineligibleCount = 0;
       let unableToVerifyCount = 0;
@@ -466,13 +510,14 @@ class VerificationBatchService {
       const latestBatch = await VerificationBatch.findOne({
         campaignId,
         organizationId: targetOrgId,
+        status: { $nin: ["DRAFT", "CANCELLED"] },
       })
         .sort({ version: -1 })
         .session(session);
 
       const nextVersion = latestBatch ? latestBatch.version + 1 : 1;
       const timestampSuffix = Date.now().toString().slice(-6);
-      const batchCode = `VB-${org.code || "ORG"}-V${nextVersion}-${timestampSuffix}`.toUpperCase();
+      const batchCode = `VB-${org.code || "ORG"}-${nomination ? `${campaign._id.toString().slice(-8)}-` : ""}V${nextVersion}-${timestampSuffix}`.toUpperCase();
 
       // Compute batch snapshot hash
       const itemsSnapshot = targetReports.map((r) => ({
@@ -485,14 +530,12 @@ class VerificationBatchService {
       }));
       const snapshotHash = computeSnapshotHash(itemsSnapshot);
 
-      const [batch] = await VerificationBatch.create(
-        [
-          {
+      const batchData = {
             batchCode,
             campaignId,
             organizationId: targetOrgId,
             version: nextVersion,
-            status: "LOCKED",
+            status: nomination ? "SUBMITTED_TO_ADMIN" : "LOCKED",
             assignmentCutoffAt: new Date(),
             criteriaVersion: campaign.priorityPolicyVersion || 0,
             totalAssignedCount: assignments.length,
@@ -507,10 +550,16 @@ class VerificationBatchService {
             idempotencyKey: idempotencyKey || null,
             snapshotHash,
             submissionNote: submissionNote || null,
-          },
-        ],
-        { session }
-      );
+            ...(nomination && {
+              confirmationDocument: nomination.confirmationDocument,
+              nominationSubmission: nomination.quotaSnapshot,
+              submittedByMembershipId: membership._id,
+              submittedAt: new Date(),
+            }),
+      };
+      const batch = nomination?.draft || new VerificationBatch();
+      batch.set(batchData);
+      await batch.save({ session });
 
       // Create VerificationBatchItem for each report
       const batchItems = targetReports.map((r) => ({
@@ -527,44 +576,39 @@ class VerificationBatchService {
         itemReviewStatus: "SUBMITTED",
       }));
 
-      await VerificationBatchItem.insertMany(batchItems, { session });
+      if (batchItems.length > 0) await VerificationBatchItem.insertMany(batchItems, { session });
 
       // Update reports handover status
       await VerificationReport.updateMany(
         { _id: { $in: targetReports.map((r) => r._id) } },
         {
           $set: {
-            handoverStatus: "LOCKED_IN_BATCH",
+            handoverStatus: nomination ? "SUBMITTED_TO_ADMIN" : "LOCKED_IN_BATCH",
             currentBatchId: batch._id,
           },
         },
         { session }
       );
 
-      await session.commitTransaction();
-      session.endSession();
-
       await audit({
         actorUserId: userId,
         actorType: "VERIFIER",
-        action: "VERIFICATION_BATCH_LOCKED",
+        action: nomination ? "VERIFICATION_BATCH_SUBMITTED" : "VERIFICATION_BATCH_LOCKED",
         targetType: "VerificationBatch",
         targetId: batch._id,
         afterState: {
           batchCode,
           version: nextVersion,
-          status: "LOCKED",
+          status: batch.status,
           totalIncludedCount: targetReports.length,
         },
         notes: `Đã chốt danh sách bàn giao ${batchCode} với ${targetReports.length} hồ sơ`,
+        session,
       });
 
       return batch;
-    } catch (err) {
-      await session.abortTransaction();
-      session.endSession();
-      throw err;
-    }
+    };
+    return nomination ? saveBatch(nomination.session) : mongoose.connection.transaction(saveBatch);
   }
 
   /**
@@ -709,6 +753,7 @@ class VerificationBatchService {
 
     if (user.role === "ADMIN") {
       if (organizationId) filter.organizationId = organizationId;
+      filter.$nor = [{ status: "DRAFT", "confirmationDocument.storageKey": { $exists: true } }];
     } else {
       const membership = await VerificationOrganizationMember.findOne({
         userId,
@@ -1075,7 +1120,7 @@ class VerificationBatchService {
    * POST /api/admin/verification-batch-items/:itemId/accept
    * Admin accepts an individual verified dossier
    */
-  async acceptBatchItem(adminUserId, itemId) {
+  async acceptBatchItem(adminUserId, itemId, reason = null) {
     const item = await VerificationBatchItem.findById(itemId);
     if (!item || item.isDeleted) throw NOT_FOUND("Hồ sơ bàn giao không tồn tại");
 
@@ -1083,7 +1128,7 @@ class VerificationBatchService {
       throw validationError("Hồ sơ này đã được Admin chấp nhận");
     }
 
-    const batch = await VerificationBatch.findById(item.batchId);
+    let batch = await VerificationBatch.findById(item.batchId);
     if (!batch || batch.isDeleted) throw NOT_FOUND("Danh sách bàn giao không tồn tại");
 
     if (batch.status !== "SUBMITTED_TO_ADMIN" && batch.status !== "ADMIN_REVIEWING" && batch.status !== "PARTIALLY_ACCEPTED") {
@@ -1114,93 +1159,107 @@ class VerificationBatchService {
     }
 
     const session = await mongoose.startSession();
-    session.startTransaction();
-
     try {
-      // 1. Update batch item
-      item.itemReviewStatus = "ACCEPTED";
-      item.acceptedAt = new Date();
-      item.acceptedBy = adminUserId;
-      await item.save({ session });
+      await session.withTransaction(async () => {
+        if (batch.confirmationDocument?.storageKey) {
+          batch = await VerificationBatch.findOneAndUpdate(
+            { _id: batch._id, status: { $in: NOMINATION_REVIEW_STATUSES } },
+            { $inc: { __v: 1 } }, { session, returnDocument: "after" }
+          );
+          if (!batch || String(report.currentBatchId) !== String(item.batchId)) {
+            throw new AppError("Đây không còn là phiên bản đang được kiểm tra.", "NOMINATION_LIST_CHANGED", 409);
+          }
+          const claimed = await VerificationBatchItem.updateOne({
+            _id: item._id, itemReviewStatus: { $in: ["SUBMITTED", "ADMIN_REVIEWING"] },
+          }, { $set: { acceptedAt: new Date() } }, { session });
+          if (!claimed.matchedCount) throw new AppError("Hồ sơ vừa được xử lý.", "NOMINATION_LIST_CHANGED", 409);
+        }
+        // 1. Update batch item
+        item.itemReviewStatus = "ACCEPTED";
+        item.acceptedAt = new Date();
+        item.acceptedBy = adminUserId;
+        await item.save({ session });
 
-      // 2. Create VerificationReview
-      const review = await VerificationReview.create(
-        [
-          {
-            reportId: report._id,
-            revisionId: item.approvedRevisionId,
-            assignmentId: item.assignmentId,
-            campaignId: item.campaignId,
-            organizationId: item.organizationId,
-            reviewerUserId: adminUserId,
-            reviewLevel: "ADMIN",
-            decision: "ACCEPTED",
-            findings: "Admin Edunity đã chấp nhận kết quả xác minh chính thức",
-            reviewNote: "Chấp nhận kết quả",
-            reviewedAt: new Date(),
-          },
-        ],
-        { session }
-      );
-
-      // 3. Update report
-      report.handoverStatus = "ADMIN_ACCEPTED";
-      report.adminAcceptedAt = new Date();
-      report.adminAcceptedBy = adminUserId;
-      report.adminAcceptedRevisionId = item.approvedRevisionId;
-      report.adminAcceptedConclusion = item.approvedConclusion;
-      report.adminAcceptedPriorityScore = item.approvedPriorityScore;
-      report.eligibilityForRanking = item.approvedConclusion === "ELIGIBLE";
-      await report.save({ session });
-
-      // 4. Update ScholarshipApplication
-      const existingApp = await ScholarshipApplication.findById(report.applicationId)
-        .select("screeningResult studentId nomination")
-        .session(session)
-        .lean();
-      // A student account created by an organization's nomination opens only once Admin accepts it
-      if (existingApp?.nomination?.studentAccountCreated) {
-        await User.updateOne(
-          { _id: existingApp.studentId, status: "PENDING" },
-          { $set: { status: "ACTIVE", statusReason: null, statusChangedAt: new Date(), statusChangedBy: adminUserId } },
+        // 2. Create VerificationReview
+        const review = await VerificationReview.create(
+          [
+            {
+              reportId: report._id,
+              revisionId: item.approvedRevisionId,
+              assignmentId: item.assignmentId,
+              campaignId: item.campaignId,
+              organizationId: item.organizationId,
+              reviewerUserId: adminUserId,
+              reviewLevel: "ADMIN",
+              decision: "ACCEPTED",
+              findings: "Admin Edunity đã chấp nhận kết quả xác minh chính thức",
+              reviewNote: reason || "Chấp nhận kết quả",
+              reviewedAt: new Date(),
+            },
+          ],
           { session }
         );
-      }
-      await ScholarshipApplication.findByIdAndUpdate(
-        report.applicationId,
-        {
-          $set: {
-            "dossierVerification.status": "VERIFIED",
-            "dossierVerification.verifiedBy": adminUserId,
-            "dossierVerification.verifiedAt": new Date(),
-            "dossierVerification.note": `Admin chấp nhận kết quả: ${item.approvedConclusion} (Điểm: ${item.approvedPriorityScore})`,
-            screeningResult: {
-              ...(existingApp?.screeningResult || {}),
-              layer2Score: Number(item.approvedPriorityScore || 0),
-              scoreStatus: item.approvedConclusion === "ELIGIBLE" ? "VERIFIED" : "UNSCORED",
+
+        // 3. Update report
+        report.handoverStatus = "ADMIN_ACCEPTED";
+        report.adminAcceptedAt = new Date();
+        report.adminAcceptedBy = adminUserId;
+        report.adminAcceptedRevisionId = item.approvedRevisionId;
+        report.adminAcceptedConclusion = item.approvedConclusion;
+        report.adminAcceptedPriorityScore = item.approvedPriorityScore;
+        report.eligibilityForRanking = item.approvedConclusion === "ELIGIBLE";
+        await report.save({ session });
+
+        // 4. Update ScholarshipApplication
+        const existingApp = await ScholarshipApplication.findById(report.applicationId)
+          .select("screeningResult studentId nomination")
+          .session(session)
+          .lean();
+        // A student account created by an organization's nomination opens only once Admin accepts it
+        if (existingApp?.nomination?.studentAccountCreated &&
+            existingApp.nomination.accountLinkStatus === "NEW_PENDING_ACCOUNT") {
+          await User.updateOne(
+            { _id: existingApp.studentId, status: "PENDING", nominationProvisioningApplicationId: existingApp._id },
+            { $set: { status: "ACTIVE", statusReason: null, statusChangedAt: new Date(), statusChangedBy: adminUserId } },
+            { session }
+          );
+        }
+        await ScholarshipApplication.findByIdAndUpdate(
+          report.applicationId,
+          {
+            $set: {
+              "dossierVerification.status": "VERIFIED",
+              "dossierVerification.verifiedBy": adminUserId,
+              "dossierVerification.verifiedAt": new Date(),
+              "dossierVerification.note": `Admin chấp nhận kết quả: ${item.approvedConclusion} (Điểm: ${item.approvedPriorityScore})`,
+              screeningResult: {
+                ...(existingApp?.screeningResult || {}),
+                layer2Score: Number(item.approvedPriorityScore || 0),
+                scoreStatus: item.approvedConclusion === "ELIGIBLE" ? "VERIFIED" : "UNSCORED",
+              },
+              status: "DOSSIER_VERIFIED",
             },
-            status: "DOSSIER_VERIFIED",
           },
-        },
-        { session }
-      );
+          { session }
+        );
 
-      // 5. Update batch status and counters
-      const allItems = await VerificationBatchItem.find({ batchId: batch._id }).session(session);
-      const acceptedCount = allItems.filter((i) => i.itemReviewStatus === "ACCEPTED").length;
-      const revisionRequiredCount = allItems.filter((i) => i.itemReviewStatus === "REVISION_REQUIRED").length;
+        // 5. Update batch status and counters
+        const allItems = await VerificationBatchItem.find({ batchId: batch._id }).session(session);
+        const acceptedCount = allItems.filter((i) => i.itemReviewStatus === "ACCEPTED").length;
+        const revisionRequiredCount = allItems.filter((i) => i.itemReviewStatus === "REVISION_REQUIRED").length;
 
-      batch.acceptedCount = acceptedCount;
-      batch.revisionRequiredCount = revisionRequiredCount;
-      if (acceptedCount === allItems.length) {
-        batch.status = "ACCEPTED";
-      } else if (revisionRequiredCount > 0 || acceptedCount > 0) {
-        batch.status = "PARTIALLY_ACCEPTED";
-      }
-      await batch.save({ session });
-
-      await session.commitTransaction();
-      session.endSession();
+        batch.acceptedCount = acceptedCount;
+        batch.revisionRequiredCount = revisionRequiredCount;
+        if (acceptedCount === allItems.length) {
+          batch.status = "ACCEPTED";
+          batch.reviewedAt = new Date();
+          batch.adminReviewedBy = adminUserId;
+          await releaseUnusedNominationQuota(batch, adminUserId, session, reason);
+        } else if (revisionRequiredCount > 0 || acceptedCount > 0) {
+          batch.status = "PARTIALLY_ACCEPTED";
+        }
+        await batch.save({ session });
+      });
 
       // Notify student
       try {
@@ -1251,10 +1310,8 @@ class VerificationBatchService {
         eligibilityForRanking: report.eligibilityForRanking,
         batchStatus: batch.status,
       };
-    } catch (err) {
-      await session.abortTransaction();
-      session.endSession();
-      throw err;
+    } finally {
+      await session.endSession();
     }
   }
 
@@ -1280,7 +1337,7 @@ class VerificationBatchService {
       throw validationError("Hồ sơ này đang ở trạng thái yêu cầu điều chỉnh");
     }
 
-    const batch = await VerificationBatch.findById(item.batchId);
+    let batch = await VerificationBatch.findById(item.batchId);
     if (!batch || batch.isDeleted) throw NOT_FOUND("Danh sách bàn giao không tồn tại");
 
     const report = await VerificationReport.findById(item.reportId);
@@ -1294,75 +1351,87 @@ class VerificationBatchService {
     }
 
     const session = await mongoose.startSession();
-    session.startTransaction();
-
     try {
-      // 1. Update batch item
-      item.itemReviewStatus = "REVISION_REQUIRED";
-      item.revisionReason = trimmedReason;
-      item.revisionRequestedAt = new Date();
-      await item.save({ session });
+      await session.withTransaction(async () => {
+        if (batch.confirmationDocument?.storageKey) {
+          batch = await VerificationBatch.findOneAndUpdate(
+            { _id: batch._id, status: { $in: NOMINATION_REVIEW_STATUSES } },
+            { $inc: { __v: 1 } }, { session, returnDocument: "after" }
+          );
+          if (!batch || String(report.currentBatchId) !== String(item.batchId)) {
+            throw new AppError("Đây không còn là phiên bản đang được kiểm tra.", "NOMINATION_LIST_CHANGED", 409);
+          }
+          const claimed = await VerificationBatchItem.updateOne({
+            _id: item._id, itemReviewStatus: { $in: ["SUBMITTED", "ADMIN_REVIEWING"] },
+          }, { $set: { revisionRequestedAt: new Date() } }, { session });
+          if (!claimed.matchedCount) throw new AppError("Hồ sơ vừa được xử lý.", "NOMINATION_LIST_CHANGED", 409);
+        }
+        // 1. Update batch item
+        item.itemReviewStatus = "REVISION_REQUIRED";
+        item.revisionReason = trimmedReason;
+        item.revisionRequestedAt = new Date();
+        await item.save({ session });
 
-      // 2. Create VerificationReview record
-      await VerificationReview.create(
-        [
+        // 2. Create VerificationReview record
+        await VerificationReview.create(
+          [
+            {
+              reportId: report._id,
+              revisionId: item.approvedRevisionId,
+              assignmentId: item.assignmentId,
+              campaignId: item.campaignId,
+              organizationId: item.organizationId,
+              reviewerUserId: adminUserId,
+              reviewLevel: "ADMIN",
+              decision: "REVISION_REQUIRED",
+              requestedRevisionFields: requestedRevisionFields.length > 0 ? requestedRevisionFields : ["OTHER"],
+              findings: trimmedReason,
+              reviewNote: trimmedReason,
+              deadlineAt: deadlineAt ? new Date(deadlineAt) : null,
+              reviewedAt: new Date(),
+            },
+          ],
+          { session }
+        );
+
+        // 3. Update report & sync application
+        report.handoverStatus = "ADMIN_REVISION_REQUIRED";
+        report.adminRevisionReason = trimmedReason;
+        report.adminRevisionRequestedAt = new Date();
+        report.verificationStatus = "REVISION_REQUIRED";
+        report.eligibilityForRanking = false;
+        report.revision = (report.revision || 1) + 1;
+        await report.save({ session });
+
+        const existingApp = await ScholarshipApplication.findById(report.applicationId)
+          .select("screeningResult")
+          .session(session)
+          .lean();
+        await ScholarshipApplication.updateOne(
+          { _id: report.applicationId, status: { $nin: ["APPROVED", "REJECTED", "WITHDRAWN"] } },
           {
-            reportId: report._id,
-            revisionId: item.approvedRevisionId,
-            assignmentId: item.assignmentId,
-            campaignId: item.campaignId,
-            organizationId: item.organizationId,
-            reviewerUserId: adminUserId,
-            reviewLevel: "ADMIN",
-            decision: "REVISION_REQUIRED",
-            requestedRevisionFields: requestedRevisionFields.length > 0 ? requestedRevisionFields : ["OTHER"],
-            findings: trimmedReason,
-            reviewNote: trimmedReason,
-            deadlineAt: deadlineAt ? new Date(deadlineAt) : null,
-            reviewedAt: new Date(),
+            $set: {
+              status: "SUBMITTED",
+              "dossierVerification.status": "PENDING_REVIEW",
+              "dossierVerification.note": `Admin yêu cầu đơn vị xác minh chỉnh sửa: ${trimmedReason}`,
+              ...(existingApp?.screeningResult ? { "screeningResult.scoreStatus": "UNSCORED" } : {}),
+            },
           },
-        ],
-        { session }
-      );
+          { session }
+        );
 
-      // 3. Update report & sync application
-      report.handoverStatus = "ADMIN_REVISION_REQUIRED";
-      report.adminRevisionReason = trimmedReason;
-      report.adminRevisionRequestedAt = new Date();
-      report.verificationStatus = "REVISION_REQUIRED";
-      report.eligibilityForRanking = false;
-      report.revision = (report.revision || 1) + 1;
-      await report.save({ session });
+        // 4. Update batch status
+        const allItems = await VerificationBatchItem.find({ batchId: batch._id }).session(session);
+        const acceptedCount = allItems.filter((i) => i.itemReviewStatus === "ACCEPTED").length;
+        const revisionRequiredCount = allItems.filter((i) => i.itemReviewStatus === "REVISION_REQUIRED").length;
 
-      const existingApp = await ScholarshipApplication.findById(report.applicationId)
-        .select("screeningResult")
-        .session(session)
-        .lean();
-      await ScholarshipApplication.updateOne(
-        { _id: report.applicationId, status: { $nin: ["APPROVED", "REJECTED", "WITHDRAWN"] } },
-        {
-          $set: {
-            status: "SUBMITTED",
-            "dossierVerification.status": "PENDING_REVIEW",
-            "dossierVerification.note": `Admin yêu cầu đơn vị xác minh chỉnh sửa: ${trimmedReason}`,
-            ...(existingApp?.screeningResult ? { "screeningResult.scoreStatus": "UNSCORED" } : {}),
-          },
-        },
-        { session }
-      );
-
-      // 4. Update batch status
-      const allItems = await VerificationBatchItem.find({ batchId: batch._id }).session(session);
-      const acceptedCount = allItems.filter((i) => i.itemReviewStatus === "ACCEPTED").length;
-      const revisionRequiredCount = allItems.filter((i) => i.itemReviewStatus === "REVISION_REQUIRED").length;
-
-      batch.acceptedCount = acceptedCount;
-      batch.revisionRequiredCount = revisionRequiredCount;
-      batch.status = acceptedCount > 0 ? "PARTIALLY_ACCEPTED" : "REVISION_REQUIRED";
-      await batch.save({ session });
-
-      await session.commitTransaction();
-      session.endSession();
+        batch.acceptedCount = acceptedCount;
+        batch.revisionRequiredCount = revisionRequiredCount;
+        batch.status = batch.confirmationDocument?.storageKey && acceptedCount + revisionRequiredCount < allItems.length
+          ? "ADMIN_REVIEWING"
+          : acceptedCount > 0 ? "PARTIALLY_ACCEPTED" : "REVISION_REQUIRED";
+        await batch.save({ session });
+      });
 
       // Notify Unit Managers
       try {
@@ -1412,10 +1481,8 @@ class VerificationBatchService {
         verificationStatus: report.verificationStatus,
         batchStatus: batch.status,
       };
-    } catch (err) {
-      await session.abortTransaction();
-      session.endSession();
-      throw err;
+    } finally {
+      await session.endSession();
     }
   }
 
@@ -1424,16 +1491,33 @@ class VerificationBatchService {
    * Bulk accept eligible/reviewed items in a batch
    */
   async bulkAcceptBatch(adminUserId, batchId, payload = {}) {
-    const { itemIds = [] } = payload;
+    const { itemIds = [], reason = null } = payload;
 
     const batch = await VerificationBatch.findById(batchId);
     if (!batch || batch.isDeleted) throw NOT_FOUND("Danh sách bàn giao không tồn tại");
+
+    if (batch.nominationSubmission?.nomineeCount === 0 && batch.totalIncludedCount === 0 && itemIds.length === 0) {
+      return mongoose.connection.transaction(async (session) => {
+        const current = await VerificationBatch.findOneAndUpdate({
+          _id: batch._id, status: { $in: [...NOMINATION_REVIEW_STATUSES, "ACCEPTED"] },
+        }, { $inc: { __v: 1 } }, { session, returnDocument: "after" });
+        if (!current) throw new AppError("Danh sách không còn chờ kiểm tra.", "NOMINATION_LIST_CHANGED", 409);
+        if (current.status !== "ACCEPTED") {
+          current.status = "ACCEPTED";
+          current.reviewedAt = new Date();
+          current.adminReviewedBy = adminUserId;
+          await releaseUnusedNominationQuota(current, adminUserId, session, reason);
+          await current.save({ session });
+        }
+        return { batchId: current._id, totalRequested: 0, successCount: 0, failedCount: 0, batchStatus: current.status, results: [] };
+      });
+    }
 
     let query = { batchId: batch._id, isDeleted: false };
     if (itemIds.length > 0) {
       query._id = { $in: itemIds };
     } else {
-      query.itemReviewStatus = "SUBMITTED";
+      query.itemReviewStatus = { $in: ["SUBMITTED", "ADMIN_REVIEWING"] };
     }
 
     const items = await VerificationBatchItem.find(query);
@@ -1444,7 +1528,7 @@ class VerificationBatchService {
     const results = [];
     for (const item of items) {
       try {
-        const res = await this.acceptBatchItem(adminUserId, item._id);
+        const res = await this.acceptBatchItem(adminUserId, item._id, reason);
         results.push({ itemId: item._id, success: true, ...res });
       } catch (err) {
         results.push({ itemId: item._id, success: false, error: err.message });
@@ -1461,6 +1545,50 @@ class VerificationBatchService {
       batchStatus: updatedBatch.status,
       results,
     };
+  }
+
+  async reviewNominationBatch(adminUserId, batchId, { action, reason, itemId } = {}) {
+    const requestRevision = action === "REQUEST_REVISION";
+    const note = typeof reason === "string" ? reason.trim().slice(0, 1000) : "";
+    if (!["START", "ACCEPT", "REQUEST_REVISION"].includes(action) || (action !== "START" && note.length < 5)) {
+      throw validationError("Vui lòng cung cấp lý do nghiệm thu hoặc chỉnh sửa danh sách.");
+    }
+    if (action === "ACCEPT" || (requestRevision && itemId)) {
+      const batch = await VerificationBatch.findOne({
+        _id: batchId, isDeleted: false, "confirmationDocument.storageKey": { $exists: true },
+      }).select("_id").lean();
+      if (!batch) throw NOT_FOUND("Không tìm thấy danh sách đề cử của nhà trường");
+      if (action === "ACCEPT") return this.bulkAcceptBatch(adminUserId, batchId, { reason: note });
+      if (!mongoose.isValidObjectId(itemId) || !await VerificationBatchItem.exists({
+        _id: itemId, batchId, isDeleted: false,
+      })) throw NOT_FOUND("Hồ sơ không thuộc lần gửi đang kiểm tra");
+      return this.requestRevisionItem(adminUserId, itemId, { reason: note });
+    }
+    return mongoose.connection.transaction(async (session) => {
+      const batch = await VerificationBatch.findOneAndUpdate({
+        _id: batchId, isDeleted: false, "confirmationDocument.storageKey": { $exists: true },
+        status: { $in: ["SUBMITTED_TO_ADMIN", "ADMIN_REVIEWING"] },
+        ...(requestRevision && { "nominationSubmission.nomineeCount": 0 }),
+      }, { $set: {
+        status: requestRevision ? "REVISION_REQUIRED" : "ADMIN_REVIEWING",
+        adminReviewedBy: adminUserId,
+        reviewedAt: new Date(),
+        ...(requestRevision && { reopenReason: note }),
+      } }, { session, returnDocument: "after" });
+      if (!batch) throw new AppError("Danh sách không còn chờ kiểm tra.", "NOMINATION_LIST_CHANGED", 409);
+      if (!requestRevision) {
+        await VerificationBatchItem.updateMany({ batchId: batch._id, itemReviewStatus: "SUBMITTED" },
+          { $set: { itemReviewStatus: "ADMIN_REVIEWING" } }, { session });
+        await VerificationReport.updateMany({ currentBatchId: batch._id, handoverStatus: "SUBMITTED_TO_ADMIN" },
+          { $set: { handoverStatus: "ADMIN_REVIEWING" } }, { session });
+      }
+      await audit({
+        actorUserId: adminUserId, actorType: "ADMIN", targetType: "VerificationBatch", targetId: batch._id,
+        action: requestRevision ? "NOMINATION_BATCH_REVISION_REQUESTED" : "NOMINATION_BATCH_REVIEW_STARTED",
+        afterState: { status: batch.status }, notes: note || null, session,
+      });
+      return { batchId: batch._id, status: batch.status };
+    });
   }
 
   /**

@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const { Schema } = mongoose;
+const { GRADE_LEVELS } = require("./constants");
 const { softDeletePlugin } = require("./plugins");
 
 const QUESTION_TYPES = ["SINGLE_CHOICE", "TRUE_FALSE", "SHORT_ANSWER"];
@@ -26,6 +27,7 @@ const attachmentMetaSchema = new Schema(
 const teacherQuestionSchema = new Schema(
   {
     teacherId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    gradeLevel: { type: String, enum: [...GRADE_LEVELS, null], default: null },
     subjectId: { type: Schema.Types.ObjectId, ref: "Subject", default: null },
     courseId: { type: Schema.Types.ObjectId, ref: "Course", default: null },
     questionType: {
@@ -56,6 +58,7 @@ teacherQuestionSchema.plugin(softDeletePlugin);
 
 teacherQuestionSchema.index({ teacherId: 1, isDeleted: 1, archivedAt: 1, difficulty: 1 });
 teacherQuestionSchema.index({ teacherId: 1, isDeleted: 1, questionType: 1, subjectId: 1 });
+teacherQuestionSchema.index({ teacherId: 1, isDeleted: 1, archivedAt: 1, gradeLevel: 1, subjectId: 1 });
 
 const TeacherQuestion = mongoose.model("TeacherQuestion", teacherQuestionSchema);
 TeacherQuestion.QUESTION_TYPES = QUESTION_TYPES;

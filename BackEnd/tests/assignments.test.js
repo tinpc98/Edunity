@@ -312,6 +312,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
         .send({
           title: "Bài tập đóng đúng hạn",
           description: "Nội dung 1",
+          sessionId: String(f.lesson._id),
           dueAt: dueStrict.toISOString(),
           maxScore: 20,
           allowLateSubmission: false,
@@ -335,6 +336,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
         .send({
           title: "Bài tập cho nộp muộn",
           description: "Nội dung 2",
+          sessionId: String(f.lesson._id),
           dueAt: dueLate.toISOString(),
           maxScore: 20,
           allowLateSubmission: true,
@@ -533,6 +535,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
         .send({
           title: "Bài tập gia đình",
           description: "Yêu cầu",
+          sessionId: String(f.lesson._id),
           dueAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
           publishNow: true,
         })
@@ -618,6 +621,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
         .send({
           title: "Bài Demo",
           description: "Demo",
+          sessionId: String(demoFixture.lesson._id),
           dueAt: new Date(Date.now() + 12 * 3600_000).toISOString(),
           publishNow: true,
         })
@@ -645,6 +649,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
         .send({
           title: "Bài sắp đến hạn",
           description: "Nhắc hạn 1 lần",
+          sessionId: String(f.lesson._id),
           dueAt: dueSoon.toISOString(),
           publishNow: true,
         })
@@ -680,5 +685,75 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
       .set(auth(f.teacher))
       .send({ action: "PUBLISH", score: 9, version: sub.version })
       .expect(409);
+  });
+
+  test("FIX 17.2: Blocks course-wide assignment creation, requires valid sessionId in class, preserves historical course-wide assignments", async () => {
+    const f = await seedClassFixture();
+    const dueAt = new Date(Date.now() + 24 * 3600_000).toISOString();
+
+    // Missing / null / empty sessionId rejected (400)
+    for (const badSession of [undefined, null, ""]) {
+      const payload = { title: "Bài tập toàn khóa", description: "Nội dung", dueAt };
+      if (badSession !== undefined) payload.sessionId = badSession;
+      await request(app)
+        .post(`/api/teacher/classes/${f.cls._id}/assignments`)
+        .set(auth(f.teacher))
+        .send(payload)
+        .expect(400);
+    }
+
+    // Session belonging to another class rejected (400)
+    const otherSession = await Session.create({
+      classId: new mongoose.Types.ObjectId(),
+      className: "Lớp khác",
+      teacherId: f.teacher._id,
+      title: "Buổi lớp khác",
+      sessionNumber: 1,
+      startDatetime: new Date(Date.now() + 3600_000),
+      endDatetime: new Date(Date.now() + 2 * 3600_000),
+      status: "SCHEDULED",
+    });
+    await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assignments`)
+      .set(auth(f.teacher))
+      .send({ title: "Sai lớp", description: "Nội dung", sessionId: String(otherSession._id), dueAt })
+      .expect(400);
+
+    // Valid sessionId succeeds & detaching sessionId on update is blocked (400)
+    const created = (
+      await request(app)
+        .post(`/api/teacher/classes/${f.cls._id}/assignments`)
+        .set(auth(f.teacher))
+        .send({ title: "Bài tập buổi 1", description: "Nội dung", sessionId: String(f.lesson._id), dueAt })
+        .expect(201)
+    ).body.data;
+    expect(created.sessionId).toBe(String(f.lesson._id));
+
+    await request(app)
+      .patch(`/api/teacher/assignments/${created.id}`)
+      .set(auth(f.teacher))
+      .send({ sessionId: null })
+      .expect(400);
+
+    // Historical course-wide assignment (sessionId: null) still appears in class overview & remains intact
+    const legacy = await Assignment.create({
+      classId: f.cls._id,
+      courseId: f.cls.courseId,
+      teacherId: f.teacher._id,
+      sessionId: null,
+      title: "Bài tập toàn khóa lịch sử",
+      description: "Dữ liệu cũ",
+      maxScore: 10,
+      dueAt: new Date(Date.now() + 24 * 3600_000),
+      status: "PUBLISHED",
+      publishedAt: new Date(),
+    });
+    const listRes = await request(app)
+      .get(`/api/teacher/classes/${f.cls._id}/assignments`)
+      .set(auth(f.teacher))
+      .expect(200);
+    const foundLegacy = listRes.body.data.items.find((i) => i.id === String(legacy._id));
+    expect(foundLegacy).toBeTruthy();
+    expect(foundLegacy.sessionId).toBeNull();
   });
 });

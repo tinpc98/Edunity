@@ -32,9 +32,11 @@ import {
   DeleteOutlined,
   EditOutlined,
   FileDoneOutlined,
+  FileExcelOutlined,
   HistoryOutlined,
   PlusOutlined,
   RedoOutlined,
+  RobotOutlined,
   SendOutlined,
   StopOutlined,
   InboxOutlined,
@@ -68,6 +70,7 @@ import {
   type StaffAttemptRosterItem,
 } from "./assessmentApi";
 import { QuestionBankPickerModal } from "./TeacherQuestionBankPage";
+import { AiQuestionGeneratorModal, SpreadsheetImportModal } from "./QuestionBatchTools";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 
 const { Text, Paragraph } = Typography;
@@ -345,14 +348,14 @@ export default function TeacherAssessmentsTab({
                   ]
             }
           />
-          {allowCreate && (
+          {isSessionMode && allowCreate && (
             <Button
               type="primary"
               icon={<PlusOutlined />}
               className="bg-teal-600 hover:bg-teal-700 border-none rounded-xl font-semibold"
               onClick={() => setEditingAssessment("NEW")}
             >
-              {isSessionMode ? "Tạo bài kiểm tra" : "Tạo bài kiểm tra toàn khóa"}
+              Tạo bài kiểm tra
             </Button>
           )}
         </Space>
@@ -1196,6 +1199,8 @@ function QuestionManagerBody({
   });
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const importBankMutation = useMutation({
     mutationFn: (items: Array<{ questionId: string; points: number }>) =>
       assessmentApi.importBankQuestions(assessmentId, items, true),
@@ -1246,13 +1251,27 @@ function QuestionManagerBody({
           )}
         </Space>
         {editable && (
-          <Space wrap>
+          <Space wrap size={8}>
             <Button
               icon={<UnorderedListOutlined />}
               className="border-teal-300 text-teal-800 rounded-lg"
               onClick={() => setPickerOpen(true)}
             >
-              Thêm từ ngân hàng câu hỏi
+              Lấy từ ngân hàng
+            </Button>
+            <Button
+              icon={<RobotOutlined />}
+              className="border-teal-300 text-teal-800 rounded-lg"
+              onClick={() => setAiModalOpen(true)}
+            >
+              AI tạo câu hỏi
+            </Button>
+            <Button
+              icon={<FileExcelOutlined />}
+              className="border-teal-300 text-teal-800 rounded-lg"
+              onClick={() => setImportModalOpen(true)}
+            >
+              Nhập CSV/Excel
             </Button>
             <Button
               type="primary"
@@ -1260,7 +1279,7 @@ function QuestionManagerBody({
               className="bg-teal-700 border-none rounded-lg"
               onClick={() => setEditingQ("NEW")}
             >
-              Tạo câu hỏi mới
+              Thêm thủ công
             </Button>
           </Space>
         )}
@@ -1344,10 +1363,43 @@ function QuestionManagerBody({
 
       <QuestionBankPickerModal
         open={pickerOpen}
+        assessmentId={assessmentId}
+        classGradeLevel={detail?.classGradeLevel}
+        classSubjectName={detail?.classSubjectName}
         loading={importBankMutation.isPending}
         onClose={() => setPickerOpen(false)}
         onConfirm={(items) => importBankMutation.mutate(items)}
       />
+
+      {aiModalOpen && (
+        <AiQuestionGeneratorModal
+          open
+          mode="ASSESSMENT"
+          assessmentId={assessmentId}
+          lockedGradeLevel={detail?.classGradeLevel}
+          lockedSubjectName={detail?.classSubjectName}
+          onClose={() => setAiModalOpen(false)}
+          onCommitted={async () => {
+            await refresh();
+            await queryClient.invalidateQueries({ queryKey: questionBankKeys });
+          }}
+        />
+      )}
+
+      {importModalOpen && (
+        <SpreadsheetImportModal
+          open
+          mode="ASSESSMENT"
+          assessmentId={assessmentId}
+          lockedGradeLevel={detail?.classGradeLevel}
+          lockedSubjectName={detail?.classSubjectName}
+          onClose={() => setImportModalOpen(false)}
+          onCommitted={async () => {
+            await refresh();
+            await queryClient.invalidateQueries({ queryKey: questionBankKeys });
+          }}
+        />
+      )}
 
       {editingQ !== null && (
         <QuestionEditorModal
@@ -1425,6 +1477,7 @@ function QuestionEditorModal({
       const res = await assessmentApi.addQuestion(assessmentId, payload);
       if (values.saveToBank) {
         await questionBankApi.create({
+          assessmentId,
           questionType: type,
           difficulty: values.difficulty || "MEDIUM",
           prompt: values.prompt,
@@ -1433,7 +1486,7 @@ function QuestionEditorModal({
           suggestedPoints: values.points,
           explanation: values.explanation || "",
           sampleAnswerGuide: values.sampleAnswerGuide || "",
-        }).catch(() => {});
+        });
       }
       return res;
     },

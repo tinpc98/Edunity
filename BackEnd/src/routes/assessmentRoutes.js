@@ -1,6 +1,8 @@
 const express = require("express");
 const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
+const rateLimit = require("../middlewares/rateLimit");
+const upload = require("../middlewares/upload");
 const { requirePermission } = require("../services/rolePermissionService");
 const ctrl = require("../controllers/assessmentController");
 
@@ -37,6 +39,12 @@ router.post("/teacher/assessments/:assessmentId/reopen", ...teacherOnly, ctrl.re
 router.post("/teacher/assessments/:assessmentId/questions/import-bank", ...teacherOnly, ctrl.importBankQuestions);
 
 // Teacher private Question Bank
+router.get("/teacher/question-bank/summary", ...teacherOnly, ctrl.getBankSummary);
+router.post("/teacher/question-bank/bulk-classify", ...teacherOnly, ctrl.bulkClassifyBankQuestions);
+router.post("/teacher/question-bank/ai-generate", ...teacherOnly, rateLimit.aiAssist, ctrl.aiGenerateQuestions);
+router.get("/teacher/question-bank/import-template", ...teacherOnly, ctrl.downloadQuestionImportTemplate);
+router.post("/teacher/question-bank/import-preview", ...teacherOnly, upload.singleFile, ctrl.previewQuestionSpreadsheet);
+router.post("/teacher/question-bank/batch-commit", ...teacherOnly, ctrl.commitBatchQuestions);
 router.get("/teacher/question-bank", ...teacherOnly, ctrl.listBankQuestions);
 router.post("/teacher/question-bank", ...teacherOnly, ctrl.createBankQuestion);
 router.patch("/teacher/question-bank/:questionId", ...teacherOnly, ctrl.updateBankQuestion);

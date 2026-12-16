@@ -13,6 +13,7 @@ const messaging = require("../services/messagingService");
 const payment = require("../services/paymentService");
 const progress = require("../services/learningProgressService");
 const costs = require("../services/learningCostService");
+const scholarships = require("../services/scholarshipService");
 const { handle, parsePaging } = require("../utils/http");
 
 const forRole = (name, key) => [auth, role(name), ...(key ? [permissions.requirePermission(key)] : [])];
@@ -94,6 +95,10 @@ router.get("/parent/children/:studentId/cancellation-choices", parentChildren, e
 router.get("/parent/children/:studentId/refunds", parentChildren, handle((req) => portal.historyForParent(req.user.id, req.params.studentId, paging(req))));
 router.get("/parent/children/:studentId/payments", parentPayment, handle((req) =>
   payment.listChildPayments(req.user.id, req.params.studentId, parsePaging(req.query, 10))));
+router.get("/parent/children/:studentId/scholarships", parentPayment, handle(async (req) => {
+  await family.assertLinkedChild(req.user.id, req.params.studentId);
+  return scholarships.getMyScholarships(req.params.studentId);
+}));
 router.get("/parent/payments", parentPayment, handle((req) => payment.listOwnTuitionPayments(req.user.id, parsePaging(req.query, 10))));
 router.get("/parent/payments/:id/refund-request", parentRefund, handle((req) => tuitionRefund.previewForParent(req.user.id, req.params.id)));
 router.post("/parent/payments/:id/refund-request", parentRefund,

@@ -29,7 +29,7 @@ const PRIVATE_PURPOSES = [
   "VERIFICATION_DOCUMENT",
   "REFUND_PROOF",
 ];
-const PUBLIC_PURPOSES = ["AVATAR", "COVER_IMAGE", "CAMPAIGN_ACTIVITY"];
+const PUBLIC_PURPOSES = ["AVATAR", "COVER_IMAGE", "CAMPAIGN_ACTIVITY", "CAMPAIGN_COVER"];
 const MAX_PRIVATE_SIZE = 10 * 1024 * 1024;
 const MAX_PUBLIC_SIZE = 5 * 1024 * 1024;
 // Slides with pictures are bigger than scanned documents
@@ -154,6 +154,15 @@ const savePublicFile = async (purpose, file) => {
 };
 
 const getBaseUrl = () => (process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, "");
+const CAMPAIGN_COVER_PATTERN = /^\/uploads\/campaign_cover\/([a-f0-9-]{36}\.(?:jpg|png|webp))$/;
+const getCampaignCoverUrl = (filePath) => typeof filePath === "string" && CAMPAIGN_COVER_PATTERN.test(filePath)
+  ? `${getBaseUrl()}${filePath}` : null;
+const assertCampaignCover = async (filePath) => {
+  const match = typeof filePath === "string" && filePath.match(CAMPAIGN_COVER_PATTERN);
+  if (!match || !await exists(`public/campaign_cover/${match[1]}`)) {
+    throw validationError("Ảnh chiến dịch phải được tải lên Edunity");
+  }
+};
 
 const parsePrivateKey = (storageKey) => {
   const match = typeof storageKey === "string" ? storageKey.match(PRIVATE_KEY_PATTERN) : null;
@@ -255,6 +264,8 @@ module.exports = {
   savePrivateFile,
   saveContractPdf,
   savePublicFile,
+  getCampaignCoverUrl,
+  assertCampaignCover,
   parsePrivateKey,
   privateFileExists: (storageKey) => Boolean(parsePrivateKey(storageKey)) && exists(storageKey),
   assertOwnedKeys,

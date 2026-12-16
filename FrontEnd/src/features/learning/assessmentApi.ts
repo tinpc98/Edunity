@@ -1,4 +1,5 @@
 import { apiClient } from "../../api/apiClient";
+import type { GradeLevel } from "../../types/catalog";
 
 export const assessmentKeys = ["assessments"] as const;
 
@@ -24,7 +25,9 @@ export const DIFFICULTY_COLORS: Record<QuestionDifficulty, string> = {
 export interface BankQuestionItem {
   id: string;
   teacherId: string;
+  gradeLevel: GradeLevel | null;
   subjectId: string | null;
+  subjectName?: string | null;
   courseId: string | null;
   questionType: QuestionType;
   difficulty: QuestionDifficulty;
@@ -37,6 +40,70 @@ export interface BankQuestionItem {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface QuestionBankGradeFolder {
+  gradeLevel: GradeLevel;
+  count: number;
+  authorized: boolean;
+}
+
+export interface QuestionBankSubjectOption {
+  id: string;
+  name: string;
+  categoryId: string | null;
+  categoryName: string | null;
+}
+
+export interface QuestionBankSummaryResponse {
+  totalCount: number;
+  unclassifiedCount: number;
+  gradeFolders: QuestionBankGradeFolder[];
+  subjects: QuestionBankSubjectOption[];
+  allowedPairs: Array<{ gradeLevel: GradeLevel; subjectId: string }>;
+  authorizedGradeLevels: GradeLevel[];
+}
+
+export interface DraftCandidateQuestion {
+  rowNumber?: number;
+  questionType: QuestionType;
+  difficulty: QuestionDifficulty;
+  prompt: string;
+  options: QuestionOption[];
+  correctAnswerKey: string | null;
+  sampleAnswerGuide: string;
+  explanation: string;
+  suggestedPoints: number;
+}
+
+export interface AiGenerateQuestionsResponse {
+  scope: { gradeLevel: GradeLevel; subjectId: string; subjectName: string };
+  requestedCount: number;
+  generatedCount: number;
+  questions: DraftCandidateQuestion[];
+  warnings: string[];
+}
+
+export interface SpreadsheetImportPreviewResponse {
+  fileName: string;
+  scope: { gradeLevel: GradeLevel | null; subjectId: string | null; subjectName: string };
+  totalRows: number;
+  validCount: number;
+  errorCount: number;
+  duplicateCount: number;
+  validQuestions: DraftCandidateQuestion[];
+  errors: Array<{ rowNumber: number; rawPrompt: string; reasons: string[] }>;
+}
+
+export interface BatchCommitQuestionsResponse {
+  mode: "BANK" | "ASSESSMENT";
+  gradeLevel: GradeLevel;
+  subjectId: string;
+  addedToBankCount: number;
+  addedToAssessmentCount: number;
+  skippedDuplicateCount: number;
+  totalPoints?: number;
+  questionCount?: number;
 }
 
 export const formatAnswerOptionText = (questionType: QuestionType, key: string | null | undefined, text?: string) => {
@@ -154,6 +221,9 @@ export interface AssessmentQuestionStaff {
 }
 
 export interface AssessmentDetailStaff extends AssessmentItem {
+  classGradeLevel?: GradeLevel | null;
+  classSubjectId?: string | null;
+  classSubjectName?: string | null;
   questions: AssessmentQuestionStaff[];
 }
 
@@ -628,13 +698,84 @@ export const assessmentApi = {
 export const questionBankKeys = ["question-bank"] as const;
 
 export const questionBankApi = {
-  list(params?: { search?: string; difficulty?: string; questionType?: string; subjectId?: string; courseId?: string; archived?: string; page?: number; pageSize?: number }) {
-    return apiClient<{ items: BankQuestionItem[]; total: number; page: number; pageSize: number }>(
-      `/teacher/question-bank${buildQuery(params)}`
-    );
+  summary(params?: { archived?: string }) {
+    return apiClient<QuestionBankSummaryResponse>(`/teacher/question-bank/summary${buildQuery(params)}`);
+  },
+  list(params?: {
+    search?: string;
+    difficulty?: string;
+    questionType?: string;
+    gradeLevel?: string;
+    subjectId?: string;
+    courseId?: string;
+    assessmentId?: string;
+    classId?: string;
+    archived?: string;
+    page?: number;
+    pageSize?: number;
+  }) {
+    return apiClient<{
+      items: BankQuestionItem[];
+      total: number;
+      page: number;
+      pageSize: number;
+      lockedScope?: { gradeLevel: GradeLevel | null; subjectId: string | null; subjectName: string | null };
+    }>(`/teacher/question-bank${buildQuery(params)}`);
   },
   create(payload: Record<string, unknown>) {
     return apiClient<BankQuestionItem>("/teacher/question-bank", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  bulkClassify(payload: { questionIds: string[]; gradeLevel: string; subjectId: string }) {
+    return apiClient<{ updatedCount: number; gradeLevel: GradeLevel; subjectId: string; subjectName: string | null }>(
+      "/teacher/question-bank/bulk-classify",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+  aiGenerate(payload: {
+    assessmentId?: string;
+    gradeLevel?: string;
+    subjectId?: string;
+    topic: string;
+    questionTypes: QuestionType[];
+    counts: { easy: number; medium: number; hard: number };
+    extraInstructions?: string;
+  }) {
+    return apiClient<AiGenerateQuestionsResponse>("/teacher/question-bank/ai-generate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  downloadImportTemplate(format: "csv" | "xlsx") {
+    return apiClient<Blob>(`/teacher/question-bank/import-template?format=${format}`, {
+      method: "GET",
+      responseType: "blob",
+    });
+  },
+  importPreview(file: File, params?: { assessmentId?: string; gradeLevel?: string; subjectId?: string }) {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (params?.assessmentId) fd.append("assessmentId", params.assessmentId);
+    if (params?.gradeLevel) fd.append("gradeLevel", params.gradeLevel);
+    if (params?.subjectId) fd.append("subjectId", params.subjectId);
+    return apiClient<SpreadsheetImportPreviewResponse>("/teacher/question-bank/import-preview", {
+      method: "POST",
+      body: fd,
+    });
+  },
+  batchCommit(payload: {
+    assessmentId?: string;
+    gradeLevel?: string;
+    subjectId?: string;
+    saveToBank?: boolean;
+    questions: DraftCandidateQuestion[];
+  }) {
+    return apiClient<BatchCommitQuestionsResponse>("/teacher/question-bank/batch-commit", {
       method: "POST",
       body: JSON.stringify(payload),
     });

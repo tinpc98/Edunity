@@ -168,6 +168,23 @@ const scholarshipApplicationSchema = new Schema(
           // true = the student account was created by this nomination (PENDING until Admin accepts)
           studentAccountCreated: { type: Boolean, default: false },
           credentialsIssuedAt: { type: Date, default: null },
+          accountLinkStatus: {
+            type: String,
+            enum: [
+              "NEW_PENDING_ACCOUNT",
+              "PENDING_STUDENT_CONFIRMATION",
+              "VERIFIED",
+              "NEEDS_ACCOUNT_VERIFICATION",
+            ],
+            default: "VERIFIED",
+          },
+          accountLinkReason: { type: String, trim: true, default: null },
+          candidateUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+          accountVerifiedAt: { type: Date, default: null },
+          accountVerifiedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+          accountActivatedAt: { type: Date, default: null },
+          activationIssueCount: { type: Number, default: 0, min: 0 },
+          lastActivationIssuedAt: { type: Date, default: null },
         },
         { _id: false }
       ),

@@ -224,6 +224,7 @@ export const NotificationPopover: React.FC = () => {
                 : user?.role === "STUDENT"
                   ? ROUTES.STUDENT.NOTIFICATIONS
                   : user?.role === "PARENT" ? ROUTES.PARENT.NOTIFICATIONS
+                  : user?.role === "VERIFIER" ? ROUTES.VERIFIER.NOTIFICATIONS
                   : ROUTES.NOTIFICATIONS
             );
           }}

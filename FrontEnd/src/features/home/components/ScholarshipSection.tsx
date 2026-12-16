@@ -1,16 +1,14 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Progress, Skeleton } from "antd";
-import { CheckCircleOutlined, ArrowRightOutlined, FileTextOutlined, HeartOutlined, ClockCircleOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined, ArrowRightOutlined, HeartOutlined, ClockCircleOutlined } from "@ant-design/icons";
 import { useHomeCampaigns } from "../hooks/useHomeData";
-import { useAuthStore } from "../../../stores/auth.store";
 import { ROUTES } from "../../../routes/routePaths";
 import { formatVND } from "../../../types/payment";
 import { daysUntil, formatCompactVND, formatDateVN, getCampaignDisplayStatus } from "../../../utils/campaign";
 
 export default function ScholarshipSection() {
   const { data, isLoading } = useHomeCampaigns();
-  const isStudent = useAuthStore((state) => state.isAuthenticated && state.user?.role === "STUDENT");
 
   const campaigns = useMemo(() => data?.items ?? [], [data]);
   const featured = campaigns.find((c) => c.isAcceptingApplications) ?? campaigns[0];
@@ -24,9 +22,9 @@ export default function ScholarshipSection() {
     [campaigns, data?.total]
   );
 
-  // Students apply from their own portal; everyone else sees the public campaign page
-  const detailLink = (id: string) => (isStudent ? `${ROUTES.STUDENT.SCHOLARSHIP_EXPLORE}/${id}` : `/campaigns/${id}`);
-  const listLink = isStudent ? ROUTES.STUDENT.SCHOLARSHIP_EXPLORE : ROUTES.CAMPAIGNS;
+  // All users view public scholarship campaigns; students no longer self-apply
+  const detailLink = (id: string) => `/campaigns/${id}`;
+  const listLink = ROUTES.CAMPAIGNS;
   const daysLeft = featured?.isAcceptingApplications ? daysUntil(featured.applicationEnd) : null;
 
   return (
@@ -39,7 +37,7 @@ export default function ScholarshipSection() {
           <div className="lg:col-span-7 text-white">
             <div className="inline-flex items-center gap-2 bg-white/15 border border-white/10 px-3 py-1 rounded-full text-[10px] font-bold"><HeartOutlined className="text-teal-200" /> TRÁCH NHIỆM XÃ HỘI VÌ GIÁO DỤC CÔNG BẰNG</div>
             <h2 className="mt-4 text-2xl sm:text-[29px] leading-[1.22] font-extrabold max-w-[590px]">Quỹ Học Bổng Edunity – Mở Lối Ước Mơ Tri Thức</h2>
-            <p className="mt-2.5 text-[12px] leading-5 text-teal-50 max-w-[610px]">Kết nối nguồn tài trợ với người học có hoàn cảnh khó khăn để các bạn có thể tham gia những lớp live phù hợp, minh bạch và đúng mục tiêu học tập.</p>
+            <p className="mt-2.5 text-[12px] leading-5 text-teal-50 max-w-[610px]">Học bổng Edunity được phân bổ thông qua các nhà trường và đơn vị đối tác. Nhà trường lựa chọn học sinh phù hợp, gửi danh sách đề cử để Edunity xét duyệt và cấp học bổng đồng loạt.</p>
 
             <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-[570px]">
               <div className="rounded-xl bg-white/15 p-3 backdrop-blur"><div className="text-[20px] font-black">{isLoading ? "…" : stats.slots.toLocaleString("vi-VN")}</div><div className="text-[9.5px] text-teal-100 mt-1">Suất học bổng dự kiến</div></div>
@@ -48,9 +46,9 @@ export default function ScholarshipSection() {
             </div>
 
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <Link to={listLink} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-white text-[#0F766E] hover:text-[#0D9488] font-bold text-[11px] shadow-sm">Xem các chương trình học bổng <ArrowRightOutlined /></Link>
+              <Link to={listLink} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-white text-[#0F766E] hover:text-[#0D9488] font-bold text-[11px] shadow-sm">Tìm hiểu chương trình <ArrowRightOutlined /></Link>
               {featured && (
-                <Link to={detailLink(featured.id)} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-white/25 bg-white/15 text-white hover:text-white font-bold text-[11px]"><FileTextOutlined /> Điều kiện & hồ sơ cần nộp</Link>
+                <Link to={detailLink(featured.id)} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-white/25 bg-white/15 text-white hover:text-white font-bold text-[11px]"><HeartOutlined /> Đóng góp ngay</Link>
               )}
             </div>
           </div>
@@ -68,12 +66,12 @@ export default function ScholarshipSection() {
                 <>
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[10px] font-bold text-[#0D9488]">
-                      Nhận hồ sơ: {formatDateVN(featured.applicationStart)} – {formatDateVN(featured.applicationEnd)}
+                      Đề cử: {formatDateVN(featured.applicationStart)} – {formatDateVN(featured.applicationEnd)}
                     </span>
                     {(() => {
                       const featuredStatus = getCampaignDisplayStatus(featured);
                       return featuredStatus.isApplicationsOpen ? (
-                        <span className="text-[9px] font-bold text-[#0F766E] bg-[#CCFBF1] px-2 py-1 rounded-full whitespace-nowrap">Đang nhận đơn</span>
+                        <span className="text-[9px] font-bold text-[#0F766E] bg-[#CCFBF1] px-2 py-1 rounded-full whitespace-nowrap">Đang nhận đề cử</span>
                       ) : (
                         <span className="text-[9px] font-bold text-slate-600 bg-slate-100 px-2 py-1 rounded-full whitespace-nowrap">{featuredStatus.label}</span>
                       );
@@ -84,7 +82,7 @@ export default function ScholarshipSection() {
 
                   {daysLeft !== null && (
                     <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-rose-50 text-rose-600 px-2.5 py-1 text-[9.5px] font-extrabold">
-                      <ClockCircleOutlined /> {daysLeft > 0 ? `Còn ${daysLeft} ngày nhận hồ sơ` : "Hôm nay là hạn cuối nhận hồ sơ"}
+                      <ClockCircleOutlined /> {daysLeft > 0 ? `Còn ${daysLeft} ngày nhận đề cử từ trường` : "Hôm nay là hạn cuối nhận đề cử"}
                     </div>
                   )}
 
@@ -97,16 +95,14 @@ export default function ScholarshipSection() {
                   <div className="mt-4 space-y-2 text-[10px] text-slate-600">
                     <div className="flex items-start gap-2"><CheckCircleOutlined className="text-[#0D9488] mt-0.5" /><span>Mức hỗ trợ: <b className="text-[#0F766E]">{formatVND(featured.awardAmountPerStudent)}</b> / suất học bổng.</span></div>
                     <div className="flex items-start gap-2"><CheckCircleOutlined className="text-[#0D9488] mt-0.5" /><span>Hỗ trợ học phí cho lớp live đủ điều kiện trong chiến dịch.</span></div>
-                    <div className="flex items-start gap-2"><CheckCircleOutlined className="text-[#0D9488] mt-0.5" /><span>Hồ sơ được xét duyệt minh bạch bởi ban xét duyệt Edunity.</span></div>
+                    <div className="flex items-start gap-2"><CheckCircleOutlined className="text-[#0D9488] mt-0.5" /><span>Danh sách học sinh do nhà trường đề cử và Edunity xét duyệt minh bạch.</span></div>
                   </div>
 
                   <Link
                     to={detailLink(featured.id)}
                     className="mt-5 flex items-center justify-center h-10 rounded-lg bg-[#0D9488] hover:bg-[#0B746C] text-white hover:text-white font-bold text-[11px] transition-colors shadow-xs"
                   >
-                    {featured.isAcceptingApplications && daysLeft
-                      ? `Xem chi tiết (Nhận đề cử còn ${daysLeft} ngày)`
-                      : "Xem chi tiết chiến dịch"}
+                    Xem chi tiết chiến dịch
                   </Link>
                 </>
               )}

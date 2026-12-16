@@ -21,6 +21,7 @@ import { learningApi, learningKeys } from "../learning/learningApi";
 import ParentAssignmentsSection from "../learning/ParentAssignmentsSection";
 import ParentAssessmentsSection from "../learning/ParentAssessmentsSection";
 import ParentClassGradebookCard from "../learning/ParentClassGradebookCard";
+import FinalReviewReportCard from "../learning/FinalReviewReportCard";
 import ParentEvaluationsSection from "../learning/ParentEvaluationsSection";
 import { gradebookApi, gradebookKeys } from "../learning/gradebookApi";
 import { progressApi } from "../learning/progressApi";
@@ -28,7 +29,7 @@ import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import { familyApi, familyKeys } from "./familyApi";
 import { formatSessionHeading, partitionSessionEntities } from "../teacher/classes/detail/sessionListHelpers";
 
-const TAB_KEYS = ["classes", "assignments", "assessments", "gradebook", "attendance", "evaluations", "progress"] as const;
+const TAB_KEYS = ["classes", "assignments", "assessments", "gradebook", "attendance", "evaluations", "final-review", "progress"] as const;
 
 function formatDate(iso: string) {
   const d = new Date(iso);
@@ -382,6 +383,11 @@ export default function ParentClassDetailPage() {
                 <ParentEvaluationsSection studentId={studentId} classId={classId} />
               </div>
             ),
+          },
+          {
+            key: "final-review",
+            label: "Nhận xét cuối khóa",
+            children: <div className="pt-2"><FinalReviewReportCard studentId={studentId} classId={classId} /></div>,
           },
           {
             key: "progress",

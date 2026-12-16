@@ -18,6 +18,8 @@ export interface FinancialOverview {
   remainingAvailableFund: number;
   contributionCount: number;
   awardAmountPerStudent: number;
+  officialSlotCount: number;
+  expectedSlots: number;
   snapshotDate: string;
 }
 
@@ -44,6 +46,17 @@ export interface ProgressOverview {
   disbursedStudents: number;
   participatingOrganizationsCount: number;
   participatingOrganizations?: ParticipatingOrganizationItem[];
+  schoolNominationProgress?: Array<{
+    organizationId: string;
+    schoolName: string;
+    quota: number;
+    nominatedCount: number;
+    acceptedCount: number;
+    awardedCount: number;
+    returnedSlots: number;
+    status: string;
+    submittedAt?: string | null;
+  }>;
   participatingProvincesCount: number;
   timeline: ProgressTimelineStage[];
   snapshotDate: string;

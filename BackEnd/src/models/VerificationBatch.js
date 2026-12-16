@@ -131,6 +131,15 @@ const verificationBatchSchema = new Schema(
       ),
       default: null,
     },
+    nominationSubmission: {
+      type: new Schema({
+        quotaAtSubmission: { type: Number, required: true, min: 0 },
+        nomineeCount: { type: Number, required: true, min: 0 },
+        releasedSlots: { type: Number, default: 0, min: 0 },
+        releaseAppliedAt: { type: Date, default: null },
+      }, { _id: false }),
+      default: null,
+    },
     isDeleted: {
       type: Boolean,
       default: false,

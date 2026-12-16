@@ -250,9 +250,14 @@ test("reminders are idempotent and cancelling FREE releases seats without a refu
 test("only the linked parent sees masked refund data and transfer actions require distinct actors", async () => {
   const { cls } = await seedClass({ enrolledCount: 1 });
   const enrollment = await enroll(cls, "CONFIRMED", "DIRECT_PAYMENT", students[0]._id);
-  const payment = await Payment.create({ enrollmentId: enrollment._id, payerUserId: enrollment.studentId, gateway: "SANDBOX",
+  const [parent, outsider] = await User.create([
+    { email: "refund-parent@example.test", role: "PARENT", passwordHash: "x" },
+    { email: "refund-outsider@example.test", role: "PARENT", passwordHash: "x" },
+  ]);
+  await FamilyLink.create({ parentId: parent._id, studentId: enrollment.studentId, status: "LINKED", inviteId: id() });
+  const payment = await Payment.create({ enrollmentId: enrollment._id, payerUserId: parent._id, gateway: "SANDBOX",
     gatewayReference: "transfer-policy", amount: cls.price, paymentStatus: "COMPLETED" });
-  const receipt = await Transaction.create({ transactionType: "ENROLLMENT_PAYMENT", sourceUserId: enrollment.studentId,
+  const receipt = await Transaction.create({ transactionType: "ENROLLMENT_PAYMENT", sourceUserId: parent._id,
     relatedEnrollmentId: enrollment._id, relatedPaymentId: payment._id, status: "COMPLETED", amount: cls.price });
   await attachOriginalAccount(payment, receipt, "000011112345");
   const withdrawal = await Payout.create({ teacherId: owner._id, status: "PENDING", amount: toDec(450000),
@@ -264,11 +269,6 @@ test("only the linked parent sees masked refund data and transfer actions requir
   const refund = await RefundCase.findOne({ sourcePaymentId: payment._id });
   const studentUrl = `/api/student/refunds/${refund._id}`;
   const parentUrl = `/api/parent/refund-cases/${refund._id}`;
-  const [parent, outsider] = await User.create([
-    { email: "refund-parent@example.test", role: "PARENT", passwordHash: "x" },
-    { email: "refund-outsider@example.test", role: "PARENT", passwordHash: "x" },
-  ]);
-  await FamilyLink.create({ parentId: parent._id, studentId: enrollment.studentId, status: "LINKED", inviteId: id() });
   const adminUrl = `/api/admin/refunds/${refund._id}`;
   const post = (actor, endpoint, body = {}) => request(app).post(`${adminUrl}/${endpoint}`).set(as(actor)).send(body);
   await request(app).get(studentUrl).set(as(students[0])).expect(403);

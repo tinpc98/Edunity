@@ -16,6 +16,15 @@ import {
   type VerificationOrgType,
 } from "../../../types/verificationOrganization";
 
+const SCHOOL_NOMINATION_STATUS_LABELS: Record<string, string> = {
+  NOT_STARTED: "Chưa lập danh sách",
+  DRAFT: "Đang lập danh sách",
+  SUBMITTED_TO_ADMIN: "Đã gửi danh sách",
+  ADMIN_REVIEWING: "Admin đang kiểm tra",
+  REVISION_REQUIRED: "Yêu cầu chỉnh sửa",
+  ACCEPTED: "Đã được chấp nhận",
+};
+
 interface FinancialTransparencyCardProps {
   financial?: FinancialOverview | null;
   progress?: ProgressOverview | null;
@@ -133,6 +142,32 @@ export const FinancialTransparencyCard: React.FC<FinancialTransparencyCardProps>
       </div>
 
       {/* Scholarship Grant & Tuition Utilization */}
+      {progress?.schoolNominationProgress && progress.schoolNominationProgress.length > 0 && (
+        <Card className="rounded-2xl border-[#D6E5E2] shadow-xs">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <h4 className="text-sm sm:text-base font-bold text-[#163B40] m-0">Tiến độ theo trường</h4>
+            <Tag color="cyan" className="rounded-full m-0">{financial.officialSlotCount || financial.expectedSlots} suất chính thức</Tag>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-xs sm:text-sm">
+              <thead><tr className="border-b border-[#D6E5E2] text-slate-500">
+                <th className="py-2 pr-3 font-semibold">Trường</th><th className="py-2 px-2 font-semibold">Phân bổ</th>
+                <th className="py-2 px-2 font-semibold">Đề cử</th><th className="py-2 px-2 font-semibold">Chấp nhận</th>
+                <th className="py-2 px-2 font-semibold">Trả lại</th><th className="py-2 px-2 font-semibold">Đã cấp</th><th className="py-2 pl-2 font-semibold">Trạng thái</th>
+              </tr></thead>
+              <tbody>{progress.schoolNominationProgress.map((school) => (
+                <tr key={school.organizationId} className="border-b border-slate-100 last:border-0">
+                  <td className="py-2.5 pr-3 font-medium text-[#163B40]">{school.schoolName}</td>
+                  <td className="py-2.5 px-2">{school.quota}</td><td className="py-2.5 px-2">{school.nominatedCount}</td>
+                  <td className="py-2.5 px-2">{school.acceptedCount}</td><td className="py-2.5 px-2">{school.returnedSlots}</td><td className="py-2.5 px-2">{school.awardedCount}</td>
+                  <td className="py-2.5 pl-2 text-slate-600">{SCHOOL_NOMINATION_STATUS_LABELS[school.status] || school.status}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
       <Card className="rounded-2xl border-[#D6E5E2] shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <h4 className="text-sm sm:text-base font-bold text-[#163B40] m-0 flex items-center gap-2">

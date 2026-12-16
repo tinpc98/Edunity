@@ -231,37 +231,14 @@ const holdCancelledEnrollmentEarning = async (enrollment, reason, now, session) 
   }
 };
 
-const restoreConsumedScholarship = async (enrollmentId, now, session) => {
-  const usages = await ScholarshipUsage.find({ enrollmentId, status: "CONFIRMED", isReverted: false }).session(session);
-  for (const usage of usages) {
-    usage.isReverted = true;
-    usage.revertedAt = now;
-    await usage.save({ session });
-    const amount = toNum(usage.amount);
-    const scholarship = await Scholarship.findById(usage.scholarshipId).session(session);
-    if (!scholarship || amount <= 0) continue;
-    scholarship.remainingAmount = toDec(toNum(scholarship.remainingAmount) + amount);
-    const expiredNow = Boolean(scholarship.expiresAt && scholarship.expiresAt <= now);
-    if (scholarship.status === "EXHAUSTED") {
-      scholarship.status = expiredNow ? "EXPIRED" : "ACTIVE";
-    } else if (scholarship.status === "ACTIVE" && expiredNow) {
-      scholarship.status = "EXPIRED";
-    }
-    await scholarship.save({ session });
-    if (scholarship.campaignId) {
-      await ScholarshipCampaign.updateOne(
-        { _id: scholarship.campaignId },
-        {
-          $inc: {
-            usedAmount: toDec(-amount),
-            ...(scholarship.status === "EXPIRED" ? { allocatedAmount: toDec(-amount) } : {}),
-          },
-        },
-        { session }
-      );
-    }
-  }
-};
+const { restoreConsumedScholarship: restoreScholarshipBalances } = require("./scholarshipBalanceService");
+const {
+  COMMITTED_DONATION_REFUND_STATUSES, getCampaignPendingDonationRefunds,
+  calculateCampaignBudget, refreshCampaignFundingSlots,
+} = require("./campaignBudgetService");
+
+const restoreConsumedScholarship = async (enrollmentId, now, session) =>
+  restoreScholarshipBalances(enrollmentId, session, now);
 
 const generateCaseNumber = () => {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
@@ -286,7 +263,7 @@ const handleContributionRefundSettlement = async (
   const newStatus =
     newRefunded >= totalAmount ? "REFUNDED" : "PARTIALLY_REFUNDED";
 
-  const updateResult = await ScholarshipCampaign.updateOne(
+  const campaign = await ScholarshipCampaign.findOneAndUpdate(
     {
       _id: contrib.campaignId,
       $expr: {
@@ -309,16 +286,17 @@ const handleContributionRefundSettlement = async (
       },
     },
     { $inc: { refundedAmount: toDec(refAmt) } },
-    { session },
+    { session, returnDocument: "after" },
   );
 
-  if (updateResult.modifiedCount !== 1) {
+  if (!campaign) {
     throw new AppError(
       "Không thể hoàn tiền: Ngân sách chiến dịch đã được phân bổ hoặc cấp học bổng cho học sinh",
       "CANNOT_REFUND_ALLOCATED_SCHOLARSHIP_FUND",
       409,
     );
   }
+  await refreshCampaignFundingSlots(campaign, session);
 
   await SponsorContribution.updateOne(
     { _id: relatedContributionId },
@@ -546,7 +524,7 @@ const createRefundCase = async (data = {}, options = {}) => {
     }
     purpose = "DONATION";
     channelKey = "DONATION";
-    recipientUserId = contribution.sponsorId;
+    recipientUserId = contribution.contributorUserId || contribution.sponsorId || null;
   } else if (data.recipientUserId) {
     recipientUserId = data.recipientUserId;
     purpose = data.purpose || "TUITION";
@@ -755,6 +733,9 @@ const approveRefundCase = async (
         !existing.beneficiaryBankAccount?.bankId || !existing.beneficiaryBankAccount?.accountNumber)) {
         throw new AppError("Chưa xác minh được tài khoản gốc của khoản chuyển.", "TUITION_REFUND_SOURCE_REQUIRED", 409);
       }
+      if (existing.purpose === "DONATION" && existing.sourceAccountRequired && (!existing.sourceAccountVerifiedAt || !existing.beneficiaryBankAccount?.accountNumber)) {
+        throw new AppError("Chưa có thông tin tài khoản nguồn được xác minh để phê duyệt hoàn tiền nhà tài trợ.", "DONATION_REFUND_SOURCE_REQUIRED", 409);
+      }
       if (existing.studentRequested && !existing.parentConfirmation?.parentId) {
         throw new AppError("Cần xác nhận của phụ huynh.", "PARENT_REFUND_PENDING", 409);
       }
@@ -765,6 +746,7 @@ const approveRefundCase = async (
         throw new AppError("Tài khoản nhận vừa thay đổi. Hãy kiểm tra lại trước khi duyệt.", "BENEFICIARY_CHANGED", 409);
       }
 
+      let donationCampaign;
       const eligibleNum = toNum(existing.eligibleAmount);
       let approvedNum = eligibleNum;
       if (data.approvedAmount !== undefined && data.approvedAmount !== null) {
@@ -784,11 +766,11 @@ const approveRefundCase = async (
       }
 
       // Concurrency & limit guard: ensure total committed + approved refunds do not exceed source amount
-      if (existing.relatedContributionId) {
+      if (existing.relatedContributionId && !existing.unappliedReceipt) {
         // Atomic document write lock on parent contribution to prevent write skew / concurrent approval races
         await SponsorContribution.updateOne(
           { _id: existing.relatedContributionId },
-          { $set: { updatedAt: now } },
+          { $inc: { __v: 1 } },
           { session },
         );
 
@@ -799,12 +781,11 @@ const approveRefundCase = async (
           const totalContributionAmount = toNum(contrib.amount);
           const activeRefunds = await RefundCase.find({
             relatedContributionId: existing.relatedContributionId,
+            unappliedReceipt: { $ne: true },
             _id: { $ne: existing._id },
             status: {
               $in: [
-                "APPROVED",
-                "PENDING_BANK_TRANSFER",
-                "AWAITING_BANK_VERIFICATION",
+                ...COMMITTED_DONATION_REFUND_STATUSES,
                 "COMPLETED",
               ],
             },
@@ -820,6 +801,31 @@ const approveRefundCase = async (
               "CONTRIBUTION_REFUND_LIMIT_EXCEEDED",
               409,
             );
+          }
+
+          if (
+            contrib.campaignId &&
+            ["COMPLETED", "PARTIALLY_REFUNDED"].includes(contrib.contributionStatus)
+          ) {
+            const camp = await ScholarshipCampaign.findOneAndUpdate(
+              { _id: contrib.campaignId },
+              { $inc: { __v: 1 } },
+              { session, returnDocument: "after" },
+            );
+            if (camp) {
+              const pendingRefs = await getCampaignPendingDonationRefunds(camp._id, session);
+              const budget = calculateCampaignBudget(camp, pendingRefs);
+              const quotaAmount = (camp.nominationQuotas || []).reduce((sum, row) => sum + row.quota, 0) *
+                budget.awardAmountPerStudent;
+              if (budget.netEligibleFund - approvedNum < Math.max(budget.allocatedAmount, quotaAmount)) {
+                throw new AppError(
+                  "Không thể phê duyệt hoàn tiền tự động vì sẽ làm ngân sách ròng thấp hơn quỹ học bổng đã cam kết cho học sinh. Cần xử lý ngoại lệ ngân sách trước.",
+                  "CANNOT_REFUND_ALLOCATED_SCHOLARSHIP_FUND",
+                  409
+                );
+              }
+              donationCampaign = camp;
+            }
           }
         }
       } else if (existing.sourcePaymentId) {
@@ -890,6 +896,10 @@ const approveRefundCase = async (
               destinationUserId: existing.recipientUserId,
               relatedPaymentId: existing.sourcePaymentId,
               relatedEnrollmentId: existing.relatedEnrollmentId,
+              ...(existing.purpose === "DONATION" && {
+                relatedContributionId: existing.relatedContributionId,
+                relatedBankEventId: existing.relatedBankEventId,
+              }),
               amount: toDec(approvedNum),
               status: "PENDING",
             },
@@ -926,43 +936,9 @@ const approveRefundCase = async (
             await enrollment.save({ session });
           }
 
-          // Handle Scholarship Usage revert if MIXED
-          if (enrollment.paymentSource === "MIXED") {
-            const usages = await ScholarshipUsage.find({
-              enrollmentId: enrollment._id,
-              isReverted: false,
-            }).session(session);
-
-            for (const usage of usages) {
-              usage.isReverted = true;
-              usage.revertedAt = now;
-              await usage.save({ session });
-
-              const revertAmount = usage.amount || usage.appliedAmount;
-              const revertNum = toNum(revertAmount);
-
-              // Revert remainingAmount on Scholarship
-              if (usage.scholarshipId && revertNum > 0) {
-                const sc = await Scholarship.findById(
-                  usage.scholarshipId,
-                ).session(session);
-                if (sc) {
-                  sc.remainingAmount = toDec(
-                    toNum(sc.remainingAmount) + revertNum,
-                  );
-                  await sc.save({ session });
-
-                  const campId = usage.campaignId || sc.campaignId;
-                  if (campId) {
-                    await ScholarshipCampaign.updateOne(
-                      { _id: campId },
-                      { $inc: { usedAmount: -revertNum } },
-                      { session },
-                    );
-                  }
-                }
-              }
-            }
+          // Handle Scholarship Usage revert via canonical balance service (never refunds cash for scholarship portion)
+          if (enrollment.paymentSource === "MIXED" || enrollment.paymentSource === "SCHOLARSHIP") {
+            await restoreConsumedScholarship(enrollment._id, now, session);
           }
 
           // Handle TeacherEarning: if still PENDING or AVAILABLE, cancel or reduce it
@@ -1042,6 +1018,7 @@ const approveRefundCase = async (
         },
         { session, returnDocument: "after" },
       );
+      if (donationCampaign) await refreshCampaignFundingSlots(donationCampaign, session);
     });
   } finally {
     await session.endSession();
@@ -1307,7 +1284,7 @@ const submitRefundProof = async (
         }
 
         // If linked to SponsorContribution, adjust campaign fund and mark REFUNDED / PARTIALLY_REFUNDED
-        if (existing.relatedContributionId) {
+        if (existing.relatedContributionId && !existing.unappliedReceipt) {
           const refAmt = toNum(
             existing.approvedAmount || existing.eligibleAmount,
           );
@@ -1523,7 +1500,7 @@ const verifyAndCompleteRefund = async (
       }
 
       // If linked to SponsorContribution, adjust campaign fund and mark REFUNDED / PARTIALLY_REFUNDED
-      if (existing.relatedContributionId) {
+      if (existing.relatedContributionId && !existing.unappliedReceipt) {
         const refAmt = toNum(
           existing.approvedAmount || existing.eligibleAmount,
         );
@@ -1566,7 +1543,9 @@ const verifyAndCompleteRefund = async (
 };
 
 async function notifyRefundStatus(refund, title, content, type, options = {}) {
-  await notify(refund.recipientUserId, title, content, type, { ...options, targetId: refund._id });
+  if (refund.recipientUserId) {
+    await notify(refund.recipientUserId, title, content, type, { ...options, targetId: refund._id });
+  }
   if (refund.purpose !== "TUITION" || !refund.relatedEnrollmentId) return;
   try {
     const enrollment = await Enrollment.findById(refund.relatedEnrollmentId).select("studentId").lean();

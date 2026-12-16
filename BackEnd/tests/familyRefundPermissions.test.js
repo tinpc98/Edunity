@@ -1,6 +1,7 @@
 const request = require("supertest");
+const mongoose = require("mongoose");
 const app = require("../src/app");
-const { AuditLog, Class, ClassScheduleConsent, Enrollment, FamilyInvite, FamilyLink, Notification, Payment, RefundCase,
+const { AuditLog, Class, ClassScheduleConsent, Enrollment, FamilyInvite, FamilyLink, Notification, Payment, RefundCase, Scholarship, ScholarshipUsage,
   RolePermission, ScheduleRefundRequest, Session, SessionAttendance, SessionRescheduleRequest, TeacherEarning, Transaction, User } = require("../src/models");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 const { seedActorsAndCatalog, bankSnapshot, attachOriginalAccount } = require("./helpers/financialFixtures");
@@ -38,6 +39,39 @@ test("the OTP demo cannot be enabled on the ordinary test database", () => {
   const { enableLocalOtpDemo } = require("../src/services/smsService");
   jest.replaceProperty(process, "env", { ...process.env, NODE_ENV: "development" });
   expect(enableLocalOtpDemo).toThrow("isolated demo database");
+});
+
+test("a parent with payment permission can only read a linked child's canonical scholarship balance and usage history", async () => {
+  const { admin, student } = await seedActorsAndCatalog();
+  const parent = await account("PARENT", "Parent");
+  await link(parent, student);
+  const campaignId = new mongoose.Types.ObjectId();
+  const applicationId = new mongoose.Types.ObjectId();
+  const scholarship = await Scholarship.create({
+    campaignId,
+    applicationId,
+    studentId: student.id,
+    allocatedAmount: 1000,
+    remainingAmount: 600,
+    usedAmount: 400,
+    benefitScope: "CAMPAIGN_SCOPE",
+    status: "ACTIVE",
+  });
+  await ScholarshipUsage.create({
+    scholarshipId: scholarship.id,
+    enrollmentId: new mongoose.Types.ObjectId(),
+    classId: new mongoose.Types.ObjectId(),
+    amount: 400,
+    status: "CONFIRMED",
+  });
+  const result = data(await api(parent, "get", `/parent/children/${student.id}/scholarships`).expect(200));
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({ benefitScope: "CAMPAIGN_SCOPE", status: "ACTIVE" });
+  expect(Number(result[0].remainingAmount)).toBe(600);
+  expect(result[0].usageHistory).toEqual([expect.objectContaining({ amount: 400, status: "CONFIRMED" })]);
+  const unrelated = await account("STUDENT", "UnlinkedChild");
+  await api(parent, "get", `/parent/children/${unrelated.id}/scholarships`).expect(404);
+  await api(admin, "get", `/parent/children/${student.id}/scholarships`).expect(403);
 });
 
 async function invite(parent) { return data(await api(parent, "post", "/parent/family/invites").expect(201)); }

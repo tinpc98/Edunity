@@ -38,6 +38,7 @@ export default function ParentClassGradebookCard({
 
   return (
     <Card
+      id="bao-cao-cuoi-khoa"
       size="small"
       className="rounded-xl border-teal-100 bg-teal-50/30 mt-3"
       title={
@@ -87,11 +88,19 @@ export default function ParentClassGradebookCard({
               )}
             </div>
             <p className="m-0 text-slate-800 whitespace-pre-wrap">{data.finalReview.teacherComment}</p>
+            {[["Đánh giá kết quả", data.finalReview.academicKnowledge], ["Hoàn thành nhiệm vụ", data.finalReview.taskCompletion], ["Thái độ học tập", data.finalReview.studyAttitude], ["Định hướng", data.finalReview.practicePlan]].map(([label, text]) => text && <p key={label} className="m-0 whitespace-pre-wrap"><strong>{label}:</strong> {text}</p>)}
+            {data.finalReview.strengths.length > 0 && <p className="m-0"><strong>Điểm mạnh:</strong> {data.finalReview.strengths.join(", ")}</p>}
+            {data.finalReview.areasToImprove.length > 0 && <p className="m-0"><strong>Cần cải thiện:</strong> {data.finalReview.areasToImprove.join(", ")}</p>}
             {data.finalReview.practicePlan && (
               <div className="text-slate-600">
                 <strong>Đề xuất ôn luyện:</strong> {data.finalReview.practicePlan}
               </div>
             )}
+            {data.finalReview.metricsSnapshot && <div className="grid gap-1 text-xs text-slate-600">
+              <span>Bài tập: {data.finalReview.metricsSnapshot.completedAssignments}/{data.finalReview.metricsSnapshot.totalAssignments} · TB {data.finalReview.metricsSnapshot.assignmentAverage10 ?? "Chưa có dữ liệu"}</span>
+              <span>Kiểm tra: {data.finalReview.metricsSnapshot.completedAssessments}/{data.finalReview.metricsSnapshot.totalAssessments} · TB {data.finalReview.metricsSnapshot.testAverage10 ?? "Chưa có dữ liệu"}</span>
+              <span>Chuyên cần: {data.finalReview.metricsSnapshot.attendanceRate ?? "Chưa có dữ liệu"}%</span>
+            </div>}
           </div>
         )}
         {data.periodicReviews.length > 0 && (

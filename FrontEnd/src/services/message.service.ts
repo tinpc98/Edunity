@@ -69,6 +69,10 @@ export const messageService = {
     return adaptConversation(data);
   },
 
+  async openSchoolSupport(): Promise<ConversationItem> {
+    return adaptConversation(await apiClient<ApiConversation>("/conversations/school-support", { method: "POST" }));
+  },
+
   async getConversation(id: string): Promise<ConversationItem> {
     return adaptConversation(await apiClient<ApiConversation>(`/conversations/${encodeURIComponent(id)}`));
   },

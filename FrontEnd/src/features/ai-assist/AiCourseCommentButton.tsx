@@ -19,7 +19,7 @@ export default function AiCourseCommentButton({ classId, studentId, studentName 
   const [text, setText] = useState("");
   const draft = useMutation({
     mutationFn: () => aiAssistApi.commentDraft(classId, studentId, notes),
-    onSuccess: (result) => setText(result.nhanXet),
+    onSuccess: (result) => setText([result.academicResult, result.strengths && `Điểm mạnh: ${result.strengths}`, result.improvements && `Cần cải thiện: ${result.improvements}`, result.nextSteps && `Định hướng: ${result.nextSteps}`].filter(Boolean).join("\n\n")),
     onError: (error) => message.error(getFriendlyErrorMessage(error, "AI chưa viết được bản nháp.")),
   });
   const send = useMutation({
@@ -40,7 +40,7 @@ export default function AiCourseCommentButton({ classId, studentId, studentName 
         onCancel={() => setOpen(false)}
         width={640}
         footer={[
-          <Button key="draft" icon={<RobotOutlined />} onClick={() => draft.mutate()} loading={draft.isPending}>AI viết nháp</Button>,
+          <Button key="draft" icon={<RobotOutlined />} onClick={() => draft.mutate()} loading={draft.isPending}>AI tổng hợp nhận xét</Button>,
           <Button key="send" type="primary" onClick={() => send.mutate()} loading={send.isPending} disabled={!text.trim()}>
             Gửi cho học viên và phụ huynh
           </Button>,

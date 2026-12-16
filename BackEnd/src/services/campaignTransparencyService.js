@@ -7,14 +7,22 @@ const {
   VerificationAssignment,
   VerificationOrganization,
   VerificationReport,
+  VerificationBatch,
   ScholarshipAwardBatch,
   ScholarshipAwardBatchItem,
   SponsorContribution,
   AuditLog,
 } = require("../models");
-const { NOT_FOUND } = require("../utils/errors");
+const { AppError, NOT_FOUND } = require("../utils/errors");
 const { validationError, parsePaging, paged } = require("../utils/http");
 const { toNum, toDec } = require("../utils/money");
+
+const hasCompletedNominationAwardBatch = async (campaignId) => Boolean(await ScholarshipAwardBatch.exists({
+  campaignId,
+  awardWorkflow: "CAMPAIGN_NOMINATION",
+  status: "COMPLETED",
+  isDeleted: false,
+}));
 
 const isSafePublicActivityImageUrl = (rawUrl) => {
   if (typeof rawUrl !== "string") return false;
@@ -99,6 +107,8 @@ class CampaignTransparencyService {
       remainingAvailableFund,
       contributionCount,
       awardAmountPerStudent: toNum(campaign.awardAmountPerStudent || 0),
+      officialSlotCount: toNum(campaign.officialSlotCount || 0),
+      expectedSlots: toNum(campaign.expectedSlots || 0),
       snapshotDate: new Date(),
     };
   }
@@ -140,6 +150,74 @@ class CampaignTransparencyService {
       campaignId,
       status: { $ne: "REVOKED" },
     });
+
+    // Publish aggregate school progress from the existing quota, nomination, and batch records.
+    // No student identifiers or award counts are exposed until the campaign award batch completes.
+    let schoolNominationProgress = [];
+    if (campaign.verificationWorkflow === "ORGANIZATION_BASED") {
+      const quotas = campaign.nominationQuotas || [];
+      const orgIds = quotas.map((row) => row.organizationId);
+      const [organizations, apps, batches, completedAwardBatch] = await Promise.all([
+        orgIds.length
+          ? VerificationOrganization.find({ _id: { $in: orgIds }, isDeleted: { $ne: true } }).select("name").lean()
+          : [],
+        ScholarshipApplication.find({ campaignId, "nomination.organizationId": { $in: orgIds } })
+          .select("nomination.organizationId status").lean(),
+        VerificationBatch.find({ campaignId, organizationId: { $in: orgIds }, isDeleted: { $ne: true } })
+          .select("organizationId status submittedAt nominationSubmission version createdAt")
+          .sort({ version: -1, createdAt: -1 }).lean(),
+        hasCompletedNominationAwardBatch(campaignId),
+      ]);
+      const orgNames = new Map(organizations.map((org) => [String(org._id), org.name]));
+      const countsByOrg = new Map();
+      const applicationOrg = new Map();
+      for (const app of apps) {
+        const orgId = String(app.nomination.organizationId);
+        const counts = countsByOrg.get(orgId) || { nominatedCount: 0, acceptedCount: 0 };
+        if (app.status !== "WITHDRAWN") counts.nominatedCount += 1;
+        applicationOrg.set(String(app._id), orgId);
+        countsByOrg.set(orgId, counts);
+      }
+      const currentAppIds = apps.filter((app) => app.status !== "WITHDRAWN").map((app) => app._id);
+      const acceptedReports = currentAppIds.length ? await VerificationReport.find({
+        campaignId, applicationId: { $in: currentAppIds }, isCurrent: true, isDeleted: { $ne: true }, handoverStatus: "ADMIN_ACCEPTED",
+      }).select("applicationId").lean() : [];
+      for (const report of acceptedReports) {
+        const orgId = applicationOrg.get(String(report.applicationId));
+        if (orgId && countsByOrg.has(orgId)) countsByOrg.get(orgId).acceptedCount += 1;
+      }
+      const latestBatchByOrg = new Map();
+      for (const batch of batches) {
+        const orgId = String(batch.organizationId);
+        if (!latestBatchByOrg.has(orgId)) latestBatchByOrg.set(orgId, batch);
+      }
+      const awardedByOrg = new Map();
+      if (completedAwardBatch && orgIds.length) {
+        const awards = await Scholarship.aggregate([
+          { $match: { campaignId: campaign._id, status: { $in: ["ACTIVE", "EXHAUSTED", "EXPIRED"] } } },
+          { $lookup: { from: "scholarshipapplications", localField: "applicationId", foreignField: "_id", as: "application" } },
+          { $unwind: "$application" },
+          { $group: { _id: "$application.nomination.organizationId", count: { $sum: 1 } } },
+        ]);
+        for (const row of awards) awardedByOrg.set(String(row._id), row.count);
+      }
+      schoolNominationProgress = quotas.map((quota) => {
+        const organizationId = String(quota.organizationId);
+        const batch = latestBatchByOrg.get(organizationId);
+        return {
+          organizationId,
+          schoolName: orgNames.get(organizationId) || "Nhà trường",
+          quota: Math.max(0, Number(quota.quota) || 0),
+          nominatedCount: countsByOrg.get(organizationId)?.nominatedCount || 0,
+          acceptedCount: countsByOrg.get(organizationId)?.acceptedCount || 0,
+          awardedCount: completedAwardBatch ? (awardedByOrg.get(organizationId) || 0) : 0,
+          returnedSlots: batches.filter((row) => String(row.organizationId) === organizationId)
+            .reduce((sum, row) => sum + Number(row.nominationSubmission?.releasedSlots || 0), 0),
+          status: batch?.status || "NOT_STARTED",
+          submittedAt: batch?.submittedAt || null,
+        };
+      });
+    }
 
     const participatingOrgIds = await VerificationAssignment.distinct("organizationId", {
       campaignId,
@@ -250,6 +328,7 @@ class CampaignTransparencyService {
           ? participatingOrganizations.length
           : participatingOrgIds.length,
       participatingOrganizations,
+      schoolNominationProgress,
       participatingProvincesCount: provinceSet.size,
       timeline,
       snapshotDate: new Date(),
@@ -272,37 +351,37 @@ class CampaignTransparencyService {
       isDeleted: false,
     }).lean();
 
-    const isReportPublished = Boolean(report && report.status === "PUBLISHED");
+    const nominationAwardComplete = campaign.verificationWorkflow !== "ORGANIZATION_BASED" ||
+      (campaign.awardStatus === "DISBURSED" && await hasCompletedNominationAwardBatch(campaign._id));
+    const isReportPublished = nominationAwardComplete && Boolean(report && report.status === "PUBLISHED");
 
     // Financial & Progress data: Use frozen snapshot if published, or live if draft
     const liveFinancial = await this.calculateLiveFinancialOverview(campaign);
     const liveProgress = await this.calculateLiveProgressOverview(campaign);
-    const disbursedScholarships = await Scholarship.find({
-      campaignId,
-      status: { $ne: "REVOKED" },
-    })
-      .populate({
-        path: "applicationId",
-        select: "applicationCode applicantInfo schoolInfo consentInfo publicConsent submittedAt",
-      })
-      .sort({ createdAt: -1 })
-      .lean();
-    const previewSnapshot = await this.buildBeneficiaryDisclosureData(
-      campaign._id,
-      disbursedScholarships,
-      { includeAdminPreviewFields: true }
-    );
-    const recipientPreview = previewSnapshot.items;
-    const schoolSummary = previewSnapshot.schoolSummary;
-
-    const financialData = isReportPublished && report.financialSnapshot ? report.financialSnapshot : liveFinancial;
+    const financialSource = {
+      ...(isReportPublished && report.financialSnapshot ? report.financialSnapshot : liveFinancial),
+      officialSlotCount: (isReportPublished && report.financialSnapshot?.officialSlotCount) || liveFinancial.officialSlotCount,
+      expectedSlots: (isReportPublished && report.financialSnapshot?.expectedSlots) || liveFinancial.expectedSlots,
+      awardAmountPerStudent: (isReportPublished && report.financialSnapshot?.awardAmountPerStudent) || liveFinancial.awardAmountPerStudent,
+    };
+    const financialData = nominationAwardComplete ? financialSource : {
+      ...financialSource,
+      allocatedAmount: 0,
+      totalScholarshipValueGranted: 0,
+      usedAmount: 0,
+      unusedScholarshipValue: 0,
+    };
     const baseProgress = isReportPublished && report.progressSnapshot ? report.progressSnapshot : liveProgress;
     const progressData = {
       ...baseProgress,
+      ...(nominationAwardComplete ? {} : { selectedStudents: 0, disbursedStudents: 0 }),
       participatingOrganizations:
         Array.isArray(baseProgress?.participatingOrganizations) && baseProgress.participatingOrganizations.length > 0
           ? baseProgress.participatingOrganizations
           : liveProgress.participatingOrganizations || [],
+      schoolNominationProgress: Array.isArray(baseProgress?.schoolNominationProgress)
+        ? baseProgress.schoolNominationProgress
+        : liveProgress.schoolNominationProgress || [],
     };
 
     // Filter public activity images
@@ -322,6 +401,9 @@ class CampaignTransparencyService {
         fundingEnd: campaign.fundingEnd,
         applicationStart: campaign.applicationStart,
         applicationEnd: campaign.applicationEnd,
+        awardAmountPerStudent: toNum(campaign.awardAmountPerStudent || 0),
+        expectedSlots: toNum(campaign.expectedSlots || 0),
+        officialSlotCount: toNum(campaign.officialSlotCount || 0),
       },
       isReportPublished,
       reportStatus: report ? report.status : "NOT_PUBLISHED",
@@ -544,8 +626,10 @@ class CampaignTransparencyService {
       isDeleted: false,
     }).lean();
 
-    const isReportPublished = Boolean(report && report.status === "PUBLISHED");
-    const isDisbursed = campaign.awardStatus === "DISBURSED";
+    const nominationAwardComplete = campaign.verificationWorkflow !== "ORGANIZATION_BASED" ||
+      (campaign.awardStatus === "DISBURSED" && await hasCompletedNominationAwardBatch(campaign._id));
+    const isReportPublished = nominationAwardComplete && Boolean(report && report.status === "PUBLISHED");
+    const isDisbursed = nominationAwardComplete && campaign.awardStatus === "DISBURSED";
 
     // Results are only public if Admin has PUBLISHED the report OR campaign is fully DISBURSED
     if (!isReportPublished && !isDisbursed) {
@@ -682,8 +766,11 @@ class CampaignTransparencyService {
     const hasCompletedAllSelectedSlots =
       liveProgress.selectedStudents > 0 &&
       liveProgress.disbursedStudents >= liveProgress.selectedStudents;
-    const isDisbursed =
-      campaign.awardStatus === "DISBURSED" || hasCompletedAllSelectedSlots;
+    const hasCompletedNominationBatch = campaign.verificationWorkflow !== "ORGANIZATION_BASED" ||
+      await hasCompletedNominationAwardBatch(campaign._id);
+    const isDisbursed = campaign.verificationWorkflow === "ORGANIZATION_BASED"
+      ? campaign.awardStatus === "DISBURSED" && hasCompletedNominationBatch
+      : campaign.awardStatus === "DISBURSED" || hasCompletedAllSelectedSlots;
 
     const canPublish = isDisbursed;
     const publishBlockReason = !canPublish
@@ -749,7 +836,7 @@ class CampaignTransparencyService {
     await report.save();
 
     await audit({
-      actorUserId: adminUserId,
+      actorAdminId: adminUserId,
       actorType: "ADMIN",
       action: "CAMPAIGN_TRANSPARENCY_DRAFT_SAVED",
       targetType: "CampaignTransparencyReport",
@@ -769,6 +856,17 @@ class CampaignTransparencyService {
 
     const campaign = await ScholarshipCampaign.findById(campaignId);
     if (!campaign || campaign.isDeleted) throw NOT_FOUND("Chiến dịch không tồn tại");
+
+    if (campaign.verificationWorkflow === "ORGANIZATION_BASED") {
+      const completedAwardBatch = await hasCompletedNominationAwardBatch(campaign._id);
+      if (campaign.awardStatus !== "DISBURSED" || !completedAwardBatch) {
+        throw new AppError(
+          "Chỉ được công khai kết quả sau khi đợt cấp học bổng toàn chiến dịch hoàn tất.",
+          "CAMPAIGN_AWARD_NOT_COMPLETED",
+          409
+        );
+      }
+    }
 
     const liveFinancial = await this.calculateLiveFinancialOverview(campaign);
     const liveProgress = await this.calculateLiveProgressOverview(campaign);
@@ -850,7 +948,7 @@ class CampaignTransparencyService {
     }
 
     await audit({
-      actorUserId: adminUserId,
+      actorAdminId: adminUserId,
       actorType: "ADMIN",
       action: "CAMPAIGN_TRANSPARENCY_REPORT_PUBLISHED",
       targetType: "CampaignTransparencyReport",
@@ -911,7 +1009,7 @@ class CampaignTransparencyService {
     await report.save();
 
     await audit({
-      actorUserId: adminUserId,
+      actorAdminId: adminUserId,
       actorType: "ADMIN",
       action: "CAMPAIGN_TRANSPARENCY_REPORT_UNPUBLISHED",
       targetType: "CampaignTransparencyReport",
@@ -933,13 +1031,12 @@ class CampaignTransparencyService {
 async function audit(data) {
   try {
     await AuditLog.create({
-      actorUserId: data.actorUserId,
+      actorAdminId: data.actorAdminId,
       actorType: data.actorType || "ADMIN",
       action: data.action,
       targetType: data.targetType,
-      targetId: String(data.targetId),
+      targetId: data.targetId,
       afterState: data.afterState,
-      notes: data.notes,
       timestamp: new Date(),
     });
   } catch (err) {

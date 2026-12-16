@@ -12,6 +12,34 @@ const { AppError, FORBIDDEN, NOT_FOUND } = require("../utils/errors");
 const { validationError } = require("../utils/http");
 const { hashPasswordAsync } = require("../utils/password");
 const { audit } = require("./auditService");
+const { STAFF_RETIRED_MESSAGE } = require("../middlewares/verifierOrgMiddleware");
+
+const SINGLE_MANAGER_MESSAGE =
+  "Mỗi nhà trường chỉ được có một tài khoản MANAGER đang hoạt động. Vui lòng sử dụng chức năng thay thế MANAGER nếu cần đổi người phụ trách.";
+
+/**
+ * Execute an organization-scoped mutation inside a MongoDB transaction while
+ * taking a write lock on the parent VerificationOrganization document so
+ * concurrent MANAGER creations/activations/replacements serialize atomically.
+ */
+const runInOrgTransaction = async (orgId, work) => {
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      const lockedOrg = await VerificationOrganization.findOneAndUpdate(
+        { _id: orgId, isDeleted: { $ne: true } },
+        { $inc: { __v: 1 } },
+        { session, returnDocument: "after" },
+      );
+      if (!lockedOrg) throw NOT_FOUND("Tổ chức không tồn tại");
+      result = await work(session, lockedOrg);
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+};
 
 const INVITATION_EXPIRY_DAYS = 7;
 const hashToken = (token) =>
@@ -1411,13 +1439,13 @@ const listMembers = async (
 const inviteMember = async (
   actorId,
   orgId,
-  { email, fullName, phone, position, memberRole = "STAFF", temporaryPassword },
+  { email, fullName, phone, position, memberRole = "MANAGER", temporaryPassword },
 ) => {
   if (!email || !email.trim()) throw validationError("Email là bắt buộc");
   if (!fullName || !fullName.trim())
     throw validationError("Họ tên là bắt buộc");
-  if (!["MANAGER", "STAFF"].includes(memberRole)) {
-    throw validationError("Vai trò nhân sự phải là MANAGER hoặc STAFF");
+  if (memberRole !== "MANAGER") {
+    throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 400);
   }
 
   const isDirectProvision = Boolean(
@@ -1433,124 +1461,470 @@ const inviteMember = async (
   }
 
   const cleanEmail = email.trim().toLowerCase();
-  const org = await VerificationOrganization.findById(orgId);
-  if (!org || org.isDeleted) throw NOT_FOUND("Tổ chức không tồn tại");
+  const passwordHashPrecomputed = isDirectProvision
+    ? await hashPasswordAsync(String(temporaryPassword))
+    : null;
 
-  // Check if User already exists
-  let user = await User.findOne({ email: cleanEmail });
+  return runInOrgTransaction(orgId, async (session, org) => {
+    const existingManager = await VerificationOrganizationMember.findOne({
+      organizationId: org._id,
+      memberRole: "MANAGER",
+      status: { $in: ["ACTIVE", "INVITED"] },
+      isDeleted: { $ne: true },
+    }).session(session);
 
-  if (user) {
-    if (user.role !== "VERIFIER") {
+    if (existingManager) {
       throw new AppError(
-        `Email "${cleanEmail}" đã được sử dụng cho vai trò khác (${user.role}). Mỗi người dùng chỉ được dùng 1 vai trò hệ thống.`,
-        "EMAIL_ALREADY_IN_USE_FOR_ANOTHER_ROLE",
-        400,
+        SINGLE_MANAGER_MESSAGE,
+        "SINGLE_MANAGER_LIMIT_EXCEEDED",
+        409,
       );
     }
 
-    // Check if user has an existing membership in THIS org
-    const existingInThisOrg = await VerificationOrganizationMember.findOne({
+    // Check if User already exists
+    let user = await User.findOne({ email: cleanEmail }).session(session);
+
+    if (user) {
+      if (user.role !== "VERIFIER") {
+        throw new AppError(
+          `Email "${cleanEmail}" đã được sử dụng cho vai trò khác (${user.role}). Mỗi người dùng chỉ được dùng 1 vai trò hệ thống.`,
+          "EMAIL_ALREADY_IN_USE_FOR_ANOTHER_ROLE",
+          400,
+        );
+      }
+
+      const existingInThisOrg = await VerificationOrganizationMember.findOne({
+        organizationId: org._id,
+        userId: user._id,
+        status: { $in: ["ACTIVE", "INVITED", "SUSPENDED"] },
+        isDeleted: { $ne: true },
+      }).session(session);
+
+      if (existingInThisOrg) {
+        throw new AppError(
+          `Người dùng "${cleanEmail}" đã là thành viên của tổ chức này (${existingInThisOrg.status}).`,
+          "ALREADY_MEMBER_OF_ORGANIZATION",
+          400,
+        );
+      }
+
+      const otherOrgMembership = await VerificationOrganizationMember.findOne({
+        userId: user._id,
+        organizationId: { $ne: org._id },
+        status: { $in: ["ACTIVE", "INVITED", "SUSPENDED"] },
+        isDeleted: { $ne: true },
+      })
+        .populate("organizationId", "name code")
+        .session(session);
+
+      if (otherOrgMembership) {
+        throw new AppError(
+          `Nhân sự "${cleanEmail}" đã thuộc tổ chức xác minh "${otherOrgMembership.organizationId?.name || otherOrgMembership.organizationId}". Hiện tại mỗi nhân sự chỉ được thuộc 1 tổ chức.`,
+          "VERIFIER_ALREADY_ASSIGNED_TO_ANOTHER_ORG",
+          400,
+        );
+      }
+
+      if (isDirectProvision) {
+        user.passwordHash = passwordHashPrecomputed;
+        user.status = "ACTIVE";
+        user.mustChangePassword = true;
+        user.verifierProfile = {
+          ...(user.verifierProfile || {}),
+          fullName: fullName.trim(),
+          phone: phone?.trim() || user.verifierProfile?.phone || null,
+          position: position?.trim() || user.verifierProfile?.position || null,
+        };
+        await user.save({ session });
+      }
+    } else if (isDirectProvision) {
+      const createdUsers = await User.create(
+        [
+          {
+            email: cleanEmail,
+            role: "VERIFIER",
+            status: "ACTIVE",
+            mustChangePassword: true,
+            passwordHash: passwordHashPrecomputed,
+            verifierProfile: {
+              fullName: fullName.trim(),
+              phone: phone?.trim() || null,
+              position: position?.trim() || null,
+            },
+          },
+        ],
+        { session },
+      );
+      user = createdUsers[0];
+    } else {
+      const createdUsers = await User.create(
+        [
+          {
+            email: cleanEmail,
+            role: "VERIFIER",
+            status: "PENDING",
+            passwordHash:
+              "INVITED_PENDING_ACTIVATION_" + crypto.randomBytes(16).toString("hex"),
+            verifierProfile: {
+              fullName: fullName.trim(),
+              phone: phone?.trim() || null,
+              position: position?.trim() || null,
+            },
+          },
+        ],
+        { session },
+      );
+      user = createdUsers[0];
+    }
+
+    if (isDirectProvision) {
+      const now = new Date();
+      const [member] = await VerificationOrganizationMember.create(
+        [
+          {
+            organizationId: org._id,
+            userId: user._id,
+            memberRole: "MANAGER",
+            position: position?.trim() || null,
+            status: "ACTIVE",
+            invitationTokenHash: null,
+            invitationExpiresAt: null,
+            invitedBy: actorId,
+            invitedAt: now,
+            joinedAt: now,
+          },
+        ],
+        { session },
+      );
+
+      await AuditLog.create(
+        [
+          {
+            actorAdminId: actorId,
+            actorType: "ADMIN",
+            action: "VERIFICATION_MEMBER_CREATED_DIRECT",
+            targetType: "VerificationOrganizationMember",
+            targetId: member._id,
+            afterState: {
+              email: cleanEmail,
+              memberRole: "MANAGER",
+              organizationId: org._id,
+              status: "ACTIVE",
+              mustChangePassword: true,
+            },
+          },
+        ],
+        { session },
+      );
+
+      return {
+        member: {
+          id: member._id,
+          organizationId: member.organizationId,
+          userId: user._id,
+          email: user.email,
+          fullName: user.verifierProfile?.fullName,
+          position: member.position,
+          memberRole: member.memberRole,
+          status: member.status,
+          joinedAt: member.joinedAt,
+          mustChangePassword: true,
+        },
+        directProvisioned: true,
+      };
+    }
+
+    const rawToken = crypto.randomBytes(32).toString("base64url");
+    const invitationTokenHash = hashToken(rawToken);
+    const invitationExpiresAt = new Date(
+      Date.now() + INVITATION_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
+    );
+
+    const [member] = await VerificationOrganizationMember.create(
+      [
+        {
+          organizationId: org._id,
+          userId: user._id,
+          memberRole: "MANAGER",
+          position: position?.trim() || null,
+          status: "INVITED",
+          invitationTokenHash,
+          invitationExpiresAt,
+          invitedBy: actorId,
+          invitedAt: new Date(),
+        },
+      ],
+      { session },
+    );
+
+    await AuditLog.create(
+      [
+        {
+          actorAdminId: actorId,
+          actorType: "ADMIN",
+          action: "VERIFICATION_MEMBER_INVITED",
+          targetType: "VerificationOrganizationMember",
+          targetId: member._id,
+          afterState: { email: cleanEmail, memberRole: "MANAGER", organizationId: org._id },
+        },
+      ],
+      { session },
+    );
+
+    return {
+      member: {
+        id: member._id,
+        organizationId: member.organizationId,
+        userId: user._id,
+        email: user.email,
+        fullName: user.verifierProfile?.fullName,
+        position: member.position,
+        memberRole: member.memberRole,
+        status: member.status,
+        invitationExpiresAt: member.invitationExpiresAt,
+      },
+      invitationToken: rawToken,
+    };
+  });
+};
+
+/**
+ * Atomically replace the active/invited/suspended MANAGER of a school/organization.
+ * Revokes previous manager(s) while preserving full historical records and audit trail,
+ * invalidates their tokens, and provisions/invites the new MANAGER in one transaction.
+ */
+const replaceManager = async (
+  actorId,
+  orgId,
+  { email, fullName, phone, position, temporaryPassword, reason },
+) => {
+  if (!email || !email.trim()) throw validationError("Email là bắt buộc");
+  if (!fullName || !fullName.trim()) throw validationError("Họ tên là bắt buộc");
+
+  const isDirectProvision = Boolean(
+    temporaryPassword !== undefined &&
+      temporaryPassword !== null &&
+      String(temporaryPassword).trim() !== "",
+  );
+  if (isDirectProvision) {
+    const pwStr = String(temporaryPassword);
+    if (pwStr.length < 8 || pwStr.length > 128) {
+      throw validationError("Mật khẩu tạm thời phải có từ 8 đến 128 ký tự");
+    }
+  }
+
+  const cleanEmail = email.trim().toLowerCase();
+  const passwordHashPrecomputed = isDirectProvision
+    ? await hashPasswordAsync(String(temporaryPassword))
+    : null;
+
+  return runInOrgTransaction(orgId, async (session, org) => {
+    const now = new Date();
+    const revokeReason = reason?.trim() || "Thay thế người quản lý đơn vị";
+
+    const currentManagers = await VerificationOrganizationMember.find({
       organizationId: org._id,
-      userId: user._id,
+      memberRole: "MANAGER",
       status: { $in: ["ACTIVE", "INVITED", "SUSPENDED"] },
       isDeleted: { $ne: true },
-    });
+    })
+      .populate("userId", "email")
+      .session(session);
 
-    if (existingInThisOrg) {
+    const sameActive = currentManagers.find(
+      (m) => m.status === "ACTIVE" && m.userId?.email?.toLowerCase() === cleanEmail,
+    );
+    if (sameActive) {
       throw new AppError(
-        `Người dùng "${cleanEmail}" đã là thành viên của tổ chức này (${existingInThisOrg.status}).`,
+        `Người dùng "${cleanEmail}" hiện đã là MANAGER đang hoạt động của đơn vị này.`,
         "ALREADY_MEMBER_OF_ORGANIZATION",
         400,
       );
     }
 
-    // Check if user is active/invited/suspended in ANY OTHER org
-    const otherOrgMembership = await VerificationOrganizationMember.findOne({
-      userId: user._id,
-      organizationId: { $ne: org._id },
-      status: { $in: ["ACTIVE", "INVITED", "SUSPENDED"] },
-      isDeleted: { $ne: true },
-    }).populate("organizationId", "name code");
+    const revokedIds = [];
+    for (const prev of currentManagers) {
+      prev.status = "REVOKED";
+      prev.revokedAt = now;
+      prev.revokedBy = actorId;
+      prev.revocationReason = revokeReason;
+      await prev.save({ session });
+      revokedIds.push({ memberId: prev._id, userId: prev.userId?._id || prev.userId });
 
-    if (otherOrgMembership) {
-      throw new AppError(
-        `Nhân sự "${cleanEmail}" đã thuộc tổ chức xác minh "${otherOrgMembership.organizationId?.name || otherOrgMembership.organizationId}". Hiện tại mỗi nhân sự chỉ được thuộc 1 tổ chức.`,
-        "VERIFIER_ALREADY_ASSIGNED_TO_ANOTHER_ORG",
-        400,
+      const prevUserId = prev.userId?._id || prev.userId;
+      await User.findByIdAndUpdate(
+        prevUserId,
+        { $inc: { tokenVersion: 1 } },
+        { session },
+      );
+      await RefreshToken.updateMany(
+        { userId: prevUserId, revokedAt: null },
+        { $set: { revokedAt: now } },
+        { session },
       );
     }
 
-    if (isDirectProvision) {
-      user.passwordHash = await hashPasswordAsync(String(temporaryPassword));
-      user.status = "ACTIVE";
-      user.mustChangePassword = true;
-      user.verifierProfile = {
-        ...(user.verifierProfile || {}),
-        fullName: fullName.trim(),
-        phone: phone?.trim() || user.verifierProfile?.phone || null,
-        position: position?.trim() || user.verifierProfile?.position || null,
-      };
-      await user.save();
-    }
-  } else if (isDirectProvision) {
-    const hashed = await hashPasswordAsync(String(temporaryPassword));
-    user = await User.create({
-      email: cleanEmail,
-      role: "VERIFIER",
-      status: "ACTIVE",
-      mustChangePassword: true,
-      passwordHash: hashed,
-      verifierProfile: {
-        fullName: fullName.trim(),
-        phone: phone?.trim() || null,
-        position: position?.trim() || null,
-      },
-    });
-  } else {
-    // Create new User in PENDING status
-    user = await User.create({
-      email: cleanEmail,
-      role: "VERIFIER",
-      status: "PENDING",
-      passwordHash:
-        "INVITED_PENDING_ACTIVATION_" + crypto.randomBytes(16).toString("hex"),
-      verifierProfile: {
-        fullName: fullName.trim(),
-        phone: phone?.trim() || null,
-        position: position?.trim() || null,
-      },
-    });
-  }
+    let user = await User.findOne({ email: cleanEmail }).session(session);
+    if (user) {
+      if (user.role !== "VERIFIER") {
+        throw new AppError(
+          `Email "${cleanEmail}" đã được sử dụng cho vai trò khác (${user.role}). Mỗi người dùng chỉ được dùng 1 vai trò hệ thống.`,
+          "EMAIL_ALREADY_IN_USE_FOR_ANOTHER_ROLE",
+          400,
+        );
+      }
 
-  if (isDirectProvision) {
-    const now = new Date();
-    const member = await VerificationOrganizationMember.create({
-      organizationId: org._id,
-      userId: user._id,
-      memberRole,
-      position: position?.trim() || null,
-      status: "ACTIVE",
-      invitationTokenHash: null,
-      invitationExpiresAt: null,
-      invitedBy: actorId,
-      invitedAt: now,
-      joinedAt: now,
-    });
+      const otherOrgMembership = await VerificationOrganizationMember.findOne({
+        userId: user._id,
+        organizationId: { $ne: org._id },
+        status: { $in: ["ACTIVE", "INVITED", "SUSPENDED"] },
+        isDeleted: { $ne: true },
+      })
+        .populate("organizationId", "name code")
+        .session(session);
 
-    await audit({
-      actorAdminId: actorId,
-      actorType: "ADMIN",
-      action: "VERIFICATION_MEMBER_CREATED_DIRECT",
-      targetType: "VerificationOrganizationMember",
-      targetId: member._id,
-      afterState: {
-        email: cleanEmail,
-        memberRole,
+      if (otherOrgMembership) {
+        throw new AppError(
+          `Nhân sự "${cleanEmail}" đã thuộc tổ chức xác minh "${otherOrgMembership.organizationId?.name || otherOrgMembership.organizationId}".`,
+          "VERIFIER_ALREADY_ASSIGNED_TO_ANOTHER_ORG",
+          400,
+        );
+      }
+
+      const existingStaffInOrg = await VerificationOrganizationMember.findOne({
         organizationId: org._id,
-        status: "ACTIVE",
-        mustChangePassword: true,
-      },
-    });
+        userId: user._id,
+        memberRole: "STAFF",
+        status: { $in: ["ACTIVE", "INVITED", "SUSPENDED"] },
+        isDeleted: { $ne: true },
+      }).session(session);
+
+      if (existingStaffInOrg) {
+        throw new AppError(
+          "Không tự động nâng tài khoản chuyên viên (STAFF) thành MANAGER. Vui lòng sử dụng email tài khoản MANAGER mới.",
+          "STAFF_PROMOTION_DISABLED",
+          400,
+        );
+      }
+
+      if (isDirectProvision) {
+        user.passwordHash = passwordHashPrecomputed;
+        user.status = "ACTIVE";
+        user.mustChangePassword = true;
+        user.verifierProfile = {
+          ...(user.verifierProfile || {}),
+          fullName: fullName.trim(),
+          phone: phone?.trim() || user.verifierProfile?.phone || null,
+          position: position?.trim() || user.verifierProfile?.position || null,
+        };
+        await user.save({ session });
+      }
+    } else if (isDirectProvision) {
+      const [created] = await User.create(
+        [
+          {
+            email: cleanEmail,
+            role: "VERIFIER",
+            status: "ACTIVE",
+            mustChangePassword: true,
+            passwordHash: passwordHashPrecomputed,
+            verifierProfile: {
+              fullName: fullName.trim(),
+              phone: phone?.trim() || null,
+              position: position?.trim() || null,
+            },
+          },
+        ],
+        { session },
+      );
+      user = created;
+    } else {
+      const [created] = await User.create(
+        [
+          {
+            email: cleanEmail,
+            role: "VERIFIER",
+            status: "PENDING",
+            passwordHash:
+              "INVITED_PENDING_ACTIVATION_" + crypto.randomBytes(16).toString("hex"),
+            verifierProfile: {
+              fullName: fullName.trim(),
+              phone: phone?.trim() || null,
+              position: position?.trim() || null,
+            },
+          },
+        ],
+        { session },
+      );
+      user = created;
+    }
+
+    let member;
+    let invitationToken = null;
+    if (isDirectProvision) {
+      const [createdMember] = await VerificationOrganizationMember.create(
+        [
+          {
+            organizationId: org._id,
+            userId: user._id,
+            memberRole: "MANAGER",
+            position: position?.trim() || null,
+            status: "ACTIVE",
+            invitationTokenHash: null,
+            invitationExpiresAt: null,
+            invitedBy: actorId,
+            invitedAt: now,
+            joinedAt: now,
+          },
+        ],
+        { session },
+      );
+      member = createdMember;
+    } else {
+      invitationToken = crypto.randomBytes(32).toString("base64url");
+      const invitationTokenHash = hashToken(invitationToken);
+      const invitationExpiresAt = new Date(
+        Date.now() + INVITATION_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
+      );
+      const [createdMember] = await VerificationOrganizationMember.create(
+        [
+          {
+            organizationId: org._id,
+            userId: user._id,
+            memberRole: "MANAGER",
+            position: position?.trim() || null,
+            status: "INVITED",
+            invitationTokenHash,
+            invitationExpiresAt,
+            invitedBy: actorId,
+            invitedAt: now,
+          },
+        ],
+        { session },
+      );
+      member = createdMember;
+    }
+
+    await AuditLog.create(
+      [
+        {
+          actorAdminId: actorId,
+          actorType: "ADMIN",
+          action: "VERIFICATION_MANAGER_REPLACED",
+          targetType: "VerificationOrganization",
+          targetId: org._id,
+          beforeState: { revokedManagers: revokedIds },
+          afterState: {
+            newManagerMemberId: member._id,
+            newManagerUserId: user._id,
+            email: cleanEmail,
+            status: member.status,
+            reason: revokeReason,
+          },
+        },
+      ],
+      { session },
+    );
 
     return {
       member: {
@@ -1563,56 +1937,14 @@ const inviteMember = async (
         memberRole: member.memberRole,
         status: member.status,
         joinedAt: member.joinedAt,
-        mustChangePassword: true,
+        invitationExpiresAt: member.invitationExpiresAt,
+        mustChangePassword: isDirectProvision ? true : undefined,
       },
-      directProvisioned: true,
+      directProvisioned: isDirectProvision,
+      ...(invitationToken ? { invitationToken } : {}),
+      revokedManagerCount: revokedIds.length,
     };
-  }
-
-  // Generate secure invitation token
-  const rawToken = crypto.randomBytes(32).toString("base64url");
-  const invitationTokenHash = hashToken(rawToken);
-  const invitationExpiresAt = new Date(
-    Date.now() + INVITATION_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
-  );
-
-  // Always create a new member record with status: "INVITED"
-  // Past REVOKED records are preserved in full history for audit
-  const member = await VerificationOrganizationMember.create({
-    organizationId: org._id,
-    userId: user._id,
-    memberRole,
-    position: position?.trim() || null,
-    status: "INVITED",
-    invitationTokenHash,
-    invitationExpiresAt,
-    invitedBy: actorId,
-    invitedAt: new Date(),
   });
-
-  await audit({
-    actorAdminId: actorId,
-    actorType: "ADMIN",
-    action: "VERIFICATION_MEMBER_INVITED",
-    targetType: "VerificationOrganizationMember",
-    targetId: member._id,
-    afterState: { email: cleanEmail, memberRole, organizationId: org._id },
-  });
-
-  return {
-    member: {
-      id: member._id,
-      organizationId: member.organizationId,
-      userId: user._id,
-      email: user.email,
-      fullName: user.verifierProfile?.fullName,
-      position: member.position,
-      memberRole: member.memberRole,
-      status: member.status,
-      invitationExpiresAt: member.invitationExpiresAt,
-    },
-    invitationToken: rawToken,
-  };
 };
 
 const resendInvitation = async (actorId, orgId, memberId) => {
@@ -1712,55 +2044,39 @@ const acceptInvitation = async (token, { password, fullName, phone }) => {
 
   const tokenHash = hashToken(token.trim());
 
-  // Atomic update: exactly one concurrent request can transition status from INVITED to ACTIVE
-  const member = await VerificationOrganizationMember.findOneAndUpdate(
-    {
-      invitationTokenHash: tokenHash,
-      status: "INVITED",
-      invitationExpiresAt: { $gte: new Date() },
-      isDeleted: { $ne: true },
-    },
-    {
-      $set: {
-        status: "ACTIVE",
-        joinedAt: new Date(),
-        activatedAt: new Date(),
-        invitationTokenHash: null,
-        invitationExpiresAt: null,
-      },
-    },
-    { returnDocument: "after" },
-  );
+  const candidate = await VerificationOrganizationMember.findOne({
+    invitationTokenHash: tokenHash,
+    isDeleted: { $ne: true },
+  });
 
-  if (!member) {
-    const existing = await VerificationOrganizationMember.findOne({
-      invitationTokenHash: tokenHash,
-      isDeleted: { $ne: true },
-    });
-    if (!existing) {
-      throw new AppError(
-        "Lời mời không tồn tại hoặc đã được kích hoạt trước đó.",
-        "INVALID_INVITATION_TOKEN",
-        400,
-      );
-    }
-    if (existing.status === "REVOKED") {
-      throw new AppError(
-        "Lời mời này đã bị thu hồi.",
-        "INVITATION_REVOKED",
-        400,
-      );
-    }
-    if (
-      existing.invitationExpiresAt &&
-      existing.invitationExpiresAt < new Date()
-    ) {
-      throw new AppError(
-        "Lời mời đã hết hạn. Vui lòng liên hệ quản trị viên để nhận mã mời mới.",
-        "INVITATION_TOKEN_EXPIRED",
-        400,
-      );
-    }
+  if (!candidate) {
+    throw new AppError(
+      "Lời mời không tồn tại hoặc đã được kích hoạt trước đó.",
+      "INVALID_INVITATION_TOKEN",
+      400,
+    );
+  }
+  if (candidate.memberRole === "STAFF") {
+    throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 403);
+  }
+  if (candidate.status === "REVOKED") {
+    throw new AppError(
+      "Lời mời này đã bị thu hồi.",
+      "INVITATION_REVOKED",
+      400,
+    );
+  }
+  if (
+    candidate.invitationExpiresAt &&
+    candidate.invitationExpiresAt < new Date()
+  ) {
+    throw new AppError(
+      "Lời mời đã hết hạn. Vui lòng liên hệ quản trị viên để nhận mã mời mới.",
+      "INVITATION_TOKEN_EXPIRED",
+      400,
+    );
+  }
+  if (candidate.status !== "INVITED") {
     throw new AppError(
       "Lời mời không thể kích hoạt.",
       "INVALID_INVITATION_TOKEN",
@@ -1768,57 +2084,94 @@ const acceptInvitation = async (token, { password, fullName, phone }) => {
     );
   }
 
-  const user = await User.findById(member.userId);
-  if (!user || user.isDeleted) {
-    throw NOT_FOUND("Tài khoản người dùng không tồn tại");
-  }
+  const passwordHashPrecomputed = await hashPasswordAsync(password);
 
-  // Update User: Only set password if user is newly invited (PENDING / placeholder password)
-  const isNewAccount =
-    user.status === "PENDING" ||
-    (user.passwordHash &&
-      user.passwordHash.startsWith("INVITED_PENDING_ACTIVATION_"));
+  return runInOrgTransaction(candidate.organizationId, async (session) => {
+    const existingActiveManager = await VerificationOrganizationMember.findOne({
+      organizationId: candidate.organizationId,
+      _id: { $ne: candidate._id },
+      memberRole: "MANAGER",
+      status: "ACTIVE",
+      isDeleted: { $ne: true },
+    }).session(session);
 
-  try {
+    if (existingActiveManager) {
+      throw new AppError(
+        SINGLE_MANAGER_MESSAGE,
+        "SINGLE_MANAGER_LIMIT_EXCEEDED",
+        409,
+      );
+    }
+
+    const member = await VerificationOrganizationMember.findOneAndUpdate(
+      {
+        _id: candidate._id,
+        invitationTokenHash: tokenHash,
+        status: "INVITED",
+        invitationExpiresAt: { $gte: new Date() },
+        isDeleted: { $ne: true },
+      },
+      {
+        $set: {
+          status: "ACTIVE",
+          joinedAt: new Date(),
+          activatedAt: new Date(),
+          invitationTokenHash: null,
+          invitationExpiresAt: null,
+        },
+      },
+      { session, returnDocument: "after" },
+    );
+
+    if (!member) {
+      throw new AppError(
+        "Lời mời không tồn tại hoặc đã được kích hoạt trước đó.",
+        "INVALID_INVITATION_TOKEN",
+        400,
+      );
+    }
+
+    const user = await User.findById(member.userId).session(session);
+    if (!user || user.isDeleted) {
+      throw NOT_FOUND("Tài khoản người dùng không tồn tại");
+    }
+
+    const isNewAccount =
+      user.status === "PENDING" ||
+      (user.passwordHash &&
+        user.passwordHash.startsWith("INVITED_PENDING_ACTIVATION_"));
+
     if (isNewAccount) {
-      const passwordHash = await hashPasswordAsync(password);
-      user.passwordHash = passwordHash;
+      user.passwordHash = passwordHashPrecomputed;
       user.status = "ACTIVE";
     }
     if (!user.verifierProfile) user.verifierProfile = {};
     if (fullName?.trim()) user.verifierProfile.fullName = fullName.trim();
     if (phone?.trim()) user.verifierProfile.phone = phone.trim();
     user.tokenVersion = (user.tokenVersion || 0) + 1;
-    await user.save();
-  } catch (err) {
-    // Rollback membership activation to allow retry and prevent orphaned state
-    await VerificationOrganizationMember.findByIdAndUpdate(member._id, {
-      $set: {
-        status: "INVITED",
-        invitationTokenHash: tokenHash,
-        invitationExpiresAt: member.invitationExpiresAt,
-        joinedAt: null,
-        activatedAt: null,
-      },
-    });
-    throw err;
-  }
+    await user.save({ session });
 
-  await audit({
-    actorAdminId: user._id,
-    actorType: "VERIFIER",
-    action: "VERIFICATION_MEMBER_INVITATION_ACCEPTED",
-    targetType: "VerificationOrganizationMember",
-    targetId: member._id,
-    afterState: { status: "ACTIVE", joinedAt: member.joinedAt },
+    await AuditLog.create(
+      [
+        {
+          actorAdminId: user._id,
+          actorType: "VERIFIER",
+          action: "VERIFICATION_MEMBER_INVITATION_ACCEPTED",
+          targetType: "VerificationOrganizationMember",
+          targetId: member._id,
+          afterState: { status: "ACTIVE", joinedAt: member.joinedAt },
+        },
+      ],
+      { session },
+    );
+
+    return {
+      success: true,
+      message:
+        "Kích hoạt tài khoản thành công. Bạn có thể đăng nhập ngay bây giờ.",
+      email: user.email,
+    };
   });
-
-  return {
-    success: true,
-    message:
-      "Kích hoạt tài khoản thành công. Bạn có thể đăng nhập ngay bây giờ.",
-    email: user.email,
-  };
 };
 
 /**
@@ -1826,8 +2179,11 @@ const acceptInvitation = async (token, { password, fullName, phone }) => {
  * Last Manager Protection: Cannot demote the last ACTIVE MANAGER of an ACTIVE organization.
  */
 const updateMemberRole = async (actorId, orgId, memberId, newRole) => {
-  if (!["MANAGER", "STAFF"].includes(newRole)) {
-    throw validationError("Vai trò mới phải là MANAGER hoặc STAFF");
+  if (newRole === "STAFF") {
+    throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 400);
+  }
+  if (newRole !== "MANAGER") {
+    throw validationError("Vai trò nhân sự hợp lệ duy nhất là MANAGER");
   }
 
   const member = await VerificationOrganizationMember.findOne({
@@ -1837,82 +2193,13 @@ const updateMemberRole = async (actorId, orgId, memberId, newRole) => {
   });
 
   if (!member) throw NOT_FOUND("Thành viên không tồn tại");
-  if (member.memberRole === newRole) return member;
-
-  const org = await VerificationOrganization.findById(orgId);
-
-  // Last Manager Protection Check
-  if (
-    org &&
-    org.status === "ACTIVE" &&
-    member.memberRole === "MANAGER" &&
-    newRole === "STAFF"
-  ) {
-    const activeManagersCount =
-      await VerificationOrganizationMember.countDocuments({
-        organizationId: org._id,
-        memberRole: "MANAGER",
-        status: "ACTIVE",
-        isDeleted: { $ne: true },
-      });
-
-    if (activeManagersCount <= 1) {
-      throw new AppError(
-        "Không thể hạ cấp Trưởng nhóm xác minh duy nhất của tổ chức đang hoạt động.",
-        "LAST_MANAGER_CANNOT_DEMOTE",
-        400,
-      );
-    }
+  if (member.memberRole === "STAFF") {
+    throw new AppError(
+      "Không cho phép tự động nâng tài khoản chuyên viên (STAFF) thành MANAGER. Vui lòng cấp hoặc thay thế bằng tài khoản MANAGER mới.",
+      "STAFF_PROMOTION_DISABLED",
+      400,
+    );
   }
-
-  const beforeRole = member.memberRole;
-  member.memberRole = newRole;
-  await member.save();
-
-  // Concurrency-safe post-check: Ensure at least 1 active manager remains
-  if (
-    org &&
-    org.status === "ACTIVE" &&
-    beforeRole === "MANAGER" &&
-    newRole === "STAFF"
-  ) {
-    const remainingManagers =
-      await VerificationOrganizationMember.countDocuments({
-        organizationId: org._id,
-        memberRole: "MANAGER",
-        status: "ACTIVE",
-        isDeleted: { $ne: true },
-      });
-    if (remainingManagers < 1) {
-      member.memberRole = "MANAGER";
-      await member.save();
-      throw new AppError(
-        "Không thể hạ cấp Trưởng nhóm xác minh duy nhất của tổ chức đang hoạt động (Phát hiện xung đột đồng thời).",
-        "LAST_MANAGER_CANNOT_DEMOTE",
-        400,
-      );
-    }
-  }
-
-  // Invalidate previous tokens
-  await Promise.all([
-    User.findByIdAndUpdate(member.userId, { $inc: { tokenVersion: 1 } }),
-    RefreshToken.updateMany(
-      { userId: member.userId, revokedAt: null },
-      { $set: { revokedAt: new Date() } },
-    ),
-  ]);
-
-  await audit({
-    actorAdminId: actorId,
-    actorType: "ADMIN",
-    action: "VERIFICATION_MEMBER_ROLE_UPDATED",
-    targetType: "VerificationOrganizationMember",
-    targetId: member._id,
-    beforeState: { role: beforeRole },
-    afterState: { role: newRole },
-  });
-
   return member;
 };
 
@@ -1921,139 +2208,130 @@ const updateMemberRole = async (actorId, orgId, memberId, newRole) => {
  * Last Manager Protection: Cannot suspend the last ACTIVE MANAGER of an ACTIVE organization.
  */
 const suspendMember = async (actorId, orgId, memberId, reason) => {
-  const member = await VerificationOrganizationMember.findOne({
-    _id: memberId,
-    organizationId: orgId,
-    isDeleted: { $ne: true },
-  });
+  return runInOrgTransaction(orgId, async (session, org) => {
+    const member = await VerificationOrganizationMember.findOne({
+      _id: memberId,
+      organizationId: orgId,
+      isDeleted: { $ne: true },
+    }).session(session);
+    if (!member) throw NOT_FOUND("Thành viên không tồn tại");
 
-  if (!member) throw NOT_FOUND("Thành viên không tồn tại");
-
-  if (member.status !== "ACTIVE") {
-    throw validationError(
-      `Chỉ có thể tạm đình chỉ thành viên đang ACTIVE. Trạng thái hiện tại: ${member.status}`,
-    );
-  }
-
-  const org = await VerificationOrganization.findById(orgId);
-
-  if (org && org.status === "ACTIVE" && member.memberRole === "MANAGER") {
-    const activeManagersCount =
-      await VerificationOrganizationMember.countDocuments({
-        organizationId: org._id,
-        memberRole: "MANAGER",
-        status: "ACTIVE",
-        isDeleted: { $ne: true },
-      });
-
-    if (activeManagersCount <= 1) {
-      throw new AppError(
-        "Không thể tạm đình chỉ Trưởng nhóm xác minh duy nhất của tổ chức đang hoạt động.",
-        "LAST_MANAGER_CANNOT_SUSPEND",
-        400,
+    if (member.status !== "ACTIVE") {
+      throw validationError(
+        `Chỉ có thể tạm đình chỉ thành viên đang ACTIVE. Trạng thái hiện tại: ${member.status}`,
       );
     }
-  }
-
-  member.status = "SUSPENDED";
-  member.suspendedAt = new Date();
-  member.suspendedBy = actorId;
-  member.suspensionReason = reason?.trim() || null;
-  await member.save();
-
-  // Concurrency-safe post-check: Ensure at least 1 active manager remains in active org
-  if (org && org.status === "ACTIVE" && member.memberRole === "MANAGER") {
-    const remainingManagers =
-      await VerificationOrganizationMember.countDocuments({
-        organizationId: org._id,
-        memberRole: "MANAGER",
-        status: "ACTIVE",
-        isDeleted: { $ne: true },
-      });
-    if (remainingManagers < 1) {
-      member.status = "ACTIVE";
-      member.suspendedAt = null;
-      member.suspendedBy = null;
-      member.suspensionReason = null;
-      await member.save();
-      throw new AppError(
-        "Không thể tạm đình chỉ Trưởng nhóm xác minh duy nhất của tổ chức đang hoạt động (Phát hiện xung đột đồng thời).",
-        "LAST_MANAGER_CANNOT_SUSPEND",
-        400,
-      );
+    if (member.memberRole === "MANAGER" && org.status === "ACTIVE") {
+      const otherManager = await VerificationOrganizationMember.exists({
+        _id: { $ne: member._id }, organizationId: orgId, memberRole: "MANAGER",
+        status: "ACTIVE", isDeleted: { $ne: true },
+      }).session(session);
+      if (!otherManager) {
+        throw new AppError(
+          "Không thể tạm đình chỉ người quản lý duy nhất của tổ chức đang hoạt động.",
+          "LAST_MANAGER_CANNOT_SUSPEND",
+          400,
+        );
+      }
     }
-  }
 
-  // Invalidate previous tokens
-  await Promise.all([
-    User.findByIdAndUpdate(member.userId, { $inc: { tokenVersion: 1 } }),
-    RefreshToken.updateMany(
+    const now = new Date();
+    member.status = "SUSPENDED";
+    member.suspendedAt = now;
+    member.suspendedBy = actorId;
+    member.suspensionReason = reason?.trim() || null;
+    await member.save({ session });
+    await User.findByIdAndUpdate(member.userId, { $inc: { tokenVersion: 1 } }, { session });
+    await RefreshToken.updateMany(
       { userId: member.userId, revokedAt: null },
-      { $set: { revokedAt: new Date() } },
-    ),
-  ]);
-
-  await audit({
-    actorAdminId: actorId,
-    actorType: "ADMIN",
-    action: "VERIFICATION_MEMBER_SUSPENDED",
-    targetType: "VerificationOrganizationMember",
-    targetId: member._id,
-    afterState: {
-      status: "SUSPENDED",
-      suspensionReason: member.suspensionReason,
-    },
+      { $set: { revokedAt: now } },
+      { session },
+    );
+    await audit({
+      actorAdminId: actorId,
+      actorType: "ADMIN",
+      action: "VERIFICATION_MEMBER_SUSPENDED",
+      targetType: "VerificationOrganizationMember",
+      targetId: member._id,
+      afterState: { status: member.status, suspensionReason: member.suspensionReason },
+    }, session);
+    return member;
   });
-
-  return member;
 };
 
 const reactivateMember = async (actorId, orgId, memberId) => {
-  const member = await VerificationOrganizationMember.findOne({
-    _id: memberId,
-    organizationId: orgId,
-    isDeleted: { $ne: true },
-  });
+  return runInOrgTransaction(orgId, async (session) => {
+    const member = await VerificationOrganizationMember.findOne({
+      _id: memberId,
+      organizationId: orgId,
+      isDeleted: { $ne: true },
+    }).session(session);
 
-  if (!member) throw NOT_FOUND("Thành viên không tồn tại");
+    if (!member) throw NOT_FOUND("Thành viên không tồn tại");
+    if (member.memberRole === "STAFF") {
+      throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 403);
+    }
 
-  if (member.status !== "SUSPENDED") {
-    throw validationError(
-      `Chỉ có thể mở lại thành viên đang bị SUSPENDED. Trạng thái hiện tại: ${member.status}`,
+    if (member.status !== "SUSPENDED") {
+      throw validationError(
+        `Chỉ có thể mở lại thành viên đang bị SUSPENDED. Trạng thái hiện tại: ${member.status}`,
+      );
+    }
+
+    const otherActiveManager = await VerificationOrganizationMember.findOne({
+      organizationId: orgId,
+      _id: { $ne: member._id },
+      memberRole: "MANAGER",
+      status: "ACTIVE",
+      isDeleted: { $ne: true },
+    }).session(session);
+
+    if (otherActiveManager) {
+      throw new AppError(
+        SINGLE_MANAGER_MESSAGE,
+        "SINGLE_MANAGER_LIMIT_EXCEEDED",
+        409,
+      );
+    }
+
+    const otherActive = await VerificationOrganizationMember.findOne({
+      userId: member.userId,
+      _id: { $ne: member._id },
+      status: { $in: ["ACTIVE", "INVITED"] },
+      isDeleted: { $ne: true },
+    })
+      .populate("organizationId", "name code")
+      .session(session);
+
+    if (otherActive) {
+      throw new AppError(
+        `Không thể kích hoạt lại vì người dùng này đang có tư cách thành viên (${otherActive.status}) tại tổ chức "${otherActive.organizationId?.name || otherActive.organizationId}".`,
+        "MEMBER_CONFLICTING_ACTIVE_MEMBERSHIP",
+        400,
+      );
+    }
+
+    member.status = "ACTIVE";
+    member.reactivatedAt = new Date();
+    member.reactivatedBy = actorId;
+    await member.save({ session });
+
+    await AuditLog.create(
+      [
+        {
+          actorAdminId: actorId,
+          actorType: "ADMIN",
+          action: "VERIFICATION_MEMBER_REACTIVATED",
+          targetType: "VerificationOrganizationMember",
+          targetId: member._id,
+          afterState: { status: "ACTIVE" },
+        },
+      ],
+      { session },
     );
-  }
 
-  // Check if user has an active/invited membership in another organization
-  const otherActive = await VerificationOrganizationMember.findOne({
-    userId: member.userId,
-    _id: { $ne: member._id },
-    status: { $in: ["ACTIVE", "INVITED"] },
-    isDeleted: { $ne: true },
-  }).populate("organizationId", "name code");
-
-  if (otherActive) {
-    throw new AppError(
-      `Không thể kích hoạt lại vì người dùng này đang có tư cách thành viên (${otherActive.status}) tại tổ chức "${otherActive.organizationId?.name || otherActive.organizationId}".`,
-      "MEMBER_CONFLICTING_ACTIVE_MEMBERSHIP",
-      400,
-    );
-  }
-
-  member.status = "ACTIVE";
-  member.reactivatedAt = new Date();
-  member.reactivatedBy = actorId;
-  await member.save();
-
-  await audit({
-    actorAdminId: actorId,
-    actorType: "ADMIN",
-    action: "VERIFICATION_MEMBER_REACTIVATED",
-    targetType: "VerificationOrganizationMember",
-    targetId: member._id,
-    afterState: { status: "ACTIVE" },
+    return member;
   });
-
-  return member;
 };
 
 const revokeMember = async (actorId, orgId, memberId, reason) => {
@@ -2169,6 +2447,10 @@ const getVerifierMe = async (userId) => {
       isOrgActive: false,
       isOrgSuspended: false,
     };
+  }
+
+  if (member.memberRole === "STAFF") {
+    throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 403);
   }
 
   const organization = await VerificationOrganization.findById(
@@ -2309,6 +2591,7 @@ module.exports = {
   verifyDocument,
   listMembers,
   inviteMember,
+  replaceManager,
   resendInvitation,
   validateInvitationToken,
   acceptInvitation,

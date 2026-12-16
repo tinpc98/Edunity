@@ -3,7 +3,7 @@ import { apiClient } from "../../api/apiClient";
 export type LearningStatus = "UPCOMING" | "ACTIVE" | "COMPLETED";
 export type LearningFilters = { subjectId?: string; classId?: string; status?: LearningStatus; from?: string; to?: string };
 export type Completion = { completed: number; total: number; rate: number | null };
-export type RatingLevel = "NOT_ACHIEVED" | "PARTIAL" | "ACHIEVED" | "GOOD" | "NOT_EVALUATED";
+export type RatingLevel = "NOT_ACHIEVED" | "PARTIAL" | "ACHIEVED" | "GOOD" | "NOT_EVALUATED" | "VERY_GOOD" | "GOOD_UNDERSTANDING" | "AVERAGE" | "NEEDS_CONSOLIDATION" | "NEEDS_SUPPORT" | "VERY_ACTIVE" | "ACTIVE" | "MEETS_REQUIREMENTS" | "NEEDS_IMPROVEMENT" | "NEEDS_MORE_PRACTICE";
 export type RatingSeries = {
   id: string; label: string; samples: { date: string; level: RatingLevel }[];
   trend: "INSUFFICIENT_DATA" | "IMPROVING" | "STABLE" | "NEEDS_ATTENTION";
@@ -18,13 +18,15 @@ export type LearningTask = {
   due: string; opensAt?: string; state: "OVERDUE" | "UPCOMING" | "TO_DO" | "REVISION" | "IN_PROGRESS";
 };
 export type LearningClass = {
-  id: string; name: string; courseTitle: string; status: LearningStatus;
+  id: string; name: string; courseTitle: string; teacherName?: string | null; status: LearningStatus;
   scores: { assignment: number | null; assessment: number | null; current: number | null; provisional: boolean; reason: string | null };
   official: (Review & { needsUpdate: boolean; snapshot: {
     assignment: number | null; assessment: number | null; score: number | null; attendanceRate: number | null;
   } | null }) | null;
   program: Completion; assignment: Completion; assessment: Completion;
   attendance: { sessionsCompleted: number; present: number; late: number; partial: number; absent: number; excused: number; unrecorded: number; attendanceRate: number | null };
+  masteryDistribution: Record<"VERY_GOOD" | "GOOD_UNDERSTANDING" | "AVERAGE" | "NEEDS_CONSOLIDATION" | "NEEDS_SUPPORT", number> | null;
+  attitudeDistribution: Record<"VERY_ACTIVE" | "ACTIVE" | "MEETS_REQUIREMENTS" | "NEEDS_IMPROVEMENT" | "NEEDS_MORE_PRACTICE", number> | null;
   scorePoints: { id: string; title: string; kind: "ASSIGNMENT" | "ASSESSMENT"; value: number; date: string }[];
   skills: RatingSeries[]; objectives: RatingSeries[]; comments: Review[]; pending: LearningTask[];
   upcoming: { id: string; title: string; startsAt: string }[];

@@ -29,6 +29,8 @@ test("Student overview groups subjects, scopes late enrollment, preserves real z
   expect(active.assessment).toEqual({ completed: 1, total: 2, rate: 50 });
   expect(active.program).toMatchObject({ completed: 3, total: 4 });
   expect(active.attendance).toMatchObject({ sessionsCompleted: 3, attendanceRate: 67 });
+  expect(active.masteryDistribution).toBeNull();
+  expect(active.attitudeDistribution).toBeNull();
   expect(active.upcoming.map(({ id }) => id)).toEqual([f.upcoming.id]);
   expect(active.pending.map(({ id, state }) => [id, state])).toEqual(expect.arrayContaining([
     [f.due.id, "TO_DO"], [f.futureTest.id, "UPCOMING"], [f.overdue.id, "OVERDUE"],

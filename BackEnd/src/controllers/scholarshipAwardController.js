@@ -1,6 +1,24 @@
 const awardService = require("../services/scholarshipAwardService");
 
 class ScholarshipAwardController {
+  async getNominationAwardReadiness(req, res, next) {
+    try {
+      const data = await awardService.getNominationAwardReadiness(req.params.campaignId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async createAndLockNominationAwardBatch(req, res, next) {
+    try {
+      const data = await awardService.createAndLockNominationAwardBatch(req.user.id, req.params.campaignId);
+      res.status(201).json({ success: true, message: "Đã chốt danh sách đề cử toàn chiến dịch và khóa ngân sách.", data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async getSelectionReadiness(req, res, next) {
     try {
       const data = await awardService.getSelectionReadiness(req.params.campaignId);

@@ -7,6 +7,8 @@ const {
   Class,
   Enrollment,
   FamilyLink,
+  VerificationOrganization,
+  VerificationOrganizationMember,
 } = require("../models");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { assertId, paged, validationError, parseDate, isBlank } = require("../utils/http");
@@ -251,6 +253,32 @@ const openConversation = async (user, body = {}) => {
   return presented;
 };
 
+const requireSchoolManager = async (userId, session) => {
+  const membership = await VerificationOrganizationMember.findOne({
+    userId, memberRole: "MANAGER", status: "ACTIVE", ...NOT_DELETED,
+  }).select("organizationId").session(session).lean();
+  if (!membership || !await VerificationOrganization.exists({
+    _id: membership.organizationId, status: "ACTIVE", ...NOT_DELETED,
+  }).session(session)) throw FORBIDDEN("Quyền liên hệ của nhà trường không còn hiệu lực");
+  return membership;
+};
+
+const openSchoolSupport = async (userId) => runInTx(async (session) => {
+  const membership = await requireSchoolManager(userId, session);
+  await VerificationOrganizationMember.updateOne({ _id: membership._id }, { $inc: { __v: 1 } }, { session });
+  const admin = await User.findOne({ role: "ADMIN", ...activeUser }).sort({ _id: 1 }).select("_id").session(session);
+  if (!admin) throw new AppError("Chưa có quản trị viên sẵn sàng hỗ trợ", "SCHOOL_SUPPORT_UNAVAILABLE", 503);
+  const existing = await Conversation.findOne({
+    channelType: "DIRECT", classId: null, familyThread: { $ne: true },
+    participantIds: { $all: [userId, admin._id], $size: 2 },
+  }).session(session);
+  const conversation = existing || (await Conversation.create([{
+    channelType: "DIRECT", participantIds: [userId, admin._id],
+  }], { session }))[0];
+  const [item] = await present([conversation.toObject()], userId);
+  return item;
+});
+
 const listMyConversations = async (userId, paging) => {
   const filter = {
     channelType: { $ne: "CLASS" },
@@ -319,6 +347,15 @@ const sendMessageInsideTx = async (user, conversationId, content, dbSession) => 
   const senderAccount = await assertActiveAccountInTx(user.id, dbSession);
   const conversation = await getMyConversation(user.id, conversationId, { dbSession });
   const recipientId = conversation.participantIds.find((id) => toId(id) !== toId(user.id));
+  if (senderAccount.role === "ADMIN" || senderAccount.role === "VERIFIER") {
+    const recipient = await User.findOne({ _id: recipientId, ...activeUser }).select("role").session(dbSession);
+    if (senderAccount.role === "VERIFIER" || recipient?.role === "VERIFIER") {
+      if (senderAccount.role === "VERIFIER" && recipient?.role !== "ADMIN") {
+        throw FORBIDDEN("Nhà trường chỉ có thể liên hệ quản trị Edunity");
+      }
+      await requireSchoolManager(senderAccount.role === "VERIFIER" ? user.id : recipientId, dbSession);
+    }
+  }
   if (conversation.familyThread) {
     const recipient = await User.findOne({ _id: recipientId, ...activeUser }).select("role").session(dbSession).lean();
     if (!recipient) throw familyContactUnavailable();
@@ -402,6 +439,7 @@ const deleteMessage = async (userId, messageId) => {
 
 module.exports = {
   openConversation,
+  openSchoolSupport,
   listParentContacts,
   listMyConversations,
   detail,

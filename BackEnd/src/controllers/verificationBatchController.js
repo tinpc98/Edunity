@@ -128,6 +128,15 @@ class VerificationBatchController {
     }
   }
 
+  async reviewNominationBatch(req, res, next) {
+    try {
+      const result = await batchService.reviewNominationBatch(req.user.id, req.params.batchId, req.body);
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async reopenVerificationResult(req, res, next) {
     try {
       const result = await batchService.reopenVerificationResult(req.user.id, req.params.id, req.body);

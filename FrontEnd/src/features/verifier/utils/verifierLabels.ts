@@ -17,7 +17,7 @@ export interface BadgeDescriptor {
 }
 
 export const ROLE_BADGE_MAP: Record<VerificationMemberRole, BadgeDescriptor> = {
-  MANAGER: { label: "Trưởng nhóm xác minh", type: "info" },
+  MANAGER: { label: "Người phụ trách nhà trường", type: "info" },
   STAFF: { label: "Chuyên viên xác minh", type: "teal" },
 };
 
@@ -135,7 +135,7 @@ export const REVISION_STATUS_BADGE_MAP: Record<string, BadgeDescriptor> = {
 };
 
 export const REVIEW_LEVEL_LABELS: Record<string, string> = {
-  MANAGER: "Trưởng nhóm xác minh",
+  MANAGER: "Người phụ trách nhà trường",
   ADMIN: "Quản trị viên Edunity",
 };
 

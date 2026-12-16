@@ -513,7 +513,7 @@ export default function AdminRefundsPage() {
               Từ chối
             </Button>
           ),
-          viewingCase && canReview && (!viewingTuition || viewingCase.sourceAccountVerifiedAt) && (
+          viewingCase && canReview && (!(viewingTuition || viewingCase.sourceAccountRequired) || viewingCase.sourceAccountVerifiedAt) && (
             <Button
               key="approve"
               type="primary"
@@ -529,7 +529,7 @@ export default function AdminRefundsPage() {
               Duyệt hoàn tiền
             </Button>
           ),
-          viewingCase && viewingTuition && !viewingCase.sourceAccountVerifiedAt && (canReview ||
+          viewingCase && (viewingTuition || viewingCase.sourceAccountRequired) && !viewingCase.sourceAccountVerifiedAt && (canReview ||
             ["WAITING_SOURCE_ACCOUNT", "APPROVED", "PENDING_BANK_TRANSFER"].includes(viewingCase.status)) && (
             <Button key="reconcile-source" loading={reconcileSource.isPending}
               onClick={() => reconcileSource.mutate(viewingCase._id)}>Tra cứu tài khoản giao dịch gốc</Button>

@@ -21,16 +21,26 @@ interface SessionScoreBucket {
   assessmentTitles: string[];
 }
 
+export interface SessionScorePoint {
+  sessionId?: string | null;
+  sessionNumber?: number | null;
+  title: string;
+  score: number;
+  kind: "ASSIGNMENT" | "ASSESSMENT";
+}
+
 const fmtVi = (n: number) => n.toFixed(1).replace(".", ",");
 
 export default function ParentChildScoreBySessionChart({
   studentId,
   classes,
   defaultClassId,
+  points,
 }: {
   studentId?: string;
   classes: ClassOption[];
   defaultClassId?: string;
+  points?: SessionScorePoint[];
 }) {
   const viewerId = useAuthStore((state) => state.user?.userId);
   const [pickedClassId, setPickedClassId] = useState<string | undefined>(defaultClassId);
@@ -86,7 +96,7 @@ export default function ParentChildScoreBySessionChart({
         ];
       });
     },
-    enabled: Boolean(activeClassId),
+    enabled: Boolean(activeClassId && !points),
     retry: false,
   });
 
@@ -132,7 +142,7 @@ export default function ParentChildScoreBySessionChart({
         ];
       });
     },
-    enabled: Boolean(activeClassId),
+    enabled: Boolean(activeClassId && !points),
     retry: false,
   });
 
@@ -170,16 +180,19 @@ export default function ParentChildScoreBySessionChart({
     };
 
     let fallbackIdx = 0;
-    for (const item of assignmentsQuery.data ?? []) {
+    const assignmentItems = points ? points.filter((point) => point.kind === "ASSIGNMENT") : assignmentsQuery.data ?? [];
+    const assessmentItems = points ? points.filter((point) => point.kind === "ASSESSMENT") : assessmentsQuery.data ?? [];
+
+    for (const item of assignmentItems) {
       fallbackIdx += 1;
-      const bucket = ensureBucket(item.sessionNumber, item.sessionId, fallbackIdx);
+      const bucket = ensureBucket(item.sessionNumber ?? null, item.sessionId ?? null, fallbackIdx);
       bucket.assignmentValues.push(item.score);
       bucket.assignmentTitles.push(item.title);
     }
 
-    for (const item of assessmentsQuery.data ?? []) {
+    for (const item of assessmentItems) {
       fallbackIdx += 1;
-      const bucket = ensureBucket(item.sessionNumber, item.sessionId, fallbackIdx);
+      const bucket = ensureBucket(item.sessionNumber ?? null, item.sessionId ?? null, fallbackIdx);
       bucket.assessmentValues.push(item.score);
       bucket.assessmentTitles.push(item.title);
     }
@@ -209,9 +222,9 @@ export default function ParentChildScoreBySessionChart({
         : null;
 
     return { buckets: list, average: overallAvg };
-  }, [assignmentsQuery.data, assessmentsQuery.data]);
+  }, [assignmentsQuery.data, assessmentsQuery.data, points]);
 
-  const isLoading = assignmentsQuery.isPending || assessmentsQuery.isPending;
+  const isLoading = !points && (assignmentsQuery.isPending || assessmentsQuery.isPending);
 
   return (
     <Card

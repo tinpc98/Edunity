@@ -33,7 +33,7 @@ import { familyApi, familyKeys } from "../family/familyApi";
 
 const { TextArea } = Input;
 const participantRoles: Record<ApiConversationParticipant["role"], string> = {
-  STUDENT: "Học viên", TEACHER: "Giáo viên", PARENT: "Phụ huynh", ADMIN: "Quản trị",
+  STUDENT: "Học viên", TEACHER: "Giáo viên", PARENT: "Phụ huynh", ADMIN: "Quản trị", VERIFIER: "Nhà trường",
 };
 
 type MessageContact = OpenConversationPayload & { key: string; name: string; description: string };
@@ -50,7 +50,8 @@ export const MessagesPage: React.FC = () => {
   // Old /messages links: Students and Teachers read messages inside their own layout (with sidebar)
   const ownMessagesRoute =
     user?.role === "TEACHER" ? ROUTES.TEACHER.MESSAGES : user?.role === "STUDENT" ? ROUTES.STUDENT.MESSAGES
-      : user?.role === "PARENT" ? ROUTES.PARENT.MESSAGES : user?.role === "ADMIN" ? ROUTES.ADMIN.MESSAGES : null;
+      : user?.role === "PARENT" ? ROUTES.PARENT.MESSAGES : user?.role === "ADMIN" ? ROUTES.ADMIN.MESSAGES
+      : user?.role === "VERIFIER" ? ROUTES.VERIFIER.MESSAGES : null;
   useEffect(() => {
     if (ownMessagesRoute && location.pathname === ROUTES.MESSAGES) {
       navigate(`${ownMessagesRoute}${location.search}`, { replace: true });
@@ -115,18 +116,24 @@ export const MessagesPage: React.FC = () => {
     })),
   ];
   const contacts = isParent ? familyContacts : studentContacts;
+  const afterOpenConversation = async (conv: { id: string }) => {
+    await queryClient.invalidateQueries({ queryKey: messageKeys.conversations() });
+    setPickTeacherOpen(false);
+    setSearchParams({ id: conv.id });
+  };
 
   const openMutation = useMutation({
     mutationFn: ({ participantId, classId, studentId }: MessageContact) =>
       messageService.openConversation({ participantId, classId, studentId }),
-    onSuccess: async (conv) => {
-      await queryClient.invalidateQueries({ queryKey: messageKeys.conversations() });
-      setPickTeacherOpen(false);
-      setSearchParams({ id: conv.id });
-    },
+    onSuccess: afterOpenConversation,
     onError: (err: unknown) => {
       antMessage.error(getFriendlyErrorMessage(err, "Không thể mở cuộc trò chuyện."));
     },
+  });
+  const openSchoolSupport = useMutation({
+    mutationFn: messageService.openSchoolSupport,
+    onSuccess: afterOpenConversation,
+    onError: (err: unknown) => antMessage.error(getFriendlyErrorMessage(err, "Không thể mở hộp thư hỗ trợ.")),
   });
 
   // Current active conversation
@@ -260,7 +267,10 @@ export const MessagesPage: React.FC = () => {
                 <MessageOutlined className="text-teal-600" />
                 Hộp thư
               </h2>
-              {isStudent || isParent ? (
+              {user?.role === "VERIFIER" ? (
+                <Button type="primary" size="small" icon={<EditOutlined />} loading={openSchoolSupport.isPending}
+                  onClick={() => openSchoolSupport.mutate()}>Nhắn Edunity</Button>
+              ) : isStudent || isParent ? (
                 <Button
                   type="primary"
                   size="small"

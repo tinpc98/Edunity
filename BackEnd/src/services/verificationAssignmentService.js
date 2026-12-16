@@ -570,6 +570,14 @@ class VerificationAssignmentService {
     idempotencyKey,
   } = {}) {
     if (!mongoose.isValidObjectId(campaignId)) throw validationError("campaignId không hợp lệ");
+    const targetCampaign = await ScholarshipCampaign.findById(campaignId).select("verificationWorkflow").lean();
+    if (targetCampaign && (targetCampaign.verificationWorkflow || "ORGANIZATION_BASED") === "ORGANIZATION_BASED") {
+      throw new AppError(
+        "Chiến dịch này áp dụng hình thức nhà trường đề cử. Không phân công hồ sơ tự ứng tuyển theo quy trình cũ.",
+        "LEGACY_ASSIGNMENT_DISABLED",
+        403
+      );
+    }
     if (!mongoose.isValidObjectId(organizationId)) throw validationError("organizationId không hợp lệ");
     if (!Array.isArray(applicationIds) || applicationIds.length === 0) {
       throw validationError("Vui lòng chọn ít nhất 1 hồ sơ để phân công");

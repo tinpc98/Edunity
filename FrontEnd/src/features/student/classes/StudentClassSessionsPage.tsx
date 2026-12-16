@@ -23,8 +23,10 @@ import { learningApi, learningKeys } from "../../learning/learningApi";
 import { StudentAssignmentsPanel } from "../../learning/StudentAssignmentsPanel";
 import { StudentAssessmentsPanel } from "../../learning/StudentAssessmentsPanel";
 import StudentClassGradebookCard from "../../learning/StudentClassGradebookCard";
+import FinalReviewReportCard from "../../learning/FinalReviewReportCard";
 import { gradebookApi, gradebookKeys } from "../../learning/gradebookApi";
 import SessionEvaluationCard from "../../learning/SessionEvaluationCard";
+import { sortStudentSessionEvaluations } from "../../learning/reviewHelpers";
 import {
   evaluationKeys,
   sessionEvaluationApi,
@@ -83,7 +85,7 @@ export default function StudentClassSessionsPage() {
   const [historyExpanded, setHistoryExpanded] = useState<boolean | null>(null);
   const now = useNow(30_000);
 
-  const TAB_KEYS = ["classes", "assignments", "assessments", "gradebook", "attendance", "evaluations"] as const;
+  const TAB_KEYS = ["classes", "assignments", "assessments", "gradebook", "attendance", "evaluations", "final-review"] as const;
   const rawTab = params.get("tab");
   const activeTab =
     rawTab && (TAB_KEYS as readonly string[]).includes(rawTab)
@@ -559,6 +561,11 @@ export default function StudentClassSessionsPage() {
             label: "Đánh giá sau buổi học",
             children: <StudentClassEvaluationsTab classId={classItem.id} />,
           },
+          {
+            key: "final-review",
+            label: "Đánh giá cuối khóa",
+            children: <div className="pt-2"><FinalReviewReportCard classId={classItem.id} /></div>,
+          },
         ]}
       />
     </div>
@@ -653,6 +660,11 @@ function StudentClassEvaluationsTab({ classId }: { classId: string }) {
     retry: false,
   });
 
+  const items = useMemo(
+    () => sortStudentSessionEvaluations(query.data?.items ?? []),
+    [query.data?.items]
+  );
+
   if (query.isPending) return <Card loading className="mt-2 rounded-2xl border-teal-100" />;
   if (query.isError) {
     return (
@@ -665,19 +677,18 @@ function StudentClassEvaluationsTab({ classId }: { classId: string }) {
     );
   }
 
-  const items = query.data?.items ?? [];
   if (items.length === 0) {
     return (
-      <Card className="mt-2 rounded-2xl border-teal-100">
-        <Empty description="Giáo viên chưa công bố nhận xét nào cho lớp học này." />
+      <Card className="mt-2 rounded-2xl border-slate-200/90">
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có đánh giá sau buổi học" />
       </Card>
     );
   }
 
   return (
-    <div className="space-y-3 pt-2">
+    <div className="space-y-3.5 pt-2">
       {items.map((ev) => (
-        <SessionEvaluationCard key={ev.id} evaluation={ev} mode="full" />
+        <SessionEvaluationCard key={ev.id} evaluation={ev} mode="expandable" />
       ))}
     </div>
   );

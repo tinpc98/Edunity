@@ -162,6 +162,16 @@ const userSchema = new Schema(
     tokenVersion: { type: Number, default: 0 }, // bumped to invalidate every access token already issued
     passwordResetHash: { type: String, select: false },
     passwordResetExpiresAt: { type: Date, select: false },
+    activationTokenHash: { type: String, select: false },
+    activationTokenExpiresAt: { type: Date, select: false },
+    activationTokenPurpose: { type: String, select: false },
+    nominationProvisioningApplicationId: { type: Schema.Types.ObjectId, select: false },
+    activationApplicationId: {
+      type: Schema.Types.ObjectId,
+      ref: "ScholarshipApplication",
+      select: false,
+      default: null,
+    },
     role: {
       type: String,
       enum: ["STUDENT", "TEACHER", "SPONSOR", "ADMIN", "VERIFIER", "PARENT"],
@@ -198,6 +208,7 @@ userSchema.plugin(softDeletePlugin); // Admin gỡ tài khoản gian lận nhưn
 
 userSchema.index({ role: 1, status: 1 });
 userSchema.index({ passwordResetHash: 1 }, { sparse: true });
+userSchema.index({ activationTokenHash: 1 }, { sparse: true });
 userSchema.index({ status: 1, statusChangedAt: -1 });
 userSchema.index({ "teacherProfile.verificationStatus": 1 });
 userSchema.index({

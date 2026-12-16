@@ -64,7 +64,7 @@ export interface ApiConversationParticipant {
   id: string;
   fullName: string;
   avatarUrl: string | null;
-  role: "STUDENT" | "TEACHER" | "PARENT" | "ADMIN";
+  role: "STUDENT" | "TEACHER" | "PARENT" | "ADMIN" | "VERIFIER";
   email?: string;
 }
 

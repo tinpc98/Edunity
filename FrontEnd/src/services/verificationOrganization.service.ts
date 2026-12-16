@@ -250,10 +250,23 @@ export const verificationOrganizationService = {
 
   async inviteMember(
     id: string,
-    payload: { email: string; fullName: string; phone?: string; position?: string; memberRole: VerificationMemberRole }
-  ): Promise<{ member: VerificationOrganizationMemberItem; invitationToken?: string }> {
-    return apiClient<{ member: VerificationOrganizationMemberItem; invitationToken?: string }>(
+    payload: { email: string; fullName: string; phone?: string; position?: string; memberRole?: VerificationMemberRole; temporaryPassword?: string }
+  ): Promise<{ member: VerificationOrganizationMemberItem; invitationToken?: string; directProvisioned?: boolean }> {
+    return apiClient<{ member: VerificationOrganizationMemberItem; invitationToken?: string; directProvisioned?: boolean }>(
       `/admin/verification-organizations/${id}/members/invite`,
+      {
+        method: "POST",
+        body: JSON.stringify({ ...payload, memberRole: "MANAGER" }),
+      }
+    );
+  },
+
+  async replaceManager(
+    id: string,
+    payload: { email: string; fullName: string; phone?: string; position?: string; temporaryPassword?: string; reason?: string }
+  ): Promise<{ member: VerificationOrganizationMemberItem; invitationToken?: string; directProvisioned?: boolean; revokedManagerCount?: number }> {
+    return apiClient<{ member: VerificationOrganizationMemberItem; invitationToken?: string; directProvisioned?: boolean; revokedManagerCount?: number }>(
+      `/admin/verification-organizations/${id}/manager/replace`,
       {
         method: "POST",
         body: JSON.stringify(payload),

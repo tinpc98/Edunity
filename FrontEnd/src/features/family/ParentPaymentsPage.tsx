@@ -71,6 +71,7 @@ function ChildPayments({ studentId }: { studentId: string }) {
     title={getFriendlyErrorMessage(payments.error, "Không tải được giao dịch của học viên.")}
     action={<Link to={ROUTES.PARENT.PAYMENTS}>Về danh sách</Link>} />;
   return <>
+    <ChildScholarships studentId={studentId} />
     <Card className="border-teal-100" title="Đăng ký chờ thanh toán" loading={payments.isPending}
       extra={<Link to={childPath(studentId, ROUTES.PARENT.REFUND_HISTORY)}>Hồ sơ hoàn học phí</Link>}>
       <List rowKey="id" dataSource={data?.holds ?? []} locale={{ emptyText: "Chưa có đăng ký chờ thanh toán" }}
@@ -113,6 +114,39 @@ function ChildPayments({ studentId }: { studentId: string }) {
     {refundPayment && <ParentTuitionRefund paymentId={refundPayment} studentId={studentId}
       onCancel={() => setRefundPayment(undefined)} openCase={(id) => navigate(refundPath(id))} />}
   </>;
+}
+
+function ChildScholarships({ studentId }: { studentId: string }) {
+  const userId = useAuthStore((state) => state.user?.userId);
+  const query = useQuery({
+    queryKey: [...familyKeys, userId, "scholarships", studentId],
+    queryFn: () => familyApi.childScholarships(studentId),
+    retry: false,
+  });
+  return <Card title="Học bổng của con" className="border-teal-100" loading={query.isPending}>
+    {query.isError ? <Alert type="error" showIcon title={getFriendlyErrorMessage(query.error, "Không tải được quyền lợi học bổng.")} /> :
+      <List rowKey="id" dataSource={query.data || []} locale={{ emptyText: "Chưa có học bổng được cấp" }}
+        renderItem={(item) => <List.Item>
+          <div className="w-full space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong>{item.campaignTitle || "Học bổng Edunity"}</strong>
+              <Tag color={item.isUsable ? "green" : "default"}>{item.isUsable ? "Còn sử dụng" : item.status}</Tag>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-sm text-slate-600">
+              <span>Số dư: <strong>{formatVND(item.remainingAmount)}</strong></span>
+              <span>Tổng cấp: {formatVND(item.allocatedAmount)}</span>
+              <span>Phạm vi: {item.benefitScope === "ALL_COURSES" ? "Tất cả khóa học" : "Theo phạm vi chiến dịch"}</span>
+              <span>Hết hạn: {item.expiresAt ? time(item.expiresAt) : "Không thời hạn"}</span>
+            </div>
+            {item.usageHistory.length > 0 && <div className="border-t pt-2 text-xs text-slate-500">
+              {item.usageHistory.map((usage) => <div key={usage.id} className="flex flex-wrap justify-between gap-2 py-1">
+                <span>{usage.className || "Lớp học"} · {usage.isReverted ? "Đã hoàn trả" : usage.status === "CONFIRMED" ? "Đã sử dụng" : usage.status}</span>
+                <span>{formatVND(usage.amount)} · {time(usage.usedAt)}</span>
+              </div>)}
+            </div>}
+          </div>
+        </List.Item>} />}
+  </Card>;
 }
 
 function ParentTuitionRefund({ paymentId, studentId, onCancel, openCase }: {

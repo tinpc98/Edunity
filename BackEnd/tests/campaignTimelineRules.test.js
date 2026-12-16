@@ -122,10 +122,12 @@ describe("Campaign Timeline Rules & Vietnam Timezone Enforcement", () => {
     });
 
     it("1.5 Accepts when applicationStart is on the NEXT Vietnam calendar day (e.g. 30/11 23:59 VN -> 01/12 00:01 VN)", async () => {
-      // 30/11/2026 23:59:00 VN = 30/11/2026 16:59:00 UTC
-      // 01/12/2026 00:01:00 VN = 30/11/2026 17:01:00 UTC (differ by only 2 minutes, but across calendar midnight in GMT+7)
-      const fundingEndNight = new Date("2026-11-30T16:59:00.000Z");
-      const appStartNextMorning = new Date("2026-11-30T17:01:00.000Z");
+      // Keep this boundary check future dated so it also satisfies the new
+      // rule that newly created campaigns cannot begin fundraising in the past.
+      const nextVietnamMidnight = new Date(Date.now() + 10 * 24 * 3600 * 1000);
+      nextVietnamMidnight.setUTCHours(17, 0, 0, 0);
+      const fundingEndNight = new Date(nextVietnamMidnight.getTime() - 60_000);
+      const appStartNextMorning = new Date(nextVietnamMidnight.getTime() + 60_000);
 
       const campaign = await campaignService.createCampaign(adminUser._id, {
         title: "Test Cross-Midnight Vietnam Calendar Boundary",
@@ -133,10 +135,10 @@ describe("Campaign Timeline Rules & Vietnam Timezone Enforcement", () => {
         awardAmountPerStudent: 5_000_000,
         expectedSlots: 10,
         timelineMode: "SEQUENTIAL",
-        fundingStart: new Date("2026-11-01T00:00:00.000Z"),
+        fundingStart: new Date(fundingEndNight.getTime() - 10 * 24 * 3600 * 1000),
         fundingEnd: fundingEndNight,
         applicationStart: appStartNextMorning,
-        applicationEnd: new Date("2026-12-15T00:00:00.000Z"),
+        applicationEnd: new Date(appStartNextMorning.getTime() + 10 * 24 * 3600 * 1000),
       });
 
       expect(campaign).toBeDefined();
@@ -214,7 +216,7 @@ describe("Campaign Timeline Rules & Vietnam Timezone Enforcement", () => {
     let pausedCampaign;
 
     beforeAll(async () => {
-      const pastStart = new Date(Date.now() - 5 * 24 * 3600 * 1000);
+      const futureStart = new Date(Date.now() + 24 * 3600 * 1000);
       const futureEnd = new Date(Date.now() + 2 * 24 * 3600 * 1000);
       const futureAppStart = new Date(Date.now() + 10 * 24 * 3600 * 1000);
       const futureAppEnd = new Date(Date.now() + 20 * 24 * 3600 * 1000);
@@ -226,13 +228,19 @@ describe("Campaign Timeline Rules & Vietnam Timezone Enforcement", () => {
         awardAmountPerStudent: 5_000_000,
         expectedSlots: 10,
         timelineMode: "SEQUENTIAL",
-        fundingStart: pastStart,
+        fundingStart: futureStart,
         fundingEnd: futureEnd,
         applicationStart: futureAppStart,
         applicationEnd: futureAppEnd,
       });
 
-      await campaignService.publishCampaign(adminUser._id, pausedCampaign._id);
+      // Model an already running historical campaign after its valid schedule
+      // was authored; new campaigns now reject a past funding start.
+      const storedCampaign = await ScholarshipCampaign.findById(pausedCampaign._id);
+      storedCampaign.fundingStart = new Date(Date.now() - 5 * 24 * 3600 * 1000);
+      storedCampaign.status = "OPEN_FOR_FUNDING";
+      await storedCampaign.save();
+
       await campaignService.pauseFunding(adminUser._id, pausedCampaign._id, "Tạm dừng kiểm tra kỹ thuật");
     });
 
@@ -261,23 +269,24 @@ describe("Campaign Timeline Rules & Vietnam Timezone Enforcement", () => {
   });
 
   describe("4. Priority Criteria and Poverty Certificate Flexibility", () => {
-    it("4.1 Allows empty priorityCriteria array ([]) without requiring priority criteria", async () => {
-      const campaign = await campaignService.createCampaign(adminUser._id, {
+    it("4.1 Rejects V3 priority settings for new school nomination campaigns", async () => {
+      await expect(campaignService.createCampaign(adminUser._id, {
         title: "Chiến dịch Không Dùng Tiêu Chí Ưu Tiên",
         eligibilityCriteria: "Mọi học sinh hoàn cảnh khó khăn đều có thể tham gia",
         targetBudget: 20_000_000,
         awardAmountPerStudent: 2_000_000,
         expectedSlots: 10,
         priorityCriteria: [],
-      });
-
-      expect(campaign.priorityCriteria).toEqual([]);
+      })).rejects.toMatchObject({ code: "CAMPAIGN_LEGACY_POLICY_DISABLED" });
     });
 
-    it("4.2 Student with hasPovertyCertificate: false can submit application without certificate upload", async () => {
+    it("4.2 Historical LEGACY_DIRECT applications can omit poverty certificates", async () => {
       const now = new Date();
-      const openAppCampaign = await campaignService.createCampaign(adminUser._id, {
+      const openAppCampaign = await ScholarshipCampaign.create({
+        createdBy: adminUser._id,
+        status: "OPEN_FOR_FUNDING",
         title: "Chiến dịch Đang Mở Nhận Hồ Sơ",
+        verificationWorkflow: "LEGACY_DIRECT",
         eligibilityCriteria: "Học sinh trung học phổ thông",
         targetBudget: 20_000_000,
         awardAmountPerStudent: 2_000_000,
@@ -288,8 +297,6 @@ describe("Campaign Timeline Rules & Vietnam Timezone Enforcement", () => {
         applicationStart: new Date(now.getTime() - 5 * 24 * 3600 * 1000),
         applicationEnd: new Date(now.getTime() + 15 * 24 * 3600 * 1000),
       });
-
-      await campaignService.publishCampaign(adminUser._id, openAppCampaign._id);
 
       // Create application with hasPovertyCertificate = false
       const app = await scholarshipService.applyForScholarship(
@@ -314,6 +321,80 @@ describe("Campaign Timeline Rules & Vietnam Timezone Enforcement", () => {
       expect(app).toBeDefined();
       expect(app.hasPovertyCertificate).toBe(false);
       expect(app.status).toBe("SUBMITTED");
+    });
+  });
+
+  describe("5. School nomination timeline", () => {
+    const campaignInput = (overrides = {}) => ({
+      title: "Chiến dịch đề cử theo tuần tự",
+      targetBudget: 20_000_000,
+      awardAmountPerStudent: 2_000_000,
+      expectedSlots: 10,
+      fundingStart: new Date(Date.now() + 2 * 24 * 3600 * 1000),
+      fundingEnd: new Date(Date.now() + 4 * 24 * 3600 * 1000),
+      applicationStart: new Date(Date.now() + 6 * 24 * 3600 * 1000),
+      applicationEnd: new Date(Date.now() + 10 * 24 * 3600 * 1000),
+      ...overrides,
+    });
+
+    it("5.1 rejects an application window that opens before fundraising ends", async () => {
+      await expect(campaignService.createCampaign(adminUser._id, campaignInput({
+        applicationStart: new Date(Date.now() + 3 * 24 * 3600 * 1000),
+      }))).rejects.toThrow("applicationStart must be after fundingEnd");
+    });
+
+    it("5.2 calculates expected slots from the budget and ignores client supplied slots", async () => {
+      const cases = [
+        [50_000_000, 1_000_000, 50],
+        [50_000_000, 2_000_000, 25],
+        [20_000_000, 1_500_000, 13],
+      ];
+      for (const [targetBudget, awardAmountPerStudent, expectedSlots] of cases) {
+        const campaign = await campaignService.createCampaign(adminUser._id, campaignInput({
+          targetBudget,
+          awardAmountPerStudent,
+          expectedSlots: 999,
+        }));
+        expect(campaign.expectedSlots).toBe(expectedSlots);
+      }
+    });
+
+    it("5.3 rejects a budget that cannot fund one slot and a past start time", async () => {
+      await expect(campaignService.createCampaign(adminUser._id, campaignInput({
+        targetBudget: 1_499_999,
+        awardAmountPerStudent: 1_500_000,
+      }))).rejects.toThrow("sufficient for at least one scholarship slot");
+
+      await expect(campaignService.createCampaign(adminUser._id, campaignInput({
+        fundingStart: new Date(Date.now() - 60_000),
+      }))).rejects.toThrow("fundingStart must not be in the past");
+    });
+
+    it("5.4 forces the sequential timeline for a new school nomination campaign", async () => {
+      const campaign = await campaignService.createCampaign(adminUser._id, campaignInput({ timelineMode: "SEQUENTIAL" }));
+      expect(campaign.timelineMode).toBe("SEQUENTIAL");
+    });
+
+    it("5.5 does not let Admin reopen nominations before fundraising ends", async () => {
+      const now = new Date();
+      const campaign = await ScholarshipCampaign.create({
+        createdBy: adminUser._id,
+        status: "OPEN_FOR_FUNDING",
+        title: "Chiến dịch chưa kết thúc gây quỹ",
+        targetBudget: 20_000_000,
+        awardAmountPerStudent: 2_000_000,
+        expectedSlots: 10,
+        verificationWorkflow: "ORGANIZATION_BASED",
+        timelineMode: "SEQUENTIAL",
+        fundingStart: new Date(now.getTime() - 24 * 3600 * 1000),
+        fundingEnd: new Date(now.getTime() + 24 * 3600 * 1000),
+        applicationStart: new Date(now.getTime() + 48 * 3600 * 1000),
+        applicationEnd: new Date(now.getTime() + 72 * 3600 * 1000),
+        isApplicationPaused: true,
+      });
+
+      await expect(campaignService.resumeApplications(adminUser._id, campaign._id, {}))
+        .rejects.toMatchObject({ code: "FUNDING_NOT_ENDED" });
     });
   });
 });

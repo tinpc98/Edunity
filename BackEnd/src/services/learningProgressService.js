@@ -6,7 +6,7 @@ const { getStudentClassSummariesForProgress } = require("./gradebookService");
 const { loadPublishedEvaluations } = require("./sessionEvaluationService");
 
 const DAY = 86_400_000;
-const LEVELS = ["NOT_ACHIEVED", "PARTIAL", "ACHIEVED", "GOOD"];
+const LEVELS = ["VERY_GOOD", "GOOD_UNDERSTANDING", "AVERAGE", "NEEDS_CONSOLIDATION", "NEEDS_SUPPORT", "NOT_ACHIEVED", "PARTIAL", "ACHIEVED", "GOOD"];
 const SUBMITTED_ASSIGNMENT = new Set(["SUBMITTED", "GRADED", "GRADED_DRAFT", "PUBLISHED"]);
 const LEARNING_STATUS = ["UPCOMING", "ACTIVE", "COMPLETED"];
 
@@ -133,8 +133,13 @@ function classProgress(cls, { gradebook, sources }, upcoming, publishedEvaluatio
   ].sort((a, b) => +new Date(b.publishedAt) - +new Date(a.publishedAt));
 
   const final = row.finalSummary?.isFinalized ? row.finalSummary : null;
+  const distributions = (field, levels) => {
+    const values = allEvaluations.map((item) => item[field]).filter((value) => levels.includes(value));
+    if (!values.length) return null;
+    return Object.fromEntries(levels.map((level) => [level, values.filter((value) => value === level).length]));
+  };
   return {
-    id: classId, name: cls.className, courseTitle: cls.courseTitle, status,
+    id: classId, name: cls.className, courseTitle: cls.courseTitle, teacherName: cls.teacherName || null, status,
     scores: { assignment: row.assignmentAverage10, assessment: row.testAverage10, current: row.finalScore10,
       provisional: row.isProvisional, reason: row.provisionalReason },
     official: final ? { ...reviewContent(final), needsUpdate: final.needsUpdate,
@@ -145,6 +150,8 @@ function classProgress(cls, { gradebook, sources }, upcoming, publishedEvaluatio
     assignment: completion([...assignments.keys()].filter((id) => SUBMITTED_ASSIGNMENT.has(submissions.get(id)?.workStatus)).length, assignments.size),
     assessment: completion([...tests.keys()].filter((id) => finishedTests.has(id)).length, tests.size),
     attendance: row.attendance,
+    masteryDistribution: distributions("masteryLevel", ["VERY_GOOD", "GOOD_UNDERSTANDING", "AVERAGE", "NEEDS_CONSOLIDATION", "NEEDS_SUPPORT"]),
+    attitudeDistribution: distributions("attitudeLevel", ["VERY_ACTIVE", "ACTIVE", "MEETS_REQUIREMENTS", "NEEDS_IMPROVEMENT", "NEEDS_MORE_PRACTICE"]),
     scorePoints: points.sort((a, b) => +new Date(a.date) - +new Date(b.date)),
     skills: ratingSeries(allEvaluations, "SKILL"), objectives: ratingSeries(allEvaluations, "OBJECTIVE"),
     comments: comments.slice(0, 20), pending,

@@ -1,5 +1,5 @@
 import { useNow } from "../../../hooks/useNow";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Typography,
   Card,
@@ -18,6 +18,7 @@ import {
 } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { scholarshipService, scholarshipKeys } from "../../../services/scholarship.service";
+import { scholarshipNominationService } from "../../../services/scholarshipNomination.service";
 import {
   SCHOLARSHIP_STATUS_LABELS,
   SCHOLARSHIP_STATUS_COLORS,
@@ -26,6 +27,47 @@ import { formatVND } from "../../../types/payment";
 import { ROUTES } from "../../../routes/routePaths";
 
 const { Title } = Typography;
+const pendingLinksKey = ["scholarship", "pending-nomination-links"] as const;
+
+function PendingNominationLinks() {
+  const queryClient = useQueryClient();
+  const links = useQuery({
+    queryKey: pendingLinksKey,
+    queryFn: scholarshipNominationService.listPendingLinks,
+  });
+  const respond = useMutation({
+    mutationFn: ({ id, accept }: { id: string; accept: boolean }) =>
+      scholarshipNominationService.respondToLink(id, accept),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: pendingLinksKey }),
+  });
+
+  if (links.isError) {
+    return <Alert type="error" showIcon title="Không tải được yêu cầu xác nhận đề cử" action={
+      <Button onClick={() => links.refetch()}>Thử lại</Button>
+    } />;
+  }
+  if (!links.data?.length) return null;
+
+  return (
+    <Card title="Đề cử chờ bạn xác nhận">
+      {respond.isError && <Alert type="error" showIcon title="Không lưu được lựa chọn. Vui lòng thử lại." />}
+      {links.data.map(({ id, campaignTitle, organizationName }) => (
+        <div key={id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 py-3">
+          <div>
+            <div className="font-semibold">{campaignTitle || "Chiến dịch học bổng"}</div>
+            <div>{organizationName || "Đơn vị đề cử"}</div>
+          </div>
+          <div className="flex gap-2">
+            <Button disabled={respond.isPending} onClick={() => respond.mutate({ id, accept: false })}>Từ chối</Button>
+            <Button type="primary" disabled={respond.isPending} onClick={() => respond.mutate({ id, accept: true })}>
+              Xác nhận đề cử
+            </Button>
+          </div>
+        </div>
+      ))}
+    </Card>
+  );
+}
 
 export default function StudentScholarshipsPage() {
   const now = useNow();
@@ -45,11 +87,6 @@ export default function StudentScholarshipsPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Link to={ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS}>
-            <Button className="rounded-xl text-xs font-semibold h-10 px-4">
-              Hồ sơ xin học bổng
-            </Button>
-          </Link>
           <Link to={ROUTES.CLASSES}>
             <Button type="primary" className="bg-teal-600 font-semibold text-xs rounded-xl h-10 px-5 shadow-2xs">
               Tìm lớp học phù hợp
@@ -57,6 +94,8 @@ export default function StudentScholarshipsPage() {
           </Link>
         </div>
       </div>
+
+      <PendingNominationLinks />
 
       {isLoading ? (
         <div className="space-y-4">
@@ -79,18 +118,11 @@ export default function StudentScholarshipsPage() {
         <Card className="rounded-2xl border-dashed border-slate-200 text-center py-12">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="Bạn hiện chưa có khoản học bổng nào được cấp."
+            description="Bạn chưa được cấp học bổng."
           >
-            <div className="space-y-3">
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Hãy ứng tuyển vào các chiến dịch học bổng đang mở để nhận hỗ trợ học phí từ các Nhà tài trợ.
-              </p>
-              <Link to={ROUTES.STUDENT.SCHOLARSHIP_EXPLORE}>
-                <Button type="primary" className="bg-teal-600 font-semibold text-xs rounded-xl h-9 px-5">
-                  Khám phá chiến dịch học bổng
-                </Button>
-              </Link>
-            </div>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Bạn chưa được cấp học bổng. Học bổng Edunity được cấp dựa trên danh sách đề cử từ nhà trường hoặc đơn vị đối tác.
+            </p>
           </Empty>
         </Card>
       ) : (
@@ -101,6 +133,21 @@ export default function StudentScholarshipsPage() {
               : 0;
 
             const isExpired = Boolean(sch.expiresAt && new Date(sch.expiresAt).getTime() < now);
+
+            const scope = sch.campaign?.scope;
+            const hasScopeRestriction = Boolean(
+              sch.benefitScope !== "ALL_COURSES" &&
+                scope &&
+                ((scope.categoryIds?.length ?? 0) > 0 ||
+                  (scope.subjectIds?.length ?? 0) > 0 ||
+                  (scope.courseIds?.length ?? 0) > 0)
+            );
+            const scopeDescription =
+              sch.benefitScope === "ALL_COURSES"
+                ? "Áp dụng cho mọi khóa học trên Edunity · Số dư không hết hạn"
+                : hasScopeRestriction
+                  ? "Áp dụng theo phạm vi khóa học giới hạn của chiến dịch"
+                  : "Áp dụng cho mọi khóa học hỗ trợ thanh toán học bổng trên Edunity";
 
             return (
               <Card
@@ -148,9 +195,7 @@ export default function StudentScholarshipsPage() {
                 <div className="space-y-4">
                   <div className="bg-teal-50/40 border border-teal-100/60 rounded-xl p-4">
                     <div className="mb-3 text-xs font-medium text-teal-800">
-                      {sch.benefitScope === "ALL_COURSES"
-                        ? "Áp dụng cho tất cả khóa học EDUNITY · Số dư không hết hạn"
-                        : "Áp dụng theo phạm vi và thời hạn được cấp"}
+                      {scopeDescription}
                     </div>
                     <div className="text-xs text-slate-500 mb-1 flex items-center justify-between">
                       <span>Số dư khả dụng:</span>
@@ -195,6 +240,21 @@ export default function StudentScholarshipsPage() {
                       </span>
                     </div>
                   </div>
+
+                  {sch.usageHistory.length > 0 && (
+                    <div className="border-t border-slate-100 pt-3">
+                      <div className="text-xs font-semibold text-slate-700 mb-1">Lịch sử sử dụng</div>
+                      <div className="space-y-1.5">
+                        {sch.usageHistory.map((usage) => (
+                          <div key={usage.id} className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500">
+                            <span>{usage.className || "Lớp học"} · {usage.isReverted ? "Đã hoàn trả" : usage.status === "CONFIRMED" ? "Đã sử dụng" : usage.status}
+                              {usage.transferCount ? ` · ${usage.transferCount} lần chuyển lớp` : ""}</span>
+                            <span>{formatVND(usage.amount)} · {new Date(usage.usedAt).toLocaleDateString("vi-VN")}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Action */}
                   <div className="pt-2">

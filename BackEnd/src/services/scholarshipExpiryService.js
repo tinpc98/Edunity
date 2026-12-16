@@ -1,7 +1,8 @@
 const mongoose = require("mongoose");
-const { Scholarship, ScholarshipUsage, ScholarshipCampaign } = require("../models");
-const { toNum, toDec } = require("../utils/money");
+const { Scholarship, ScholarshipUsage } = require("../models");
+const { toNum } = require("../utils/money");
 const { notify } = require("./notificationService");
+const { adjustCampaignScholarshipBalances } = require("./scholarshipBalanceService");
 
 /**
  * Legacy ACTIVE Scholarships past expiresAt become EXPIRED and their unused balance goes back to the Campaign's available
@@ -26,12 +27,12 @@ const expireScholarships = async (now = new Date()) => {
         );
         if (!scholarship) return;
 
-        const unused = toNum(scholarship.remainingAmount);
-        if (unused > 0) {
-          await ScholarshipCampaign.updateOne(
-            { _id: scholarship.campaignId },
-            { $inc: { allocatedAmount: toDec(-unused) } },
-            { session }
+        const unused = Math.max(0, toNum(scholarship.remainingAmount));
+        if (unused > 0 && scholarship.campaignId) {
+          await adjustCampaignScholarshipBalances(
+            scholarship.campaignId,
+            { deltaAllocated: -unused, deltaUsed: 0 },
+            session
           );
         }
         expired.push({ scholarship, unused });

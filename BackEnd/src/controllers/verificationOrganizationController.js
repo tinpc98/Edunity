@@ -75,6 +75,10 @@ exports.inviteMember = handle(async (req) => {
   return service.inviteMember(req.user.id, req.params.id, req.body);
 }, 201);
 
+exports.replaceManager = handle(async (req) => {
+  return service.replaceManager(req.user.id, req.params.id, req.body);
+}, 201);
+
 exports.resendInvitation = handle(async (req) => {
   return service.resendInvitation(req.user.id, req.params.id, req.params.memberId);
 });

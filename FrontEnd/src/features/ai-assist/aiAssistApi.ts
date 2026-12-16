@@ -61,7 +61,7 @@ export const aiAssistApi = {
   proposalReview: (proposalId: string) => post<ProposalReview>(`/admin/course-proposals/${proposalId}/ai/review`),
   csvMapping: (headers: string[]) => post<{ items: { header: string; column: string | null }[] }>("/verifier/nominations/ai/csv-mapping", { headers }),
   commentDraft: (classId: string, studentId: string, notes: string) =>
-    post<{ nhanXet: string }>(`/teacher/classes/${classId}/students/${studentId}/ai/comment-draft`, { notes }),
+    post<{ academicResult: string; strengths: string; improvements: string; nextSteps: string }>(`/teacher/classes/${classId}/students/${studentId}/ai/comment-draft`, { notes }),
   sendComment: (classId: string, studentId: string, text: string) =>
     post<{ sent: boolean }>(`/teacher/classes/${classId}/students/${studentId}/comment`, { text }),
   handoffDraft: (messages: { role: "user" | "assistant"; content: string }[]) => post<{ tomTat: string }>("/ai/chat/handoff-draft", { messages }),

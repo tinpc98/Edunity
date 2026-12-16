@@ -23,6 +23,7 @@ import {
   HistoryOutlined,
   SettingOutlined,
   TrophyOutlined,
+  RobotOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
@@ -40,6 +41,8 @@ import {
 } from "./gradebookApi";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import { useAuthStore } from "../../stores/auth.store";
+import { aiAssistApi } from "../ai-assist/aiAssistApi";
+import { useNavigate } from "react-router-dom";
 
 const ACTION_LABELS: Record<string, string> = {
   INITIAL_PUBLISH: "Công bố lần đầu",
@@ -58,6 +61,7 @@ export default function TeacherGradebookTab({
   canManage?: boolean;
 }) {
   const { message } = AntdApp.useApp();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const userId = useAuthStore((state) => state.user?.userId);
   const [subTab, setSubTab] = useState("matrix");
@@ -248,7 +252,7 @@ export default function TeacherGradebookTab({
                   size="small"
                   type="primary"
                   ghost
-                  onClick={() => setReviewTarget({ row: r, mode: "FINAL_SUMMARY" })}
+                  onClick={() => navigate(`/teacher/classes/${encodeURIComponent(classId)}/students/${encodeURIComponent(r.student.id)}/final-review`)}
                 >
                   Tổng kết
                 </Button>
@@ -258,7 +262,7 @@ export default function TeacherGradebookTab({
         ),
       },
     ];
-  }, [cols, data?.config.assignmentWeight, data?.config.testWeight, canManage]);
+  }, [cols, data?.config.assignmentWeight, data?.config.testWeight, canManage, classId, navigate]);
 
   return (
     <div className="mt-6 space-y-4">
@@ -479,7 +483,6 @@ function GradebookConfigPanel({
   const [testWeight, setTestWeight] = useState<number>(config.testWeight);
   const [missingPolicy, setMissingPolicy] = useState<MissingPolicy>(config.missingPolicy);
   const [reason, setReason] = useState("");
-
   const saveMutation = useMutation({
     mutationFn: () =>
       gradebookApi.updateConfig(classId, {
@@ -584,7 +587,7 @@ function GradebookConfigPanel({
   );
 }
 
-type ProgressReviewModalProps = {
+export type ProgressReviewModalProps = {
   classId: string;
   row: GradebookRow;
   mode: "PERIODIC" | "FINAL_SUMMARY";
@@ -605,8 +608,9 @@ function ProgressReviewModal(props: ProgressReviewModalProps) {
   });
   const existing = isFinal ? row.finalSummary : reviews.data?.items.find((item) => item.id === reviewId);
   return (
-    <Modal open title={`${isFinal ? "Tổng kết khóa học" : "Nhận xét định kỳ"} — ${row.student.fullName}`}
-      onCancel={onClose} footer={null} width={680}>
+    <Modal open title={`${isFinal ? "Đánh giá cuối khóa" : "Nhận xét định kỳ"} — ${row.student.fullName}`}
+      onCancel={onClose} footer={null} width="calc(100vw - 32px)" style={{ top: 16 }}
+      styles={{ body: { maxHeight: "calc(100vh - 120px)", overflowY: "auto" } }}>
       {!isFinal && (
         <div className="mb-3 space-y-2">
           <Select
@@ -638,7 +642,7 @@ const REVIEW_FIELDS = [
   ["progressSummary", "Tiến bộ trong giai đoạn"],
 ] as const;
 
-function ProgressReviewEditor({
+export function ProgressReviewEditor({
   classId,
   row,
   mode,
@@ -662,6 +666,21 @@ function ProgressReviewEditor({
     progressSummary: initial.progressSummary || "",
   });
   const [reason, setReason] = useState("");
+  const completionStats: Array<[string, GradebookRow["assignmentCompletion"]]> = [
+    ["Bài tập", row.assignmentCompletion], ["Bài kiểm tra", row.assessmentCompletion],
+  ];
+  const [teacherNotes, setTeacherNotes] = useState("");
+  const aiDraft = useMutation({
+    mutationFn: () => aiAssistApi.commentDraft(classId, row.student.id, teacherNotes),
+    onSuccess: (result) => {
+      setTeacherComment(result.academicResult);
+      setStrengthsText(result.strengths);
+      setAreasText(result.improvements);
+      setPracticePlan(result.nextSteps);
+      message.success("AI đã tổng hợp bản nháp. Giáo viên hãy kiểm tra và chỉnh sửa trước khi lưu.");
+    },
+    onError: (error) => message.error(getFriendlyErrorMessage(error, "AI chưa tổng hợp được nhận xét.")),
+  });
 
   const saveMutation = useMutation({
     mutationFn: (publishNow: boolean) =>
@@ -699,15 +718,33 @@ function ProgressReviewEditor({
           <Tag color="green">Điểm tổng hợp: {row.finalScore10 ?? "Chưa đủ nhóm"}</Tag>
           <Tag>Chuyên cần: {row.attendance.attendanceRate !== null ? `${row.attendance.attendanceRate}%` : "—"}</Tag>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {REVIEW_FIELDS.map(([key, label]) => (
-            <label key={key} className="block text-xs font-semibold text-slate-700">
-              {label}
-              <Input.TextArea className="mt-1" rows={2} maxLength={1500} value={details[key]}
-                onChange={(event) => setDetails({ ...details, [key]: event.target.value })} />
-            </label>
+        {isFinal && <div className="rounded-xl border border-teal-100 bg-white p-3">
+          <strong className="text-sm text-teal-900">Điểm theo bài tập và bài kiểm tra đã công bố</strong>
+          <div className="mt-2 space-y-2">{Object.entries(row.cells).filter(([, cell]) => cell.state === "PUBLISHED" && cell.normalizedScore10 !== null).map(([id, cell], index) => (
+            <div key={id} className="grid grid-cols-[70px_1fr_42px] items-center gap-2 text-xs">
+              <span className="truncate">{cell.kind === "ASSIGNMENT" ? "Bài tập" : "Kiểm tra"} {index + 1}</span>
+              <div className="h-2 rounded bg-slate-100"><div className="h-2 rounded bg-teal-600" style={{ width: `${Math.max(0, Math.min(100, (cell.normalizedScore10 || 0) * 10))}%` }} /></div>
+              <strong>{cell.normalizedScore10}/10</strong>
+            </div>
+          ))}</div>
+        </div>}
+        <div className="grid grid-cols-2 gap-3">
+          {completionStats.map(([label, progress]) => (
+            <div key={String(label)} className="rounded-xl border border-teal-100 bg-white p-3">
+              <div className="text-xs text-slate-500">{label} hoàn thành</div>
+              <strong>{progress.completed}/{progress.total}</strong>
+            </div>
           ))}
         </div>
+        {isFinal && <div className="rounded-xl border border-teal-100 bg-teal-50/40 p-3 space-y-2">
+          <label className="block text-xs font-semibold">Ghi chú bổ sung (không nhập thông tin định danh hoặc nhạy cảm)
+            <Input.TextArea value={teacherNotes} onChange={(event) => setTeacherNotes(event.target.value)} rows={2} maxLength={2000} />
+          </label>
+          <Button icon={<RobotOutlined />} loading={aiDraft.isPending} onClick={() => aiDraft.mutate()}>AI tổng hợp nhận xét</Button>
+        </div>}
+        {!isFinal && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {REVIEW_FIELDS.map(([key, label]) => <label key={key} className="block text-xs font-semibold text-slate-700">{label}<Input.TextArea className="mt-1" rows={2} maxLength={1500} value={details[key]} onChange={(event) => setDetails({ ...details, [key]: event.target.value })} /></label>)}
+        </div>}
 
         {isFinal && !row.finalizationChecklist.canFinalize && (
           <Alert
@@ -718,12 +755,9 @@ function ProgressReviewEditor({
           />
         )}
 
+        {!isFinal && <div><label className="block text-xs font-semibold text-slate-700 mb-1">Giai đoạn / Nhãn</label><Input value={periodLabel} maxLength={100} onChange={(e) => setPeriodLabel(e.target.value)} /></div>}
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">Giai đoạn / Nhãn</label>
-          <Input value={periodLabel} maxLength={100} onChange={(e) => setPeriodLabel(e.target.value)} />
-        </div>
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">Nhận xét tổng quan của giáo viên *</label>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">{isFinal ? "Đánh giá kết quả học tập" : "Nhận xét tổng quan của giáo viên *"}</label>
           <Input.TextArea
             aria-label="Nhận xét tổng kết"
             rows={3}

@@ -178,11 +178,14 @@ async function decide(parentId, id, decision, now = new Date()) {
 
 async function reconcile(adminId, id, now = new Date()) {
   if (!isObjectIdOrHexString(id)) throw missing();
-  const mode = { purpose: "TUITION", status: { $in: ["WAITING_SOURCE_ACCOUNT", "NEEDS_REVIEW", "IN_REVIEW", "APPROVED", "PENDING_BANK_TRANSFER"] },
+  const mode = { $or: [{ purpose: "TUITION" }, { purpose: "DONATION", sourceAccountRequired: true }],
+    status: { $in: ["WAITING_SOURCE_ACCOUNT", "NEEDS_REVIEW", "IN_REVIEW", "APPROVED", "PENDING_BANK_TRANSFER"] },
     sourceAccountVerifiedAt: null, "bankTransferProof.referenceNumber": null };
   const refund = await RefundCase.findOne({ _id: id, ...mode }).lean();
   if (!refund) throw missing();
-  const evidence = await source.resolve(refund, { lookup: true });
+  const evidence = refund.purpose === "DONATION"
+    ? await source.resolveDonation(refund)
+    : await source.resolve(refund, { lookup: true });
   const updated = await RefundCase.findOneAndUpdate({ _id: id, ...mode }, {
     $set: { ...source.snapshot(evidence, now, adminId), sourceAccountRequired: true, originKey: refund.originKey || `legacy-tuition:${id}`,
       status: !evidence ? "WAITING_SOURCE_ACCOUNT" : refund.approvedAt && refund.obligationTransactionId ? "PENDING_BANK_TRANSFER" : "NEEDS_REVIEW" },
@@ -191,7 +194,8 @@ async function reconcile(adminId, id, now = new Date()) {
       timestamp: now, note: evidence?.reference } },
   }, { returnDocument: "after" });
   if (!updated) throw new AppError("Trạng thái hồ sơ đã thay đổi.", "TUITION_REFUND_DECIDED", 409);
-  if (!evidence) throw new AppError("Chưa có dữ liệu xác minh tài khoản của khoản chuyển gốc.", "TUITION_REFUND_SOURCE_REQUIRED", 409);
+  if (!evidence) throw new AppError("Chưa có dữ liệu xác minh tài khoản của khoản chuyển gốc.",
+    refund.purpose === "DONATION" ? "DONATION_REFUND_SOURCE_REQUIRED" : "TUITION_REFUND_SOURCE_REQUIRED", 409);
   return { id: updated._id, status: updated.status };
 }
 

@@ -3,7 +3,8 @@ const router = express.Router();
 const controller = require("../controllers/verificationAssignmentController");
 const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
-const { requireVerifierOrg } = require("../middlewares/verifierOrgMiddleware");
+const { requireVerifierOrg, STAFF_RETIRED_MESSAGE } = require("../middlewares/verifierOrgMiddleware");
+const { AppError } = require("../utils/errors");
 
 const admin = [authMiddleware, requireRole("ADMIN")];
 
@@ -69,8 +70,11 @@ router.get("/verifier/assignments/:assignmentId", verifierActive, controller.ver
 router.post("/verifier/assignments/:assignmentId/receive", verifierActive, controller.verifierReceiveAssignment);
 router.post("/verifier/assignments/bulk-receive", verifierActive, controller.verifierBulkReceive);
 
-// Staff assignment and internal delegation is strictly restricted to MANAGER
-router.post("/verifier/assignments/bulk-assign-staff", verifierManagerOnly, controller.verifierBulkAssignStaff);
-router.post("/verifier/assignments/:assignmentId/reassign-staff", verifierManagerOnly, controller.verifierReassignStaff);
+// Staff assignment and internal delegation retired in FIX-SCH-01 (single MANAGER per school)
+const staffRetired = (req, res, next) =>
+  next(new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 403));
+
+router.post("/verifier/assignments/bulk-assign-staff", verifierManagerOnly, staffRetired);
+router.post("/verifier/assignments/:assignmentId/reassign-staff", verifierManagerOnly, staffRetired);
 
 module.exports = router;

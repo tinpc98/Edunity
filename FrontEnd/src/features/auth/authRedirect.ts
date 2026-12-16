@@ -5,7 +5,7 @@ import type { UserRole } from "../../types/auth";
 export function getRoleHome(role: UserRole): string {
   if (role === "TEACHER") return ROUTES.TEACHER.HOME;
   if (role === "ADMIN") return ROUTES.ADMIN.HOME;
-  if (role === "SPONSOR") return ROUTES.SPONSOR.CONTRIBUTIONS;
+  if (role === "SPONSOR") return ROUTES.CAMPAIGNS;
   if (role === "PARENT") return ROUTES.PARENT.HOME;
   if (role === "VERIFIER") return ROUTES.VERIFIER.HOME;
   return ROUTES.STUDENT.HOME;
@@ -22,7 +22,7 @@ const ROLE_PREFIXES: Record<UserRole, string> = {
   STUDENT: "/student",
   TEACHER: "/teacher",
   ADMIN: "/admin",
-  SPONSOR: "/sponsor",
+  SPONSOR: "/campaigns",
   VERIFIER: "/verifier",
   PARENT: "/parent",
 };

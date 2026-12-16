@@ -45,11 +45,11 @@ import { classScheduleDate, sessionPlanNotice } from '../../../../utils/classFor
 import ClassReadinessCard from '../../../../components/common/ClassReadinessCard';
 import ClassRecommendationStatusCard from '../../../../components/common/ClassRecommendationStatusCard';
 import AiSessionTools from '../../../ai-assist/AiSessionTools';
-import AiCourseCommentButton from '../../../ai-assist/AiCourseCommentButton';
 import TeacherAssignmentsTab from '../../../learning/TeacherAssignmentsTab';
 import TeacherAssessmentsTab from '../../../learning/TeacherAssessmentsTab';
 import TeacherEvaluationsTab from '../../../learning/TeacherEvaluationsTab';
 import TeacherGradebookTab from '../../../learning/TeacherGradebookTab';
+import { TeacherFinalReviewTab } from '../../../learning/TeacherFinalReviewPage';
 import { usePermissions } from '../../../family/permissions';
 import { learningApi, learningKeys } from '../../../learning/learningApi';
 import { evaluationKeys, sessionEvaluationApi } from '../../../learning/sessionEvaluationApi';
@@ -73,7 +73,7 @@ export default function TeacherClassDetailPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab');
   const activeTab = tab && ['sessions', 'students', 'assignments', 'assessments',
-    ...(can('teacher.evaluation') ? ['evaluations'] : []), ...(can('teacher.gradebook') ? ['gradebook'] : []),
+    ...(can('teacher.evaluation') ? ['evaluations'] : []), ...(can('teacher.gradebook') ? ['gradebook', 'final-review'] : []),
     'overview',
   ].includes(tab) ? tab : 'sessions';
   const now = useNow(30_000);
@@ -726,10 +726,6 @@ export default function TeacherClassDetailPage() {
           >
             Nhắn tin
           </Button>
-          {isVerified && record.studentId && ['IN_PROGRESS', 'COMPLETED'].includes(cls.status)
-            && ['CONFIRMED', 'COMPLETED'].includes(record.enrollmentStatus) && (
-            <AiCourseCommentButton classId={classId!} studentId={record.studentId} studentName={record.fullName || 'Học viên'} />
-          )}
         </div>
       ),
     },
@@ -963,6 +959,10 @@ export default function TeacherClassDetailPage() {
                 canManage={isVerified}
               />
             ),
+          }, {
+            key: 'final-review',
+            label: 'Nhận xét cuối khóa',
+            children: <TeacherFinalReviewTab classId={cls.id} />,
           }] : []),
           { key: 'overview', label: `Tổng quan`, children: renderOverview() },
         ]}

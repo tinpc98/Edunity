@@ -19,6 +19,7 @@ const {
   Transaction,
   TeacherEarning
 } = require("../src/models");
+const { RefundCase } = require("../src/models");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 const { releaseReservation } = require("../src/services/reservationService");
 const campaignService = require("../src/services/campaignService");
@@ -878,10 +879,14 @@ describe("PAY-06: Money Validation & Limit Controls", () => {
       endSession: jest.fn().mockResolvedValue(),
     };
     jest.spyOn(mongoose, "startSession").mockResolvedValue(sessionMock);
+    const emptyRefundAggregate = Promise.resolve([]);
+    emptyRefundAggregate.session = jest.fn().mockReturnValue(emptyRefundAggregate);
+    jest.spyOn(RefundCase, "aggregate").mockReturnValue(emptyRefundAggregate);
   });
 
   afterEach(() => {
     mongoose.startSession.mockRestore();
+    RefundCase.aggregate.mockRestore();
   });
 
   test("PAY-06.1: Reject negative amount for sponsor contribution", async () => {
@@ -949,12 +954,16 @@ describe("PAY-06: Money Validation & Limit Controls", () => {
       remainingAmount: mongoose.Types.Decimal128.fromString("2000000"),
     });
 
-    jest.spyOn(ScholarshipCampaign, "findById").mockResolvedValueOnce({
+    const campaignSnapshot = {
       _id: campaignId,
       scope: {},
       fundedAmount: mongoose.Types.Decimal128.fromString("1000000"),
+      allocatedAmount: mongoose.Types.Decimal128.fromString("0"),
       usedAmount: mongoose.Types.Decimal128.fromString("0"),
-    });
+    };
+    jest.spyOn(ScholarshipCampaign, "findById")
+      .mockResolvedValueOnce(campaignSnapshot)
+      .mockReturnValueOnce({ session: jest.fn().mockResolvedValueOnce(campaignSnapshot) });
 
     await expect(
       scholarshipPaymentService.payWithScholarship(studentId, enrollmentId, scholarshipId)
@@ -998,12 +1007,16 @@ describe("PAY-06: Money Validation & Limit Controls", () => {
       remainingAmount: mongoose.Types.Decimal128.fromString("1000000"),
     });
 
-    jest.spyOn(ScholarshipCampaign, "findById").mockResolvedValueOnce({
+    const campaignSnapshot = {
       _id: campaignId,
       scope: {},
       fundedAmount: mongoose.Types.Decimal128.fromString("1000000"),
+      allocatedAmount: mongoose.Types.Decimal128.fromString("0"),
       usedAmount: mongoose.Types.Decimal128.fromString("0"),
-    });
+    };
+    jest.spyOn(ScholarshipCampaign, "findById")
+      .mockResolvedValueOnce(campaignSnapshot)
+      .mockReturnValueOnce({ session: jest.fn().mockResolvedValueOnce(campaignSnapshot) });
 
     // Session mocks
     jest.spyOn(ScholarshipUsage, "findOne").mockReturnValueOnce({
@@ -1116,12 +1129,16 @@ describe("PAY-06: Money Validation & Limit Controls", () => {
       remainingAmount: mongoose.Types.Decimal128.fromString("500000"),
     });
 
-    jest.spyOn(ScholarshipCampaign, "findById").mockResolvedValueOnce({
+    const campaignSnapshot = {
       _id: campaignId,
       scope: {},
       fundedAmount: mongoose.Types.Decimal128.fromString("1000000"),
+      allocatedAmount: mongoose.Types.Decimal128.fromString("0"),
       usedAmount: mongoose.Types.Decimal128.fromString("0"),
-    });
+    };
+    jest.spyOn(ScholarshipCampaign, "findById")
+      .mockResolvedValueOnce(campaignSnapshot)
+      .mockReturnValueOnce({ session: jest.fn().mockResolvedValueOnce(campaignSnapshot) });
 
     jest.spyOn(ScholarshipUsage, "findOne").mockReturnValueOnce({
       session: jest.fn().mockResolvedValueOnce(null),

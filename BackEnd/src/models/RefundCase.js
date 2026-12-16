@@ -130,8 +130,24 @@ const refundCaseSchema = new Schema(
     recipientUserId: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      default: null,
+      required() {
+        return this.purpose !== "DONATION";
+      },
     },
+    guestDonorInfo: {
+      type: new Schema(
+        {
+          donorName: { type: String, trim: true, default: null },
+          donorEmail: { type: String, trim: true, default: null },
+          donorPhone: { type: String, trim: true, default: null },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+    fundingConflictWarning: { type: Boolean, default: false },
+    fundingConflictNote: { type: String, trim: true, default: null },
     beneficiaryBankAccount: {
       type: new Schema({
         bankName: { type: String, required: true, trim: true },

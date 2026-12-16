@@ -1,5 +1,6 @@
 const assessments = require("../services/assessmentService");
 const questionBank = require("../services/questionBankService");
+const questionImport = require("../services/questionImportService");
 const { handle, parsePaging } = require("../utils/http");
 
 const body = (req) => req.body || {};
@@ -49,12 +50,37 @@ exports.importBankQuestions = handle((req) =>
 );
 
 // Teacher Question Bank
+exports.getBankSummary = handle((req) =>
+  questionBank.getBankSummary(req.user.id, req.query)
+);
 exports.listBankQuestions = handle((req) =>
   questionBank.listQuestions(req.user.id, req.query, parsePaging(req.query))
 );
 exports.createBankQuestion = handle((req) =>
   questionBank.createQuestion(req.user.id, body(req)),
   201
+);
+exports.bulkClassifyBankQuestions = handle((req) =>
+  questionBank.bulkClassifyQuestions(req.user.id, body(req))
+);
+exports.aiGenerateQuestions = handle((req) =>
+  questionImport.generateQuestionsWithAi(req.user.id, body(req))
+);
+exports.downloadQuestionImportTemplate = (req, res, next) => {
+  try {
+    const tpl = questionImport.getImportTemplate(req.query?.format);
+    res.setHeader("Content-Type", tpl.contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${tpl.fileName}"`);
+    res.status(200).send(tpl.buffer);
+  } catch (err) {
+    next(err);
+  }
+};
+exports.previewQuestionSpreadsheet = handle((req) =>
+  questionImport.previewSpreadsheetQuestions(req.user.id, req.file, body(req))
+);
+exports.commitBatchQuestions = handle((req) =>
+  questionImport.commitBatchQuestions(req.user.id, body(req))
 );
 exports.updateBankQuestion = handle((req) =>
   questionBank.updateQuestion(req.user.id, req.params.questionId, body(req))

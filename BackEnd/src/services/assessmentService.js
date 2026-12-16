@@ -553,6 +553,10 @@ const createAssessment = async (teacherId, classId, body = {}) => {
   const showAnswersPolicy = body.showAnswersPolicy || "AFTER_CLOSE";
   if (!Assessment.ANSWER_POLICIES.includes(showAnswersPolicy)) throw validationError("Chính sách công bố đáp án không hợp lệ.");
 
+  if (body.sessionId === undefined || body.sessionId === null || String(body.sessionId).trim() === "") {
+    throw validationError("Vui lòng chọn buổi học (sessionId) khi tạo bài kiểm tra. Không hỗ trợ tạo bài kiểm tra toàn khóa.");
+  }
+
   const links = await validateAcademicLinks(cls, body);
 
   const created = await Assessment.create({
@@ -659,6 +663,9 @@ const updateAssessment = async (teacherId, assessmentId, body = {}) => {
 
   const links = await validateAcademicLinks(cls, body);
   if (links.sessionId !== undefined) {
+    if (links.sessionId === null && assessment.sessionId) {
+      throw validationError("Không thể gỡ buổi học của bài kiểm tra để chuyển thành bài kiểm tra toàn khóa.");
+    }
     assessment.sessionId = links.sessionId;
     if (!assessment.originalSessionId && links.sessionId) assessment.originalSessionId = links.sessionId;
   }
@@ -1166,15 +1173,20 @@ const getAssessmentDetailForStaff = async (user, assessmentId) => {
   if (user.role !== "ADMIN" && !isClassTeacher(user, cls)) {
     throw FORBIDDEN("Bạn không có quyền xem đề kiểm tra này.");
   }
-  const [maps, questions] = await Promise.all([
+  const { resolveClassClassification } = require("./questionBankService");
+  const [maps, questions, classification] = await Promise.all([
     loadUnitAndSessionMaps([assessment]),
     AssessmentQuestion.find({ assessmentId: assessment._id, ...NOT_DELETED })
       .select("+correctAnswerKey +sampleAnswerGuide +explanation")
       .sort({ order: 1 })
       .lean(),
+    resolveClassClassification(cls),
   ]);
   return {
     ...presentAssessment(assessment, maps),
+    classGradeLevel: classification.gradeLevel,
+    classSubjectId: classification.subjectId,
+    classSubjectName: classification.subjectName,
     questions: questions.map(presentQuestionForStaff),
   };
 };

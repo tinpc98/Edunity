@@ -581,4 +581,83 @@ describe("Prompt 09 — Gradebook, Weights, Progress Reviews, Final Summary, 7-D
     expect((await request(app).get(gradePath).set(auth(f.teacher))).status).toBe(403);
     expect((await request(app).get(childGrades).set(auth(f.parent))).status).toBe(403);
   });
+
+  test("final review stays locked at 9/10 sessions, then publishes to student, parent, and parent overview at 10/10", async () => {
+    const f = await seedGradebookFixture();
+    const now = Date.now();
+    const completedSessions = Array.from({ length: 8 }, (_, index) => ({
+      classId: f.cls._id,
+      className: f.cls.className,
+      teacherId: f.teacher._id,
+      title: `Buổi ${index + 2}`,
+      sessionNumber: index + 2,
+      startDatetime: new Date(now - (9 - index) * 86_400_000),
+      endDatetime: new Date(now - (9 - index) * 86_400_000 + 3_600_000),
+      actualEndAt: new Date(now - (9 - index) * 86_400_000 + 3_600_000),
+      status: "COMPLETED",
+    }));
+    await Session.create([
+      ...completedSessions,
+      {
+        classId: f.cls._id, className: f.cls.className, teacherId: f.teacher._id,
+        title: "Buổi 10", sessionNumber: 10,
+        startDatetime: new Date(now + 86_400_000), endDatetime: new Date(now + 90_000_000), status: "SCHEDULED",
+      },
+      {
+        classId: f.cls._id, className: f.cls.className, teacherId: f.teacher._id,
+        title: "Buổi đã hủy", sessionNumber: 11,
+        startDatetime: new Date(now - 2 * 86_400_000), endDatetime: new Date(now - 2 * 86_400_000 + 3_600_000), status: "CANCELLED",
+      },
+    ]);
+
+    const reviewsPath = `/api/teacher/classes/${f.cls._id}/progress-reviews`;
+    const reportPath = `/api/teacher/classes/${f.cls._id}/gradebook`;
+    const payload = { studentId: String(f.student._id), reviewType: "FINAL_SUMMARY", teacherComment: "Tổng kết chương trình", publishNow: true };
+    const atNine = await request(app).get(reportPath).set(auth(f.teacher));
+    expect(atNine.body.data.finalReviewReadiness).toMatchObject({ canReview: false, completedCount: 9, totalCount: 10, pendingCount: 1 });
+    expect(atNine.body.data.finalReviewReadiness.reason).toContain("1 buổi học chưa hoàn thành");
+    const earlyDraft = await request(app).post(reviewsPath).set(auth(f.teacher)).send({ ...payload, publishNow: false });
+    expect(earlyDraft.status).toBe(409);
+    expect(earlyDraft.body.code).toBe("CLASS_PROGRAM_NOT_COMPLETE");
+    const earlyPublish = await request(app).post(reviewsPath).set(auth(f.teacher)).send(payload);
+    expect(earlyPublish.status).toBe(409);
+    expect(await StudentProgressReview.countDocuments({ classId: f.cls._id, reviewType: "FINAL_SUMMARY" })).toBe(0);
+
+    await Session.updateOne({ classId: f.cls._id, sessionNumber: 10 }, { $set: { status: "COMPLETED", actualEndAt: new Date() } });
+    await Class.updateOne({ _id: f.cls._id }, { $set: { status: "COMPLETED" } });
+    const atTen = await request(app).get(reportPath).set(auth(f.teacher));
+    expect(atTen.body.data.finalReviewReadiness).toMatchObject({ canReview: true, completedCount: 10, totalCount: 10, pendingCount: 0, reason: null });
+
+    const draft = await request(app).post(reviewsPath).set(auth(f.teacher)).send({ ...payload, publishNow: false });
+    expect(draft.status).toBe(201);
+    expect(draft.body.data.status).toBe("DRAFT");
+    const studentGradesPath = `/api/student/classes/${f.cls._id}/grades`;
+    const parentGradesPath = `/api/parent/children/${f.student._id}/classes/${f.cls._id}/grades`;
+    expect((await request(app).get(studentGradesPath).set(auth(f.student))).body.data.finalReview).toBeNull();
+    expect((await request(app).get(parentGradesPath).set(auth(f.parent))).body.data.finalReview).toBeNull();
+
+    const published = await request(app).post(reviewsPath).set(auth(f.teacher)).send({
+      ...payload, reviewId: draft.body.data.id, publishNow: true,
+      strengths: ["Tư duy tốt"], areasToImprove: ["Luyện thêm"], practicePlan: "Ôn tập theo chủ đề.",
+    });
+    expect(published.status).toBe(201);
+    expect(published.body.data.isFinalized).toBe(true);
+    const studentReport = await request(app).get(studentGradesPath).set(auth(f.student));
+    const parentReport = await request(app).get(parentGradesPath).set(auth(f.parent));
+    expect(studentReport.body.data.finalReview).toMatchObject({ teacherComment: payload.teacherComment, strengths: ["Tư duy tốt"] });
+    expect(parentReport.body.data.finalReview).toMatchObject({ teacherComment: payload.teacherComment, practicePlan: "Ôn tập theo chủ đề." });
+
+    const revised = await request(app).post(reviewsPath).set(auth(f.teacher)).send({
+      ...payload, reviewId: published.body.data.id, teacherComment: "Đã cập nhật nhận xét", publishNow: true, reason: "Rà soát cuối khóa",
+    });
+    expect(revised.status).toBe(201);
+    expect((await request(app).get(studentGradesPath).set(auth(f.student))).body.data.finalReview.teacherComment).toBe("Đã cập nhật nhận xét");
+    expect((await request(app).get(parentGradesPath).set(auth(f.parent))).body.data.finalReview.teacherComment).toBe("Đã cập nhật nhận xét");
+
+    const overview = await request(app).get(`/api/parent/children/${f.student._id}/learning-summary`).set(auth(f.parent));
+    const overviewClass = overview.body.data.subjects.flatMap((subject) => subject.classes).find((item) => item.id === String(f.cls._id));
+    expect(overview.status).toBe(200);
+    expect(overviewClass.official).toMatchObject({ text: "Đã cập nhật nhận xét", snapshot: { score: expect.any(Number) } });
+    expect(overviewClass.official).not.toHaveProperty("draftRevision");
+  });
 });

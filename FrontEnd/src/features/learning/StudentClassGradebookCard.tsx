@@ -30,6 +30,7 @@ export default function StudentClassGradebookCard({ classId }: { classId: string
 
   return (
     <Card
+      id="bao-cao-cuoi-khoa"
       className="rounded-2xl border border-slate-200/80 shadow-2xs"
       title={
         <span className="inline-flex items-center gap-2 text-base font-semibold text-slate-900">
@@ -107,11 +108,19 @@ export default function StudentClassGradebookCard({ classId }: { classId: string
               )}
             </div>
             <p className="m-0 text-slate-800 whitespace-pre-wrap">{data.finalReview.teacherComment}</p>
+            {[["Đánh giá kết quả", data.finalReview.academicKnowledge], ["Hoàn thành nhiệm vụ", data.finalReview.taskCompletion], ["Thái độ học tập", data.finalReview.studyAttitude], ["Định hướng", data.finalReview.practicePlan]].map(([label, text]) => text && <p key={label} className="m-0 whitespace-pre-wrap"><strong>{label}:</strong> {text}</p>)}
+            {data.finalReview.strengths.length > 0 && <p className="m-0"><strong>Điểm mạnh:</strong> {data.finalReview.strengths.join(", ")}</p>}
+            {data.finalReview.areasToImprove.length > 0 && <p className="m-0"><strong>Cần cải thiện:</strong> {data.finalReview.areasToImprove.join(", ")}</p>}
             {data.finalReview.practicePlan && (
               <div className="text-xs text-slate-700 pt-1">
                 <strong>Đề xuất ôn luyện:</strong> {data.finalReview.practicePlan}
               </div>
             )}
+            {data.finalReview.metricsSnapshot && <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
+              <span>Bài tập: {data.finalReview.metricsSnapshot.completedAssignments}/{data.finalReview.metricsSnapshot.totalAssignments} · TB {data.finalReview.metricsSnapshot.assignmentAverage10 ?? "Chưa có dữ liệu"}</span>
+              <span>Kiểm tra: {data.finalReview.metricsSnapshot.completedAssessments}/{data.finalReview.metricsSnapshot.totalAssessments} · TB {data.finalReview.metricsSnapshot.testAverage10 ?? "Chưa có dữ liệu"}</span>
+              <span>Chuyên cần: {data.finalReview.metricsSnapshot.attendanceRate ?? "Chưa có dữ liệu"}%</span>
+            </div>}
           </div>
         )}
 

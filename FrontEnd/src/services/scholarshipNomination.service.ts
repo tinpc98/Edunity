@@ -1,5 +1,8 @@
 import { apiClient } from "../api/apiClient";
 
+export type NominationStatus = "NOT_STARTED" | "IN_PREPARATION" | "SUBMITTED" | "ADMIN_REVIEWING" |
+  "REVISION_REQUIRED" | "ACCEPTED" | "CAMPAIGN_LOCKED" | "AWARDED";
+
 export interface NominationCampaign {
   id: string;
   title: string;
@@ -9,6 +12,23 @@ export interface NominationCampaign {
   isAcceptingNominations: boolean;
   quota: number;
   used: number;
+  remaining: number;
+  awardAmountPerStudent: number;
+  submissionDeadline: string | null;
+  nominationStatus: NominationStatus;
+  canSubmit: boolean;
+}
+
+export interface NominationAward {
+  id: string;
+  campaignId: string;
+  campaignTitle: string;
+  studentName: string;
+  applicationCode: string;
+  code: string | null;
+  amount: number;
+  validFrom: string;
+  status: "ACTIVE" | "EXHAUSTED" | "EXPIRED";
 }
 
 export interface Nominee {
@@ -36,20 +56,39 @@ export interface Nominee {
   guardianRelationship: string | null;
   statement: string;
   studentAccountCreated: boolean;
+  accountLinkStatus?: "NEW_PENDING_ACCOUNT" | "PENDING_STUDENT_CONFIRMATION" | "VERIFIED" | "NEEDS_ACCOUNT_VERIFICATION";
+  accountLinkReason?: string | null;
   loginEmail: string | null;
   accountStatus: string | null;
   canIssueCredentials: boolean;
   credentialsIssuedAt: string | null;
+  accountActivatedAt: string | null;
+  hasAward: boolean;
 }
 
 /** Shape sent to the API: one row of the web form or of the CSV file. */
 export type NomineeInput = Record<string, string | string[] | undefined>;
 
 export interface CampaignNominees {
-  campaign: { id: string; title: string; status: string; applicationEnd?: string; isAcceptingNominations: boolean };
+  campaign: NominationCampaign;
   quota: number;
   used: number;
   nominees: Nominee[];
+  pendingCount: number;
+  draftConfirmationDocument: { storageKey: string; originalFileName: string | null } | null;
+  submissions: {
+    id: string;
+    batchCode: string;
+    version: number;
+    status: string;
+    submittedAt: string | null;
+    count: number;
+    confirmationDocument: { storageKey: string; originalFileName: string | null };
+    submissionNote?: string | null;
+    revisionReason: string | null;
+    acceptedAt: string | null;
+    releasedSlots: number;
+  }[];
 }
 
 export interface AddNomineesResult {
@@ -61,8 +100,17 @@ export interface AddNomineesResult {
 
 export interface NominationQuotas {
   campaignId: string;
+  version: number;
   expectedSlots: number;
+  officialSlots?: number;
+  netEligibleFund?: number;
+  unallocatedRemainder?: number;
+  isFundingEnded?: boolean;
   totalQuota: number;
+  remainingSlots: number;
+  returnedSlotsAvailable: number;
+  canAdjust: boolean;
+  isOverdue: boolean;
   quotas: {
     organizationId: string;
     organizationName: string | null;
@@ -70,19 +118,219 @@ export interface NominationQuotas {
     organizationStatus: string | null;
     quota: number;
     used: number;
+    locked: boolean;
+    reclaimedSlots: number;
+    reclaimableSlots: number;
   }[];
+}
+
+export interface AdminNominationSchool {
+  organizationId: string;
+  organizationName: string;
+  quota: number;
+  nominatedCount: number;
+  acceptedCount: number;
+  unverifiedAccountCount: number;
+  releasedSlots: number;
+  reclaimedSlots: number;
+  fullyReclaimed: boolean;
+  complete: boolean;
+  status: NominationStatus;
+  submittedAt: string | null;
+  batchId: string | null;
+  batchStatus: string | null;
+}
+
+export interface AdminNominationOverview {
+  organizations: AdminNominationSchool[];
+  completedSchools: number;
+  unverifiedCount: number;
+  acceptedCount: number;
+  netEligibleFund: number;
+  officialSlots: number;
+  totalQuota: number;
+  remainingSlots: number;
+  returnedSlotsAvailable: number;
+  fundingEnded: boolean;
+  locked: boolean;
+  conditions: {
+    key: "FUNDING_ENDED" | "FUNDING_RECONCILED" | "SLOTS_AVAILABLE" | "ALL_SCHOOLS_COMPLETE" | "ACCOUNTS_VERIFIED" | "QUOTAS_WITHIN_BUDGET";
+    met: boolean;
+  }[];
+}
+
+export type AdminNominationSchoolDetail = Omit<CampaignNominees, "nominees"> & {
+  organizationName: string;
+  acceptedCount?: number;
+  releasedSlots?: number;
+  nominees: (Nominee & { reviewItemId: string | null })[];
+};
+
+export type NomineeReviewStatus =
+  | "ACCEPTED"
+  | "REVISION_REQUIRED"
+  | "ADMIN_REVIEWING"
+  | "SUBMITTED"
+  | "DRAFT"
+  | "REJECTED"
+  | "WITHDRAWN";
+
+export interface AdminNomineeDossierDetail {
+  campaign: {
+    id: string;
+    title: string;
+    status: string;
+    awardAmountPerStudent: number;
+  };
+  organization: {
+    id: string;
+    name: string;
+    shortName: string | null;
+    code: string | null;
+    representativeName: string | null;
+    representativePosition: string | null;
+  };
+  dossier: {
+    id: string;
+    applicationCode: string | null;
+    status: string;
+    handoverStatus: string | null;
+    reviewStatus: NomineeReviewStatus;
+    adminRevisionReason: string | null;
+    createdAt: string | null;
+    submittedAt: string | null;
+    approvedAt: string | null;
+    hasAward: boolean;
+    scholarshipCode: string | null;
+    reviewContext: {
+      batchId: string;
+      batchCode: string;
+      batchVersion: number;
+      batchStatus: string;
+      reviewItemId: string | null;
+    } | null;
+    personalInfo: {
+      fullName: string | null;
+      dob: string | null;
+      gender: "MALE" | "FEMALE" | "OTHER" | string | null;
+      cccdMasked: string | null;
+      phone: string | null;
+      email: string | null;
+    };
+    residence: {
+      provinceCode: string | null;
+      provinceName: string | null;
+      wardCode: string | null;
+      wardName: string | null;
+      addressDetail: string | null;
+      formattedAddress: string | null;
+    };
+    schoolInfo: {
+      schoolName: string | null;
+      gradeLevel: string | null;
+      className: string | null;
+      studentCode: string | null;
+      academicYear: string | null;
+      homeroomTeacherName: string | null;
+      homeroomTeacherPhone: string | null;
+      schoolAddress: string | null;
+    };
+    guardianInfo: {
+      fullName: string | null;
+      relationship: string | null;
+      phone: string | null;
+      email: string | null;
+      occupation: string | null;
+      address: string | null;
+      notes: string | null;
+    } | null;
+    familyCircumstances: {
+      isDisadvantaged: boolean;
+      hardshipCategories: string[];
+      statement: string | null;
+      supportNeedDetail: string | null;
+      verifiedHardshipNotes: { categoryKey: string; notes: string }[];
+    };
+    nominationReason: string | null;
+    academicInfo: {
+      academicPerformance: string | null;
+      conduct: string | null;
+      achievements: string | null;
+    };
+    schoolRemarks: {
+      submissionNote: string | null;
+      sessionFindings: {
+        id: string;
+        sessionCode: string | null;
+        sessionDate: string | null;
+        method: string | null;
+        findings: string | null;
+        notes: string | null;
+      }[];
+    };
+    documents: {
+      evidenceDocuments: {
+        id: string;
+        title: string;
+        documentType: string | null;
+        checklistItemCode: string | null;
+        status: string | null;
+        storageKey: string;
+        fileName: string;
+        mimeType: string | null;
+        uploadedAt: string | null;
+      }[];
+      confirmationDocuments: {
+        batchId: string;
+        batchCode: string;
+        version: number;
+        status: string;
+        submittedAt: string | null;
+        submissionNote: string | null;
+        storageKey: string;
+        originalFileName: string;
+        mimeType: string | null;
+        fileSizeBytes: number | null;
+      }[];
+    };
+    revisionHistory: {
+      id: string;
+      decision: "ACCEPTED" | "REVISION_REQUIRED" | string;
+      reviewLevel: string;
+      reviewerName: string;
+      requestedRevisionFields: string[];
+      reason: string | null;
+      findings: string | null;
+      deadlineAt: string | null;
+      reviewedAt: string | null;
+    }[];
+  };
 }
 
 export const nominationKeys = {
   campaigns: ["nomination", "campaigns"] as const,
+  awards: ["nomination", "awards"] as const,
   nominees: (campaignId: string) => ["nomination", "nominees", campaignId] as const,
   quotas: (campaignId: string) => ["nomination", "quotas", campaignId] as const,
+  adminOverview: (campaignId: string) => ["nomination", "adminSchools", campaignId] as const,
+  adminSchool: (campaignId: string, organizationId: string) => ["nomination", "adminSchools", campaignId, organizationId] as const,
+  adminNomineeDetail: (campaignId: string, organizationId: string, applicationId: string) =>
+    ["nomination", "adminNomineeDetail", campaignId, organizationId, applicationId] as const,
 };
 
 const json = (method: string, body?: unknown) => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const scholarshipNominationService = {
+  activateAccount: (token: string, password: string) =>
+    apiClient("/auth/activate-nominated-student", json("POST", { token, password })),
+  listPendingLinks: () =>
+    apiClient<{ id: string; campaignTitle: string | null; organizationName: string | null }[]>(
+      "/me/scholarship-nominations/pending-links"
+    ),
+  respondToLink: (applicationId: string, accept: boolean) =>
+    apiClient(`/me/scholarship-nominations/${applicationId}/${accept ? "confirm-link" : "reject-link"}`, json("POST")),
   listCampaigns: () => apiClient<NominationCampaign[]>("/verifier/nominations/campaigns"),
+  listAwards: () => apiClient<NominationAward[]>("/verifier/nominations/results"),
   getNominees: (campaignId: string) => apiClient<CampaignNominees>(`/verifier/nominations/campaigns/${campaignId}`),
   addNominees: (campaignId: string, nominees: NomineeInput[]) =>
     apiClient<AddNomineesResult>(`/verifier/nominations/campaigns/${campaignId}/nominees`, json("POST", { nominees })),
@@ -96,23 +344,41 @@ export const scholarshipNominationService = {
     form.append("file", file);
     return apiClient<{ storageKey: string }>("/uploads/private", { method: "POST", body: form });
   },
-  submitList: (campaignId: string, body: { confirmationDocument: { storageKey: string; originalFileName: string }; isConfirmed: boolean; submissionNote?: string }) =>
+  saveDraftConfirmation: (campaignId: string, document: { storageKey: string; originalFileName: string }) =>
+    apiClient<{ storageKey: string; originalFileName: string }>(
+      `/verifier/nominations/campaigns/${campaignId}/confirmation-draft`, json("PUT", document)
+    ),
+  submitList: (campaignId: string, body: { confirmationDocument: { storageKey: string; originalFileName: string }; isConfirmed: boolean; confirmNoNominees?: boolean; submissionNote?: string }) =>
     apiClient<{ batchId: string; batchCode: string; count: number }>(
       `/verifier/nominations/campaigns/${campaignId}/submit`,
       json("POST", body)
     ),
   issueCredentials: (applicationId: string) =>
-    apiClient<{ loginEmail: string; temporaryPassword: string }>(
+    apiClient<{ loginEmail: string; activationToken: string; activationPath: string; expiresAt: string }>(
       `/verifier/nominations/nominees/${applicationId}/issue-credentials`,
       json("POST")
     ),
 
   // Admin
   getQuotas: (campaignId: string) => apiClient<NominationQuotas>(`/admin/campaigns/${campaignId}/nomination-quotas`),
-  setQuotas: (campaignId: string, quotas: { organizationId: string; quota: number }[]) =>
-    apiClient<NominationQuotas>(`/admin/campaigns/${campaignId}/nomination-quotas`, json("PUT", { quotas })),
+  setQuotas: (campaignId: string, quotas: { organizationId: string; quota: number }[], expectedVersion: number, reason?: string, useReturnedSlots?: boolean) =>
+    apiClient<NominationQuotas>(`/admin/campaigns/${campaignId}/nomination-quotas`, json("PUT", { quotas, expectedVersion, reason, useReturnedSlots })),
+  reclaimQuota: (campaignId: string, organizationId: string, expectedVersion: number, reason: string) =>
+    apiClient<NominationQuotas>(`/admin/campaigns/${campaignId}/nomination-quotas/${organizationId}/reclaim`,
+      json("POST", { expectedVersion, reason })),
+  adminOverview: (campaignId: string) =>
+    apiClient<AdminNominationOverview>(`/admin/campaigns/${campaignId}/nomination-schools`),
+  adminSchool: (campaignId: string, organizationId: string) =>
+    apiClient<AdminNominationSchoolDetail>(`/admin/campaigns/${campaignId}/nomination-schools/${organizationId}`),
+  adminNomineeDetail: (campaignId: string, organizationId: string, applicationId: string) =>
+    apiClient<AdminNomineeDossierDetail>(
+      `/admin/campaigns/${campaignId}/nomination-schools/${organizationId}/nominees/${applicationId}`
+    ),
   getFileUrl: (storageKey: string) =>
     apiClient<{ url: string; expiresAt: string }>("/files/signed-url", json("POST", { storageKey })),
+  reviewBatch: (batchId: string, action: "START" | "ACCEPT" | "REQUEST_REVISION", reason?: string, itemId?: string) =>
+    apiClient<{ failedCount?: number }>(`/admin/verification-batches/${batchId}/nomination-review`,
+      json("POST", { action, reason, itemId })),
 };
 
 /** Minimal RFC 4180 CSV reader (quoted fields, "" escapes, CRLF). Header row maps to field names. */

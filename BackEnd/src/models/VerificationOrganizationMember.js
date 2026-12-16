@@ -23,7 +23,7 @@ const verificationOrganizationMemberSchema = new Schema(
       type: String,
       enum: VERIFICATION_MEMBER_ROLES,
       required: true,
-      default: "STAFF",
+      default: "MANAGER",
     },
     position: {
       type: String,

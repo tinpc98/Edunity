@@ -178,7 +178,7 @@ export default function VerifierReviewsPage() {
             Hồ sơ chờ thẩm duyệt
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Dành cho Trưởng nhóm xác minh (MANAGER) kiểm tra minh chứng, điểm số và phê duyệt kết quả của đơn vị.
+            Dành cho Người phụ trách nhà trường (MANAGER) kiểm tra minh chứng, điểm số và phê duyệt kết quả của đơn vị.
           </p>
         </div>
       </div>

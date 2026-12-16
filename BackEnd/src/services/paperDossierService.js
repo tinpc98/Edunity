@@ -283,6 +283,17 @@ const intakePaperDossier = async (adminId, body) => {
   const adminUser = await User.findById(adminId).select("email").lean();
   if (!adminUser) throw new AppError("Admin user not found", "USER_NOT_FOUND", 404);
 
+  if (body.campaignId !== undefined && body.campaignId !== null && mongoose.isValidObjectId(body.campaignId)) {
+    const directCampaign = await ScholarshipCampaign.findById(body.campaignId).select("verificationWorkflow").lean();
+    if (directCampaign && (directCampaign.verificationWorkflow || "ORGANIZATION_BASED") === "ORGANIZATION_BASED") {
+      throw new AppError(
+        "Chiến dịch này áp dụng hình thức nhà trường đề cử. Không tiếp nhận hồ sơ giấy tự ứng tuyển theo quy trình cũ.",
+        "PAPER_DOSSIER_DISABLED",
+        403
+      );
+    }
+  }
+
   const receivedAt = parseDate(body.receivedAt, "receivedAt") || new Date();
   if (receivedAt.getTime() > Date.now() + 5 * 60 * 1000) {
     throw validationError("receivedAt cannot be in the future");
@@ -312,6 +323,16 @@ const intakePaperDossier = async (adminId, body) => {
   if (body.campaignId !== undefined && body.campaignId !== null && !mongoose.isValidObjectId(body.campaignId)) {
     throw validationError("campaignId is invalid");
   }
+  if (body.campaignId) {
+    const directCampaign = await ScholarshipCampaign.findById(body.campaignId).select("verificationWorkflow").lean();
+    if (directCampaign && (directCampaign.verificationWorkflow || "ORGANIZATION_BASED") === "ORGANIZATION_BASED") {
+      throw new AppError(
+        "Chiến dịch này áp dụng hình thức nhà trường đề cử. Không tiếp nhận hồ sơ giấy tự ứng tuyển theo quy trình cũ.",
+        "PAPER_DOSSIER_DISABLED",
+        403
+      );
+    }
+  }
   if (body.studentId !== undefined && body.studentId !== null && !mongoose.isValidObjectId(body.studentId)) {
     throw validationError("studentId is invalid");
   }
@@ -325,6 +346,14 @@ const intakePaperDossier = async (adminId, body) => {
 
   if (resolved) {
     const campaign = resolved.campaign;
+    const workflow = campaign?.verificationWorkflow || "ORGANIZATION_BASED";
+    if (workflow === "ORGANIZATION_BASED") {
+      throw new AppError(
+        "Chiến dịch này áp dụng hình thức nhà trường đề cử. Không tiếp nhận hồ sơ giấy tự ứng tuyển theo quy trình cũ.",
+        "PAPER_DOSSIER_DISABLED",
+        403
+      );
+    }
     if (resolved.application.submissionMode === "HYBRID") {
       const dispatch = resolved.application.paperDispatch;
       const onlineDeadline = campaign?.applicationEnd;

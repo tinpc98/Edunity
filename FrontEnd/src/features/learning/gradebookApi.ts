@@ -38,6 +38,8 @@ export interface GradebookColumn {
   kind: "ASSIGNMENT" | "ASSESSMENT";
   title: string;
   maxScore: number;
+  sessionId?: string | null;
+  sessionNumber?: number | null;
   dueAt?: string;
   closeAt?: string;
   status: string;
@@ -80,6 +82,13 @@ export interface ProgressReviewItem {
     completedAssessments: number;
     totalAssessments: number;
     attendanceRate: number | null;
+    sessionsCompleted?: number;
+    sessionsPresent?: number;
+    sessionsLate?: number;
+    sessionsPartial?: number;
+    sessionsAbsent?: number;
+    sessionsExcused?: number;
+    sessionsUnrecorded?: number;
     weightsSnapshot: { assignmentWeight: number; testWeight: number; missingPolicy: string };
   } | null;
   academicKnowledge: string;
@@ -161,6 +170,7 @@ export interface GradebookRow {
 
 export interface ClassGradebookResponse {
   classInfo: { id: string; className: string; courseTitle: string; status: string; isDemo: boolean };
+  finalReviewReadiness?: { canReview: boolean; completedCount: number; totalCount: number; pendingCount?: number; reason?: string | null };
   config: GradebookConfigItem;
   columns: GradebookColumn[];
   rows: GradebookRow[];

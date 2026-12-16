@@ -87,6 +87,9 @@ export default function ParentOverviewPage() {
     [allClasses]
   );
   const recentEvaluations = recentEvalQuery.data?.items ?? [];
+  const latestFinalReview = useMemo(() => allClasses
+    .flatMap((cls) => cls.official ? [{ cls, review: cls.official }] : [])
+    .sort((a, b) => +new Date(b.review.publishedAt) - +new Date(a.review.publishedAt))[0] ?? null, [allClasses]);
   const upcomingSessions = useMemo(
     () =>
       allClasses
@@ -202,6 +205,26 @@ export default function ParentOverviewPage() {
                   )}
                 </Card>
               </div>
+
+              <Card className="rounded-2xl border-emerald-200 bg-emerald-50/30 shadow-2xs" title="Nhận xét cuối khóa của giáo viên"
+                extra={latestFinalReview && activeStudentId ? <Link to={classDetailUrl(activeStudentId, latestFinalReview.cls.id, "final-review")} className="text-xs font-semibold text-teal-700">Xem báo cáo đầy đủ <ArrowRightOutlined /></Link> : null}>
+                {!latestFinalReview ? <Empty description="Chưa có nhận xét cuối khóa được công bố cho học sinh đang chọn." image={Empty.PRESENTED_IMAGE_SIMPLE} /> : <div className="space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div><h3 className="m-0 text-base font-semibold text-slate-900">{latestFinalReview.cls.name}</h3><p className="mb-0 mt-1 text-xs text-slate-600">{latestFinalReview.cls.courseTitle} · Giáo viên: {latestFinalReview.cls.teacherName || "Chưa có thông tin"}</p></div>
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      <Tag color="green">Điểm tổng kết: {latestFinalReview.review.snapshot?.score == null ? "Chưa có" : `${latestFinalReview.review.snapshot.score}/10`}</Tag>
+                      <Tag color="blue">Chuyên cần: {latestFinalReview.review.snapshot?.attendanceRate == null ? "Chưa có" : `${latestFinalReview.review.snapshot.attendanceRate}%`}</Tag>
+                      <Tag>{dayjs(latestFinalReview.review.publishedAt).format("DD/MM/YYYY HH:mm")}</Tag>
+                    </div>
+                  </div>
+                  {latestFinalReview.review.needsUpdate && <Alert type="info" showIcon title="Đây là nhận xét đã công bố gần nhất; giáo viên đang cần cập nhật theo thay đổi điểm." />}
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {[["Đánh giá kết quả học tập", latestFinalReview.review.text], ["Điểm mạnh", latestFinalReview.review.strengths.join(", ")], ["Nội dung cần cải thiện", latestFinalReview.review.improvements.join(", ")], ["Định hướng học tập tiếp theo", latestFinalReview.review.practice]].map(([label, value]) => <div key={String(label)} className="rounded-xl border border-emerald-100 bg-white p-3">
+                      <div className="mb-1 text-xs font-semibold text-teal-900">{label}</div><p className="m-0 whitespace-pre-wrap text-sm text-slate-700">{value || "Chưa có nội dung."}</p>
+                    </div>)}
+                  </div>
+                </div>}
+              </Card>
 
               {/* Row 2: Class Results (Left) & Upcoming Sessions (Right) */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">

@@ -17,6 +17,8 @@ const {
 const payosService = require("./payosService");
 const campaignService = require("./campaignService");
 const { releaseReservation } = require("./reservationService");
+const { releasePendingScholarshipHold } = require("./scholarshipBalanceService");
+const { refreshCampaignFundingSlots } = require("./campaignBudgetService");
 const {
   getPendingScholarshipUsages,
   confirmScholarshipUsage,
@@ -535,6 +537,7 @@ const dispatchTuitionWithinTransaction = async (eventDoc, session, options = {})
       { $set: { enrollmentStatus: "CANCELLED", holdExpiresAt: null, cancellationReason: "CLASS_CANCELLED_LOW_ENROLLMENT" } },
       { session }
     );
+    await releasePendingScholarshipHold(enrollment._id, { session, now });
     let receipt = await Transaction.findOne({ relatedBankEventId: eventDoc._id, transactionType: "UNAPPLIED_TUITION_RECEIPT" }).session(session);
     if (!receipt) {
       const existingReceipt = await Transaction.exists({ relatedPaymentId: payment._id, transactionType: "UNAPPLIED_TUITION_RECEIPT" }).session(session);
@@ -808,11 +811,35 @@ const dispatchDonationWithinTransaction = async (eventDoc, session, options = {}
   }
 
   // Idempotent check: if this contribution was already completed
-  if (contribution.contributionStatus === "COMPLETED") {
+  if (["COMPLETED", "PARTIALLY_REFUNDED", "REFUNDED"].includes(contribution.contributionStatus)) {
     const existingTx = await Transaction.findOne({
       relatedContributionId: contribution._id,
       transactionType: "SPONSOR_CONTRIBUTION",
     }).session(session);
+
+    if (existingTx?.relatedBankEventId && String(existingTx.relatedBankEventId) !== String(eventDoc._id)) {
+      const recon = await ensureReconciliationInSession(session, {
+        eventDoc,
+        reason: "NEEDS_REVIEW",
+        contributionId: contribution._id,
+        campaignId: contribution.campaignId,
+        receivedAmount: eventDoc.amount,
+        note: "Separate bank receipt for an already credited donation",
+        now,
+      });
+      eventDoc.eventStatus = "NEEDS_REVIEW";
+      eventDoc.dispatchStatus = "RECONCILIATION_REQUIRED";
+      eventDoc.dispatchLeaseOwner = null;
+      eventDoc.dispatchLeaseUntil = null;
+      await eventDoc.save({ session });
+      return {
+        dispatched: false,
+        reconciliationRequired: true,
+        reconciliationId: recon._id,
+        eventStatus: eventDoc.eventStatus,
+        dispatchStatus: eventDoc.dispatchStatus,
+      };
+    }
 
     eventDoc.eventStatus = "DISPATCHED";
     eventDoc.dispatchStatus = "DISPATCHED";
@@ -1035,6 +1062,7 @@ const dispatchDonationWithinTransaction = async (eventDoc, session, options = {}
   if (!updatedCampaign) {
     throw new AppError("ScholarshipCampaign modified concurrently or already reconciled", "CONFLICT", 409);
   }
+  await refreshCampaignFundingSlots(updatedCampaign, session);
 
   if (typeof options.simulateErrorAfterStep === "function") {
     await options.simulateErrorAfterStep("CAMPAIGN_FUND_INCREMENTED", {
