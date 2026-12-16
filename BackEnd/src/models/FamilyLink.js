@@ -74,6 +74,7 @@ const schema = new Schema({
   studentId: { type: Schema.Types.ObjectId, ref: "User", required: true },
   inviteId: { type: Schema.Types.ObjectId, ref: "FamilyInvite", unique: true, required: true },
   status: { type: String, enum: ["PENDING", "LINKED", "DECLINED", "CANCELLED", "REMOVED"], default: "PENDING" },
+  phoneRegistrationLinkId: { type: Schema.Types.ObjectId, ref: "ParentPhoneLink" },
   initiatedByRole: { type: String, enum: ["STUDENT_CLAIM", "PARENT_CLAIM"], default: "STUDENT_CLAIM" },
   requestExpiresAt: Date,
   cancelledBy: { type: Schema.Types.ObjectId, ref: "User", default: null },

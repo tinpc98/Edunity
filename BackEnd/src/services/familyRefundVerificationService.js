@@ -26,12 +26,7 @@ const checkId = (id) => {
   if (!isObjectIdOrHexString(id)) throw invalidLink();
   return id;
 };
-const normalizePhone = (value) => {
-  if (typeof value !== "string" || !/^\+?[0-9 .()-]+$/.test(value.trim())) return null;
-  const digits = value.replace(/\D/g, "");
-  if (/^0[35789]\d{8}$/.test(digits)) return "+84" + digits.slice(1);
-  return /^84[35789]\d{8}$/.test(digits) ? "+" + digits : null;
-};
+const { normalizeVietnameseMobile: normalizePhone } = require("../utils/vietnameseMobile");
 const maskPhone = (last4) => last4 ? "•••• •••• " + last4 : null;
 const digest = (...parts) => crypto.createHmac("sha256", getSecret()).update(JSON.stringify(parts)).digest("hex");
 const linkFilter = (link) => ({ _id: link._id, status: "LINKED", revision: link.revision });

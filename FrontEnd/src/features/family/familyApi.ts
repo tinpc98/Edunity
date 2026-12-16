@@ -6,7 +6,7 @@ import { adaptScholarships } from "../../api/scholarshipAdapters";
 
 export type Items<T> = { items: T[]; total: number };
 export type Person = { id: string; fullName: string };
-export type LinkItem = { id: string; student?: Person; parent?: Person; financialVerified: boolean; verifiedAt?: string; verificationStage?: VerificationStage;
+export type LinkItem = { id: string; student?: Person; parent?: Person; financialVerified: boolean; phoneRegistration?: boolean; verifiedAt?: string; verificationStage?: VerificationStage;
   status: "PENDING" | "LINKED" | "DECLINED" | "CANCELLED" | "REMOVED";
   initiatedByRole?: "STUDENT_CLAIM" | "PARENT_CLAIM"; closedReason?: "EXPIRED" | "FLOW_MIGRATED";
   createdAt?: string; respondedAt?: string; linkedAt?: string; requestExpiresAt?: string; studentPreview?: StudentPreview;

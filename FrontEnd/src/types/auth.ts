@@ -5,6 +5,9 @@ export interface RegisterPayload {
   email: string;
   password: string;
   role: "STUDENT" | "PARENT";
+  dateOfBirth?: string;
+  schoolGrade?: number;
+  parent?: { phone: string; relationship: "FATHER" | "MOTHER" | "GUARDIAN" | "OTHER"; fullName?: string };
 }
 
 export type SponsorType = "INDIVIDUAL" | "ORGANIZATION";
@@ -26,6 +29,7 @@ export interface RegisterResponse {
   email: string;
   fullName: string;
   role: UserRole;
+  parentInvitation?: { id: string; status: string; phoneMasked: string };
 }
 
 export interface LoginPayload {

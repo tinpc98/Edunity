@@ -5,6 +5,10 @@ const authMiddleware = require("../middlewares/authMiddleware");
 const rateLimit = require("../middlewares/rateLimit");
 
 router.post("/register", rateLimit.register, devAuthController.register);
+router.post("/register/student", rateLimit.register, (req, _res, next) => {
+  req.body = { ...req.body, role: "STUDENT" };
+  next();
+}, devAuthController.register);
 router.post("/login", rateLimit.login, devAuthController.loginWithRefreshToken);
 router.post("/forgot-password", rateLimit.forgotPassword, devAuthController.forgotPassword);
 router.post("/reset-password", rateLimit.resetPassword, devAuthController.resetPassword);

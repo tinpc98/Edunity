@@ -6,6 +6,7 @@ import { ROUTES } from "../../routes/routePaths";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import { familyApi, familyKeys, time } from "./familyApi";
 import { usePermissions } from "./permissions";
+import { StudentParentPhonePanel } from "./ParentPhonePanels";
 
 export default function StudentFamilyPage() {
   const userId = useAuthStore((state) => state.user?.userId);
@@ -54,6 +55,7 @@ export default function StudentFamilyPage() {
       Quay lại giao dịch đề nghị hoàn học phí
     </Link>}
     <Typography.Title level={2}>Gia đình</Typography.Title>
+    {canLink && <StudentParentPhonePanel />}
     {error && <Alert showIcon type="error" title={getFriendlyErrorMessage(error, "Không thể tải hoặc cập nhật liên kết.")} />}
     {canLink && flow.isSuccess && !accepting && <Alert showIcon type="info"
       title={flow.data.v4 ? "Edunity đang tạm dừng nhận yêu cầu liên kết mới." : "Luồng liên kết bằng mã của học sinh chưa đến thời điểm mở."} />}
@@ -85,8 +87,8 @@ export default function StudentFamilyPage() {
                 {link.financialVerified ? "Đã xác minh quyền hoàn tiền" : "Chờ xác minh quyền hoàn tiền"}
               </Tag>
             </Space>
-            <Popconfirm title="Bỏ liên kết với phụ huynh này?" okText="Bỏ liên kết" cancelText="Giữ liên kết"
-              onConfirm={() => remove.mutateAsync(link.id)}><Button danger loading={remove.isPending}>Bỏ liên kết</Button></Popconfirm>
+            {!link.phoneRegistration && <Popconfirm title="Bỏ liên kết với phụ huynh này?" okText="Bỏ liên kết" cancelText="Giữ liên kết"
+              onConfirm={() => remove.mutateAsync(link.id)}><Button danger loading={remove.isPending}>Bỏ liên kết</Button></Popconfirm>}
           </div>
         </List.Item>} />
     </Card>

@@ -154,7 +154,8 @@ describe("Auth", () => {
     const created = await User.findOne({ email: "nt@test.com" });
     expect(created.teacherProfile.verificationStatus).toBe("UNVERIFIED");
 
-    const stu = await request(app).post("/api/auth/register").send({ fullName: "New Student", email: "ns-stu@test.com", password: "secret12", role: "STUDENT" });
+    const stu = await request(app).post("/api/auth/register").send({ fullName: "New Student", email: "ns-stu@test.com", password: "secret12", role: "STUDENT",
+      dateOfBirth: "2012-06-15", schoolGrade: 8, parent: { phone: "0987000161", relationship: "GUARDIAN" } });
     expect(stu.statusCode).toBe(201);
     expect(stu.body.data.fullName).toBe("New Student");
 
@@ -167,7 +168,8 @@ describe("Auth", () => {
   });
 
   it("login issues a refresh token that rotates and can be revoked", async () => {
-    await request(app).post("/api/auth/register").send({ fullName: "Stu", email: "stu@test.com", password: "secret12", role: "STUDENT" });
+    await request(app).post("/api/auth/register").send({ fullName: "Stu", email: "stu@test.com", password: "secret12", role: "STUDENT",
+      dateOfBirth: "2012-06-15", schoolGrade: 8, parent: { phone: "0987000162", relationship: "GUARDIAN" } }).expect(201);
 
     const bad = await request(app).post("/api/auth/login").send({ email: "stu@test.com", password: "wrong" });
     expect(bad.statusCode).toBe(401);

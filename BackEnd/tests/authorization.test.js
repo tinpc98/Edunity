@@ -39,6 +39,18 @@ const declaredRoutes = () =>
 // Deliberately reachable without a token. Anything else must answer 401, so adding to this list is a conscious decision.
 const PUBLIC_ROUTES = new Set([
   "post /api/auth/register",
+  "post /api/auth/register/student",
+  "post /api/auth/parent/request-otp",
+  "post /api/auth/parent/verify-otp",
+  "post /api/auth/parent/login",
+  "post /api/auth/parent/forgot-password",
+  "post /api/auth/parent/verify-reset",
+  "post /api/auth/parent/reset-password",
+  "post /api/parent-links/invitation/preview",
+  "post /api/parent-links/invitation/request-otp",
+  "post /api/parent-links/invitation/verify-otp",
+  "post /api/parent-links/invitation/accept",
+  "post /api/parent-links/invitation/reject",
   "post /api/auth/login",
   "post /api/auth/forgot-password", // the user does not have a current session
   "post /api/auth/reset-password", // the single-use reset token is the credential

@@ -94,8 +94,17 @@ async function notifyLinkedParents(studentId, title, content, type, eventId, {
     const links = await FamilyLink.find({ studentId, status: "LINKED",
       ...(excludeParentId && { parentId: { $ne: excludeParentId } }) }).select("parentId")
       .populate({ path: "parentId", select: "_id", match: { role: "PARENT", ...active } }).session(session).lean();
+    const parentIds = links.flatMap(({ parentId }) => parentId ? [parentId._id] : []);
+    const optionalLearning = /^(ASSIGNMENT_|ASSESSMENT_|SESSION_EVALUATION_)/.test(type) ||
+      ["SESSION_SUMMARY", "COURSE_COMMENT", "FINAL_SUMMARY_PUBLISHED", "PERIODIC_REVIEW_PUBLISHED"].includes(type);
+    const muted = optionalLearning && parentIds.length
+      ? await require("../models/parentRegistrationModels").ParentContact.distinct("parentUserId", {
+        parentUserId: { $in: parentIds }, accountStatus: "ACCOUNT_ACTIVATED",
+        $or: [{ "preferences.alerts": false }, { "preferences.inApp": false }],
+      }).session(session) : [];
+    const mutedIds = new Set(muted.map(String));
     for (const { parentId } of links) {
-      if (parentId) await notify(parentId._id, title, content, type, {
+      if (parentId && !mutedIds.has(String(parentId._id))) await notify(parentId._id, title, content, type, {
         session, targetId, classId, sessionId, dedupeKey: `${type}:${studentId}:${eventId}`, throwOnError: Boolean(session),
       });
     }
@@ -301,6 +310,7 @@ const present = async (link, actor, policy = flow(), now = new Date()) => {
   const closedReason = pendingExpiry(link, policy, now);
   const privateStudent = actor?.role === "PARENT" && link.status !== "LINKED" && policy.v4;
   return { id: link._id, status: closedReason ? "CANCELLED" : link.status, verificationStage: stage,
+    phoneRegistration: Boolean(link.phoneRegistrationLinkId),
     financialVerified, verifiedAt: financialVerified ? link.verifiedAt : null,
     createdAt: link.createdAt, respondedAt: link.respondedAt, closedReason,
     linkedAt: link.linkedAt || (link.status === "LINKED" ? link.respondedAt : undefined),
@@ -402,6 +412,15 @@ async function revokeLink(link, actor, reason, now, session) {
       linkedAt: link.linkedAt || link.respondedAt, financialVerified: false, verifiedBy: null, verifiedAt: null, respondedAt: now },
     $unset: { "refundVerification.otp": "" }, $inc: { revision: 1 },
   }, { session });
+  const { ParentPhoneLink } = require("../models/parentRegistrationModels");
+  const phoneLinks = await ParentPhoneLink.find({ webLinkId: link._id, status: "ACTIVE" }).session(session).lean();
+  for (const entry of phoneLinks) {
+    await ParentPhoneLink.updateOne({ _id: entry._id, status: "ACTIVE" },
+      { $set: { status: "REVOKED", revokedAt: now }, $inc: { revision: 1 } }, { session });
+    if (entry.notificationConsentAt) {
+      await require("./parentPhoneLinkService").enqueue(entry, "PARENT_LINK_REVOKED", entry.revision + 1, "SMS", session, now);
+    }
+  }
   for (const userId of [link.parentId, link.studentId]) {
     await notice(userId, "Liên kết gia đình đã được thu hồi", "Mở mục Gia đình để xem trạng thái liên kết.", "FAMILY_LINK_REMOVED", link._id, session);
   }
@@ -417,6 +436,9 @@ async function remove(actor, id, now = new Date(), reason) {
     if (!link) throw linkMissing();
     if (["CANCELLED", "REMOVED"].includes(link.status)) return { status: link.status };
     if (link.status === "LINKED") {
+      if (actor.role === "STUDENT" && link.phoneRegistrationLinkId) {
+        throw FORBIDDEN("Gửi yêu cầu hỗ trợ để thay đổi liên kết phụ huynh đã xác nhận.");
+      }
       const status = await revokeLink(link, actor, details, now, session);
       await audit({ action: "FAMILY_LINK_REMOVED", targetType: "FamilyLink", targetId: link._id,
         beforeState: { status: link.status }, afterState: { status, actorId: actor.id, actorRole: actor.role, reason: details } }, session);
@@ -611,7 +633,7 @@ function pageChildItems(items, { page, pageSize }) {
   return { page: effectivePage, items: items.slice(offset, offset + pageSize), total: items.length };
 }
 
-module.exports = { createInvite, previewInvite, sendRequest, list, respond, remove, child, childSchedule, childProgress, childClasses, upcomingSessions, assertLinkedChild, adminList, verify,
+module.exports = { createInvite, previewInvite, sendRequest, list, respond, remove, revokeLink, child, childSchedule, childProgress, childClasses, upcomingSessions, assertLinkedChild, adminList, verify,
   findAuthority, lockAuthority, lockStudentRefunds, notice, notifyLinkedParents, pageChildItems, flow, expireRequests,
   createStudentInvite, currentStudentInvite, rotateStudentInvite, revokeStudentInvite, previewStudentInvite, sendParentRequest, pendingStudentRequests,
   cancelParentRequest, respondToRequest, adminHistory, resolveDispute };

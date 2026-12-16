@@ -97,6 +97,7 @@ export default function LoginPage() {
           <section className="rounded-2xl border border-[#D6E5E2] bg-white p-7 shadow-[0_18px_50px_rgba(13,148,136,0.08)] lg:p-9">
             <div className="mb-7">
               <h2 className="text-2xl font-extrabold tracking-tight text-[#163B40]">Đăng nhập</h2>
+              <Link to="/login/parent" className="mt-2 inline-block font-semibold text-teal-700">Đăng nhập dành cho phụ huynh</Link>
               <p className="mt-2 text-sm leading-6 text-[#64748B]">Chào mừng bạn quay trở lại Edunity.</p>
             </div>
 
