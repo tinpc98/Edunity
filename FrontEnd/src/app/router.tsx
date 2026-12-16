@@ -94,6 +94,7 @@ import AdminNotificationsPage from "../features/admin/notifications/AdminNotific
 import LoginPage from "../features/auth/LoginPage";
 import PasswordRecoveryPage from "../features/auth/PasswordRecoveryPage";
 import RegisterPage from "../features/auth/RegisterPage";
+import { ParentConfirmLinkPage, ParentPhoneLoginPage } from "../features/auth/ParentPhoneAccessPage";
 import TeacherRegisterPage from "../features/auth/TeacherRegisterPage";
 import TeacherQualificationPage from "../features/auth/TeacherQualificationPage";
 import TeacherPendingPage from "../features/auth/TeacherPendingPage";
@@ -204,7 +205,9 @@ const router = createBrowserRouter([
         path: ROUTES.AUTH.REGISTER,
         element: <RegisterPage />,
       },
-      { path: ROUTES.AUTH.PARENT_REGISTER, element: <RegisterPage role="PARENT" /> },
+      { path: ROUTES.AUTH.PARENT_REGISTER, element: <Navigate to="/login/parent" replace /> },
+      { path: "/login/parent", element: <ParentPhoneLoginPage /> },
+      { path: "/parent/confirm-link", element: <ParentConfirmLinkPage /> },
       {
         path: ROUTES.AUTH.LOGIN,
         element: <LoginPage />,

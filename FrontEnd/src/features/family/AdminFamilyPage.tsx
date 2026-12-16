@@ -6,6 +6,7 @@ import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import { IdcardOutlined, SafetyCertificateOutlined } from "@ant-design/icons";
 import { familyApi, familyKeys, relationLabels, sideLabels, verificationLabels, time, type DisputeAction, type EvidenceSide, type LinkItem, type RefundVerification } from "./familyApi";
 import EvidenceImage from "./EvidenceImage";
+import { AdminParentPhoneLinks } from "./ParentPhonePanels";
 
 const nameOrMissing = (value?: string | null) => value?.trim() || "Chưa cập nhật họ tên";
 const linkStatuses = { ALL: "Mọi trạng thái", LINKED: "Đang liên kết", PENDING: "Đang chờ", DECLINED: "Đã từ chối", CANCELLED: "Đã hủy", REMOVED: "Đã thu hồi" };
@@ -16,6 +17,7 @@ export default function AdminFamilyPage() {
   const list = useQuery({ queryKey: [...familyKeys, "admin-links", status, page], queryFn: () => familyApi.adminLinks(page, status) });
   return <div className="space-y-4 pb-8">
     <Typography.Title level={2}>Xác minh phụ huynh</Typography.Title>
+    <AdminParentPhoneLinks />
     {list.error && <Alert showIcon type="error" title={getFriendlyErrorMessage(list.error, "Không thể tải danh sách xác minh.")} />}
     <Card title="Liên kết gia đình" className="border-teal-100">
       <div className="mb-3 flex flex-wrap items-center gap-3">

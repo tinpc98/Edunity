@@ -25,12 +25,21 @@ const assertConfiguration = (sandbox = false) => {
 async function sendOtp(phone, code, sandbox = false) {
   assertConfiguration(sandbox);
   if (useSandboxDelivery(sandbox)) return { sent: true, demoCode: code };
+  try {
+    await sendText(phone, `Ma xac thuc Edunity: ${code}. Ma co hieu luc trong 5 phut.`, false);
+  } catch {
+    throw new AppError("Nhà cung cấp SMS không gửi được mã. Hãy thử lại sau.", "SMS_DELIVERY_FAILED", 502);
+  }
+  return { sent: true };
+}
+
+async function sendText(phone, body, requireReceipt = true) {
   const accountSid = process.env.TWILIO_ACCOUNT_SID;
   const authToken = process.env.TWILIO_AUTH_TOKEN;
   const form = new URLSearchParams({
     To: phone,
     From: process.env.TWILIO_FROM_NUMBER,
-    Body: `Ma xac thuc Edunity: ${code}. Ma co hieu luc trong 5 phut.`,
+    Body: body,
   });
   let response;
   try {
@@ -44,12 +53,17 @@ async function sendOtp(phone, code, sandbox = false) {
       body: form,
     });
   } catch {
-    throw new AppError("Không kết nối được nhà cung cấp SMS. Hãy thử gửi lại sau.", "SMS_DELIVERY_FAILED", 502);
+    throw new AppError("Chưa xác định được kết quả gửi SMS.", "SMS_DELIVERY_UNCERTAIN", 502);
   }
   if (!response.ok) {
-    throw new AppError("Nhà cung cấp SMS không gửi được mã. Hãy thử lại sau.", "SMS_DELIVERY_FAILED", 502);
+    const code = response.status === 429 ? "SMS_PROVIDER_THROTTLED" :
+      response.status >= 500 ? "SMS_DELIVERY_UNCERTAIN" : "SMS_DELIVERY_FAILED";
+    throw new AppError("Nhà cung cấp SMS chưa gửi được tin nhắn.", code, 502);
   }
-  return { sent: true };
+  if (!requireReceipt) return { sent: true };
+  const receipt = await response.json().catch(() => null);
+  if (!receipt?.sid) throw new AppError("Chưa xác định được kết quả gửi SMS.", "SMS_DELIVERY_UNCERTAIN", 502);
+  return { messageId: receipt.sid };
 }
 
-module.exports = { assertConfiguration, sendOtp, enableLocalOtpDemo, workspaceSandboxEnabled, LOCAL_OTP_DATABASE };
+module.exports = { assertConfiguration, sendOtp, sendText, enableLocalOtpDemo, workspaceSandboxEnabled, LOCAL_OTP_DATABASE };
