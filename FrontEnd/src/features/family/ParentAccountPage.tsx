@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { profileService } from "../../services/profile.service";
 import { useAuthStore } from "../../stores/auth.store";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
+import ParentPhoneSettings from "./ParentPhoneSettings";
 
 const { Title, Text } = Typography;
 
@@ -106,6 +107,7 @@ export default function ParentAccountPage() {
         </Form>
       </Card>
 
+      <ParentPhoneSettings />
       <Card className="rounded-2xl border-teal-100 shadow-2xs" title={<span className="inline-flex items-center gap-2"><LockOutlined className="text-teal-700" /> Đổi mật khẩu</span>}>
         <Form
           form={passwordForm}

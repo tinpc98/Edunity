@@ -1,6 +1,7 @@
-import { App as AntdApp, Button, Checkbox, Form, Input } from "antd";
+import { useState } from "react";
+import { Alert, App as AntdApp, Button, Checkbox, Form, Input, Select, Tag } from "antd";
 import { CheckCircleFilled, LockOutlined, MailOutlined, UserOutlined } from "@ant-design/icons";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 
 import { loginUser, registerUser } from "../../services/auth.service";
@@ -8,6 +9,8 @@ import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
 import type { RegisterPayload } from "../../types/auth";
 import { getAuthErrorMessage } from "../../utils/apiErrorMap";
+import { parentPhoneApi, relationshipOptions, type ParentDeclaration } from "../family/parentPhoneApi";
+import { ParentPhoneError } from "../family/ParentOtpFields";
 
 interface RegisterFormValues {
   fullName: string;
@@ -15,6 +18,9 @@ interface RegisterFormValues {
   password: string;
   confirmPassword: string;
   agreement: boolean;
+  dateOfBirth: string;
+  schoolGrade: number;
+  parent: ParentDeclaration;
 }
 
 const benefits = [
@@ -23,38 +29,34 @@ const benefits = [
   "Khám phá lớp học và cơ hội học bổng",
 ];
 
-export default function RegisterPage({ role = "STUDENT" }: { role?: RegisterPayload["role"] }) {
+export default function RegisterPage() {
   const [form] = Form.useForm<RegisterFormValues>();
+  const [step, setStep] = useState(1);
+  const [student, setStudent] = useState<RegisterFormValues>();
   const { notification: notificationApi } = AntdApp.useApp();
   const navigate = useNavigate();
   const setAuth = useAuthStore((state) => state.setAuth);
 
   const registerMutation = useMutation({
     mutationFn: async (payload: RegisterPayload) => {
-      await registerUser(payload);
+      const registration = await registerUser(payload);
       // The account is ACTIVE right away: sign in with the same credentials
       try {
         const session = await loginUser({ email: payload.email, password: payload.password });
         setAuth(session.user, session.accessToken, session.refreshToken, true);
-        return { loggedIn: true as const };
+        return { loggedIn: true as const, registration };
       } catch {
-        return { loggedIn: false as const };
+        return { loggedIn: false as const, registration };
       }
     },
-    onSuccess: ({ loggedIn }, payload) => {
-      notificationApi.success({
-        title: "Đăng ký thành công",
-        description: loggedIn
-          ? "Chào mừng bạn đến với Edunity!"
-          : "Tài khoản đã được tạo. Vui lòng đăng nhập để tiếp tục.",
-        placement: "topRight",
-      });
-      if (loggedIn) navigate(payload.role === "PARENT" ? ROUTES.PARENT.HOME : ROUTES.STUDENT.HOME, { replace: true });
-      else navigate(ROUTES.AUTH.LOGIN, { state: { email: payload.email } });
+    onSuccess: () => {
+      setStudent(undefined);
+      form.resetFields();
     },
     onError: (error: unknown) => {
       const message = getAuthErrorMessage(error);
       if ((error as { code?: string })?.code === "DUPLICATE_EMAIL") {
+        setStep(1);
         form.setFields([{ name: "email", errors: ["Email này đã được sử dụng."] }]);
       }
       notificationApi.error({
@@ -64,13 +66,30 @@ export default function RegisterPage({ role = "STUDENT" }: { role?: RegisterPayl
       });
     },
   });
+  const resend = useMutation({ mutationFn: (id: string) => parentPhoneApi.resend(id) });
+  const invitationId = registerMutation.data?.registration.parentInvitation?.id;
+  const deliveryStatus = useQuery({
+    queryKey: ["registration-phone-invitation", invitationId],
+    queryFn: async () => (await parentPhoneApi.studentLinks()).find((link) => link.id === invitationId)?.delivery ?? null,
+    enabled: Boolean(registerMutation.data?.loggedIn && invitationId), retry: false,
+    refetchInterval: (state) => ["SENT", "DELIVERED", "FAILED", "CANCELLED"].includes(state.state.data || "") ? false : 10_000,
+  });
 
   const handleSubmit = (values: RegisterFormValues) => {
+    if (step === 1) {
+      setStudent(values);
+      setStep(2);
+      return;
+    }
+    if (!student) return;
     registerMutation.mutate({
-      fullName: values.fullName.trim(),
-      email: values.email.trim(),
-      password: values.password,
-      role,
+      fullName: student.fullName.trim(),
+      email: student.email.trim(),
+      password: student.password,
+      dateOfBirth: student.dateOfBirth,
+      schoolGrade: student.schoolGrade,
+      parent: values.parent,
+      role: "STUDENT",
     });
   };
 
@@ -81,27 +100,44 @@ export default function RegisterPage({ role = "STUDENT" }: { role?: RegisterPayl
           <section className="max-w-[570px] pb-4">
             <p className="mb-4 text-sm font-bold uppercase tracking-[0.16em] text-[#0D9488]">Cùng học, cùng tiến bộ</p>
             <h1 className="max-w-[520px] text-4xl font-black leading-tight tracking-tight text-[#163B40] lg:text-[46px]">
-              {role === "PARENT" ? "Theo dõi việc học của con" : "Bắt đầu hành trình học tập của bạn"}
+              Bắt đầu hành trình học tập của bạn
             </h1>
             <p className="mt-5 max-w-[510px] text-base leading-7 text-[#64748B]">
-              {role === "PARENT" ? "Liên kết với tài khoản học sinh để xem lớp, lịch học và phản hồi yêu cầu hoàn tiền trên Edunity." :
-                "Kết nối với giáo viên phù hợp, tham gia các lớp học trực tuyến và quản lý hành trình học tập ngay trên Edunity."}
+              Kết nối với giáo viên phù hợp, tham gia các lớp học trực tuyến và quản lý hành trình học tập ngay trên Edunity.
             </p>
 
-            {role === "STUDENT" && <ul className="mt-8 space-y-4">
+            <ul className="mt-8 space-y-4">
               {benefits.map((benefit) => (
                 <li key={benefit} className="flex items-center gap-3 text-sm font-medium text-[#334155]">
                   <CheckCircleFilled className="text-[#0D9488]" />
                   {benefit}
                 </li>
               ))}
-            </ul>}
+            </ul>
           </section>
 
           <section className="rounded-2xl border border-[#D6E5E2] bg-white p-7 shadow-[0_18px_50px_rgba(13,148,136,0.08)] lg:p-9">
+            {registerMutation.data ? <div className="space-y-4">
+              <h2 className="text-2xl font-bold text-teal-900">Đăng ký tài khoản thành công</h2>
+              <p>Edunity đã ghi nhận số điện thoại phụ huynh {registerMutation.data.registration.parentInvitation?.phoneMasked}.</p>
+              <Tag color="gold">Chờ phụ huynh xác nhận</Tag>
+              {["SENT", "DELIVERED"].includes(deliveryStatus.data || "") && <p>Đã gửi lời mời liên kết đến phụ huynh.</p>}
+              <p className="text-sm text-slate-600">Bạn có thể sử dụng Edunity trong khi chờ phụ huynh xác nhận.</p>
+              <Button type="primary" size="large" block onClick={() => navigate(registerMutation.data.loggedIn ? ROUTES.STUDENT.HOME : ROUTES.AUTH.LOGIN)}>
+                Tiếp tục sử dụng Edunity
+              </Button>
+              {registerMutation.data.loggedIn && registerMutation.data.registration.parentInvitation && <>
+                <Button size="large" block loading={resend.isPending}
+                  onClick={() => resend.mutate(registerMutation.data!.registration.parentInvitation!.id)}>Gửi lại lời mời</Button>
+                <ParentPhoneError error={resend.error} />
+                {resend.isSuccess && <Alert type="success" title="Đã xếp hàng gửi lại lời mời." />}
+                <Link className="inline-block text-teal-700" to={ROUTES.STUDENT.FAMILY}>Kiểm tra số điện thoại</Link>
+              </>}
+            </div> : <>
             <div className="mb-7">
-              <h2 className="text-2xl font-extrabold tracking-tight text-[#163B40]">{role === "PARENT" ? "Tạo tài khoản phụ huynh" : "Tạo tài khoản học sinh"}</h2>
-              <p className="mt-2 text-sm leading-6 text-[#64748B]">Tham gia Edunity và bắt đầu hành trình học tập của bạn.</p>
+              <p className="text-sm font-semibold text-teal-700">Bước {step}/2</p>
+              <h2 className="text-2xl font-extrabold tracking-tight text-[#163B40]">{step === 1 ? "Thông tin học sinh" : "Thông tin phụ huynh"}</h2>
+              {step === 2 && <p className="mt-2 text-sm leading-6 text-slate-600">Edunity sẽ gửi thông tin học tập và thông báo quan trọng sau khi phụ huynh xác nhận.</p>}
             </div>
 
             <Form
@@ -112,6 +148,7 @@ export default function RegisterPage({ role = "STUDENT" }: { role?: RegisterPayl
               autoComplete="on"
               scrollToFirstError
             >
+              {step === 1 ? <>
               <Form.Item
                 label="Họ và tên"
                 name="fullName"
@@ -121,6 +158,12 @@ export default function RegisterPage({ role = "STUDENT" }: { role?: RegisterPayl
                 ]}
               >
                 <Input prefix={<UserOutlined className="text-slate-400" />} placeholder="Nhập họ và tên" autoComplete="name" size="large" />
+              </Form.Item>
+              <Form.Item label="Ngày sinh" name="dateOfBirth" rules={[{ required: true, message: "Vui lòng nhập ngày sinh." }]}>
+                <Input type="date" size="large" autoComplete="bday" />
+              </Form.Item>
+              <Form.Item label="Lớp đang học" name="schoolGrade" rules={[{ required: true, message: "Vui lòng chọn lớp." }]}>
+                <Select size="large" options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Lớp ${index + 1}` }))} />
               </Form.Item>
 
               <Form.Item
@@ -174,9 +217,24 @@ export default function RegisterPage({ role = "STUDENT" }: { role?: RegisterPayl
                 </Checkbox>
               </Form.Item>
 
-              <Button type="primary" htmlType="submit" loading={registerMutation.isPending} disabled={registerMutation.isPending} block size="large" className="h-12 rounded-lg bg-[#0D9488] font-bold shadow-sm shadow-teal-900/10 hover:bg-[#0B746C] border-none">
-                Đăng ký
+              </> : <>
+                <Form.Item label="Số điện thoại phụ huynh" name={["parent", "phone"]}
+                  rules={[{ required: true, whitespace: true, message: "Nhập số điện thoại phụ huynh." }]}>
+                  <Input type="tel" inputMode="tel" autoComplete="tel" maxLength={40} size="large" />
+                </Form.Item>
+                <Form.Item label="Mối quan hệ với học sinh" name={["parent", "relationship"]}
+                  rules={[{ required: true, message: "Chọn mối quan hệ." }]}>
+                  <Select options={relationshipOptions} size="large" />
+                </Form.Item>
+                <Form.Item label="Họ tên phụ huynh (không bắt buộc)" name={["parent", "fullName"]}>
+                  <Input size="large" maxLength={100} />
+                </Form.Item>
+                <Alert type="info" className="mb-4" title="Phụ huynh có thể nhận thông tin học tập mà không cần tạo tài khoản website." />
+              </>}
+              <Button type="primary" htmlType="submit" loading={registerMutation.isPending} block size="large" className="h-12 rounded-lg bg-[#0D9488] font-bold">
+                {step === 1 ? "Tiếp tục" : "Đăng ký tài khoản"}
               </Button>
+              {step === 2 && <Button type="link" block disabled={registerMutation.isPending} onClick={() => setStep(1)}>Quay lại</Button>}
             </Form>
 
             <div className="mt-6 text-center text-sm text-[#64748B]">
@@ -184,10 +242,8 @@ export default function RegisterPage({ role = "STUDENT" }: { role?: RegisterPayl
                 Đã có tài khoản? <Link to={ROUTES.AUTH.LOGIN} className="font-bold text-[#0D9488] hover:text-[#0F766E]">Đăng nhập</Link>
               </p>
               <p className="mt-3 text-xs text-slate-400">
-                {role === "PARENT" ? <Link to={ROUTES.AUTH.REGISTER} className="font-semibold text-teal-700">Đăng ký học sinh</Link> : <>
-                  <Link to={ROUTES.AUTH.PARENT_REGISTER} className="font-semibold text-teal-700">Đăng ký phụ huynh</Link>{" · "}
+                  <Link to="/login/parent" className="font-semibold text-teal-700">Đăng nhập phụ huynh</Link>{" · "}
                   <Link to={ROUTES.AUTH.TEACHER_REGISTER} className="font-semibold text-teal-700">Đăng ký giáo viên</Link>
-                </>}
               </p>
               <p className="mt-2 text-xs text-slate-400">
                 Bạn muốn chung tay vì học sinh khó khăn?{" "}
@@ -197,6 +253,7 @@ export default function RegisterPage({ role = "STUDENT" }: { role?: RegisterPayl
                 mà không cần tạo tài khoản.
               </p>
             </div>
+            </>}
           </section>
         </div>
       </main>

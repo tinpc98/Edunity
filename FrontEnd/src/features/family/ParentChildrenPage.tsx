@@ -20,6 +20,7 @@ import {
 } from "./familyApi";
 import { ServerSyncedCountdown } from "../student/enrollments/StudentCancellationChoiceModal";
 import { usePermissions } from "./permissions";
+import { ParentPendingPhoneLinks } from "./ParentPhonePanels";
 import RefundRequestList, { RefundState } from "./RefundRequestList";
 import ParentJoinFamilyModal from "./ParentJoinFamilyModal";
 import { purgeParentLearningCache } from "./parentLearningCache";
@@ -102,6 +103,7 @@ export function ParentChildrenPage() {
         setRequestSent(false);
       }}>Thêm con</Button>}
     </div>
+    {permissions.can("parent.children") && <ParentPendingPhoneLinks />}
     {links.error && <LoadError error={links.error} fallback="Không tải được danh sách con." retry={() => void links.refetch()} />}
     {flow.error && <LoadError error={flow.error} fallback="Không tải được thông tin về mã mời." retry={() => void flow.refetch()} />}
     {!studentId && permissions.error && <LoadError error={permissions.error} fallback="Không tải được quyền truy cập."

@@ -1,4 +1,5 @@
 module.exports = {
+  ...require("./parentRegistrationModels"),
   DemoConfiguration: require("./DemoConfiguration"),
   SessionEarlyEnd: require("./SessionEarlyEnd"),
   ClassScheduleChange: require("./ClassScheduleChange"),

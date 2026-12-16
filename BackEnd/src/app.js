@@ -63,6 +63,7 @@ app.use(
 
 // Routes
 app.use("/api/auth", authRoutes);
+app.use("/api", require("./routes/parentPhoneRoutes"));
 app.use("/api", catalogRoutes);
 app.use("/api", enrollmentRoutes);
 app.use("/api", require("./routes/familyRoutes"));

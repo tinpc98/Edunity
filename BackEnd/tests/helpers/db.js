@@ -34,7 +34,7 @@ const requireTestConnection = () => {
   if (!ownsConnection()) throw new Error("Expected an isolated MongoDB test connection");
 };
 
-const connectDB = async () => {
+const connectDB = async ({ dbName } = {}) => {
   if (process.env.NODE_ENV !== "test") throw new Error("MongoDB test fixture requires NODE_ENV=test");
   if (mongoose.connection.readyState !== 0) {
     requireTestConnection();
@@ -69,7 +69,7 @@ const connectDB = async () => {
     throw new Error("MongoDB test fixture did not start on loopback");
   }
   testPort = address.port;
-  await mongoose.connect(uri);
+  await mongoose.connect(uri, { dbName });
   requireTestConnection();
 };
 

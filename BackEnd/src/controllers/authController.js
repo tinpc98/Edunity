@@ -14,6 +14,7 @@ const passwordReset = require("../services/passwordResetService");
 const { getAccessTtl } = require("../utils/jwt");
 const { parentName } = require("../utils/parentName");
 const { getParentDisplayName } = require("../utils/userProfile");
+const parentPhoneLinks = require("../services/parentPhoneLinkService");
 
 // FR-STU-01, FR-TEA-01. Role SPONSOR retired from registration. ADMIN accounts are never self-registered.
 const REGISTRABLE_ROLES = ["STUDENT", "TEACHER", "PARENT"];
@@ -118,22 +119,27 @@ exports.register = async (req, res, next) => {
     }
 
     const existing = await User.findOne({ email: lowerEmail });
-    if (existing) {
+    if (existing && !(role === "STUDENT" && existing.role === "STUDENT" && existing.status === "PENDING")) {
       throw new AppError("Email already exists", "DUPLICATE_EMAIL", 409);
     }
 
-    const user = new User({
+    const fields = {
       email: lowerEmail,
       passwordHash: await hashPasswordAsync(password),
       role,
       status: "ACTIVE",
       ...buildProfile(role, req.body)
-    });
+    };
+    let user, parentInvitation;
     try {
-      await user.save();
+      if (role === "STUDENT") {
+        const result = await parentPhoneLinks.registerStudent(fields, req.body, password);
+        user = result.user;
+        parentInvitation = { id: String(result.link._id), status: result.link.status, phoneMasked: result.phoneMasked };
+      } else user = await User.create(fields);
     } catch (err) {
       // Two simultaneous registrations pass the check above: the unique index decides
-      if (err.code === 11000) throw new AppError("Email already exists", "DUPLICATE_EMAIL", 409);
+      if (err.code === 11000 && err.keyPattern?.email) throw new AppError("Email already exists", "DUPLICATE_EMAIL", 409);
       throw err;
     }
 
@@ -144,7 +150,8 @@ exports.register = async (req, res, next) => {
         status: user.status,
         email: user.email,
         fullName: getProfile(user).fullName,
-        role: user.role
+        role: user.role,
+        ...(parentInvitation && { parentInvitation }),
       }
     });
   } catch (err) {
@@ -153,6 +160,17 @@ exports.register = async (req, res, next) => {
 };
 
 const requestMeta = (req) => ({ userAgent: req.headers["user-agent"], ip: req.ip });
+
+exports.issueSession = async (user, req) => {
+  authTokenService.assertAccountUsable(user);
+  const { token } = await authTokenService.issueRefreshToken(user._id, requestMeta(req), user.tokenVersion || 0);
+  const profile = getProfile(user);
+  return {
+    accessToken: authTokenService.buildAccessToken(user), expiresIn: getAccessTtl(), refreshToken: token,
+    user: { userId: String(user._id), fullName: profile.fullName, email: user.email || "", role: user.role,
+      avatarUrl: profile.avatarUrl, mustChangePassword: Boolean(user.mustChangePassword) },
+  };
+};
 
 // POST /api/auth/login — JWT access token + refresh token
 exports.loginWithRefreshToken = async (req, res, next) => {
@@ -172,26 +190,9 @@ exports.loginWithRefreshToken = async (req, res, next) => {
     if (!(await verifyPasswordAsync(password, user.passwordHash))) {
       return unauthorized();
     }
-    authTokenService.assertAccountUsable(user);
-
-    const { token } = await authTokenService.issueRefreshToken(user._id, requestMeta(req), user.tokenVersion || 0);
-    const profile = getProfile(user);
-
     res.status(200).json({
       success: true,
-      data: {
-        accessToken: authTokenService.buildAccessToken(user),
-        expiresIn: getAccessTtl(),
-        refreshToken: token,
-        user: {
-          userId: user._id.toString(),
-          fullName: profile.fullName,
-          email: user.email,
-          role: user.role,
-          avatarUrl: profile.avatarUrl,
-          mustChangePassword: Boolean(user.mustChangePassword),
-        }
-      }
+      data: await exports.issueSession(user, req),
     });
   } catch (err) {
     next(err);
@@ -275,7 +276,7 @@ exports.getMe = async (req, res, next) => {
       data: {
         userId: user._id.toString(),
         fullName: profile.fullName,
-        email: user.email,
+        email: user.email || "",
         role: user.role,
         avatarUrl: profile.avatarUrl,
         mustChangePassword: Boolean(user.mustChangePassword),
