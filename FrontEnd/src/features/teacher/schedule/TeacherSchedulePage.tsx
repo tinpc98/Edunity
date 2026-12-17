@@ -14,8 +14,6 @@ import {
 
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import dayjs from 'dayjs';
-import isBetween from 'dayjs/plugin/isBetween';
 import { ROUTES } from '../../../routes/routePaths';
 import { classService, classKeys } from '../../../services/class.service';
 import type { Session, ScheduleItem } from '../../../types/session';
@@ -23,7 +21,6 @@ import { SESSION_STATUS_LABELS, SESSION_STATUS_COLORS } from '../../../types/ses
 import {
   deriveScheduleItemsFromSessions,
   formatOpensAt,
-  formatSessionTimeRange,
   JOIN_EARLY_MINUTES,
   getTeacherRoomGate,
 } from '../../../api/sessionAdapters';
@@ -35,18 +32,56 @@ import {
 } from '../../../hooks/useTeacherVerification';
 import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin";
 
-dayjs.extend(isBetween);
-
 const { Title, Text } = Typography;
 
-type TimeFilter = 'TODAY' | 'WEEK' | 'ALL';
+type TimeFilter = 'TODAY' | 'WEEK';
+const VN_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
+function vietnamDateKey(value: Date | string) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: VN_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(value));
+  const part = (type: string) => parts.find((item) => item.type === type)?.value || "00";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function civilDate(key: string) {
+  const [year, month, day] = key.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function weekKeys(value: Date) {
+  const monday = civilDate(vietnamDateKey(value));
+  const weekday = monday.getUTCDay() || 7;
+  monday.setUTCDate(monday.getUTCDate() - weekday + 1);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(sunday.getUTCDate() + 6);
+  const key = (date: Date) => date.toISOString().slice(0, 10);
+  return { mondayKey: key(monday), sundayKey: key(sunday) };
+}
+
+function shiftDate(value: Date, days: number) {
+  const shifted = civilDate(vietnamDateKey(value));
+  shifted.setUTCDate(shifted.getUTCDate() + days);
+  return shifted;
+}
+
+function formatVietnamDate(key: string, options: Intl.DateTimeFormatOptions) {
+  return new Intl.DateTimeFormat("vi-VN", { ...options, timeZone: VN_TIME_ZONE }).format(new Date(`${key}T12:00:00+07:00`));
+}
+
+function formatVietnamTimeRange(start?: string, end?: string) {
+  const formatTime = (value?: string) => value
+    ? new Intl.DateTimeFormat("vi-VN", { timeZone: VN_TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value))
+    : "--:--";
+  return `${formatTime(start)} - ${formatTime(end)}`;
+}
 
 export default function TeacherSchedulePage() {
   const navigate = useNavigate();
   const { isVerified, verificationStatus } = useTeacherVerification();
   const lockTooltip = getVerificationGuidanceMessage(verificationStatus);
 
-  const [timeFilter, setTimeFilter] = useState<TimeFilter>('ALL');
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>('WEEK');
+  const [baseDate, setBaseDate] = useState<Date>(new Date());
   const now = useNow(30_000);
   const [selectedClassId, setSelectedClassId] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
@@ -108,9 +143,8 @@ export default function TeacherSchedulePage() {
 
   // 4. Apply Filters
   const filteredSchedule = useMemo(() => {
-    const today = dayjs();
-    const startOfWeek = today.startOf('week');
-    const endOfWeek = today.endOf('week');
+    const selectedDate = vietnamDateKey(baseDate);
+    const { mondayKey, sundayKey } = weekKeys(baseDate);
 
     return scheduleItems.filter((item) => {
       if (selectedClassId !== 'ALL' && item.classId !== selectedClassId) {
@@ -119,21 +153,29 @@ export default function TeacherSchedulePage() {
       if (selectedStatus !== 'ALL' && item.status !== selectedStatus) {
         return false;
       }
-      const itemDate = dayjs(item.startDatetime);
       if (timeFilter === 'TODAY') {
-        return itemDate.isSame(today, 'day');
+        return vietnamDateKey(item.startDatetime) === selectedDate;
       }
-      if (timeFilter === 'WEEK') {
-        return itemDate.isBetween(startOfWeek, endOfWeek, 'day', '[]');
-      }
-      return true;
+      const itemDate = vietnamDateKey(item.startDatetime);
+      return itemDate >= mondayKey && itemDate <= sundayKey;
     });
-  }, [scheduleItems, selectedClassId, selectedStatus, timeFilter]);
+  }, [scheduleItems, selectedClassId, selectedStatus, timeFilter, baseDate]);
+
+  const groupedSchedule = useMemo(() => {
+    const groups = new Map<string, ScheduleItem[]>();
+    for (const item of filteredSchedule) {
+      const key = vietnamDateKey(item.startDatetime);
+      const items = groups.get(key) ?? [];
+      items.push(item);
+      groups.set(key, items);
+    }
+    return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [filteredSchedule]);
 
   // Stats
   const stats = useMemo(() => {
-    const today = dayjs();
-    const todayCount = scheduleItems.filter((s) => dayjs(s.startDatetime).isSame(today, 'day')).length;
+    const todayKey = vietnamDateKey(new Date());
+    const todayCount = scheduleItems.filter((s) => vietnamDateKey(s.startDatetime) === todayKey).length;
     const inProgressCount = scheduleItems.filter((s) => s.status === 'IN_PROGRESS').length;
     const scheduledCount = scheduleItems.filter((s) => s.status === 'SCHEDULED').length;
     const completedCount = scheduleItems.filter((s) => s.status === 'COMPLETED').length;
@@ -148,13 +190,32 @@ export default function TeacherSchedulePage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
-          <Title level={2} className="!text-2xl !m-0 text-gray-900">Lịch giảng dạy & Quản lý ca học thông minh</Title>
+          <Title level={2} className="!text-2xl !m-0 text-gray-900">Lịch giảng dạy</Title>
         </div>
         <Link to={ROUTES.TEACHER.CLASSES}>
           <Button icon={<BookOutlined />} className="rounded-xl font-medium">
             Quản lý lớp học
           </Button>
         </Link>
+      </div>
+
+      <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type={timeFilter === "TODAY" ? "primary" : "default"} className={timeFilter === "TODAY" ? "bg-teal-600" : ""}
+            onClick={() => { setTimeFilter("TODAY"); setBaseDate(new Date()); }}>Hôm nay</Button>
+          <Button type={timeFilter === "WEEK" ? "primary" : "default"} className={timeFilter === "WEEK" ? "bg-teal-600" : ""}
+            onClick={() => { setTimeFilter("WEEK"); setBaseDate(new Date()); }}>Tuần này</Button>
+          <span className="ml-1 text-sm font-semibold text-slate-700">
+            {timeFilter === "TODAY"
+              ? formatVietnamDate(vietnamDateKey(baseDate), { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+              : `${formatVietnamDate(weekKeys(baseDate).mondayKey, { day: "2-digit", month: "2-digit" })} – ${formatVietnamDate(weekKeys(baseDate).sundayKey, { day: "2-digit", month: "2-digit", year: "numeric" })}`}
+          </span>
+        </div>
+        <div className="flex gap-2 self-end sm:self-auto">
+          <Button onClick={() => { setBaseDate(shiftDate(baseDate, -7)); setTimeFilter("WEEK"); }}>Tuần trước</Button>
+          <Button onClick={() => { setBaseDate(shiftDate(baseDate, 7)); setTimeFilter("WEEK"); }}>Tuần tới</Button>
+          <Button icon={<CalendarOutlined />} onClick={() => { setBaseDate(new Date()); setTimeFilter("WEEK"); }}>Hiện tại</Button>
+        </div>
       </div>
 
       {/* Overview Cards */}
@@ -206,21 +267,10 @@ export default function TeacherSchedulePage() {
         <AdminFilterBar
           title="Bộ lọc ca học"
           gridClassName="md:grid-cols-2 xl:grid-cols-[200px_minmax(0,1fr)_220px_auto]"
-          hasFilter={timeFilter !== "ALL" || selectedClassId !== "ALL" || selectedStatus !== "ALL"}
-          onReset={() => { setTimeFilter("ALL"); setSelectedClassId("ALL"); setSelectedStatus("ALL"); }}
-          summary={<>Hiển thị <span className="font-semibold text-[#0F766E]">{filteredSchedule.length}</span> / {scheduleItems.length} ca học</>}
+          hasFilter={selectedClassId !== "ALL" || selectedStatus !== "ALL"}
+          onReset={() => { setSelectedClassId("ALL"); setSelectedStatus("ALL"); }}
+          summary={<>Hiển thị <span className="font-semibold text-[#0F766E]">{filteredSchedule.length}</span> ca trong {timeFilter === "TODAY" ? "ngày" : "tuần"}</>}
         >
-          <AdminFilterField label="Thời gian">
-            <Select
-              value={timeFilter}
-              onChange={setTimeFilter}
-              options={[
-                { value: "ALL", label: `Tất cả (${scheduleItems.length})` },
-                { value: "TODAY", label: "Hôm nay" },
-                { value: "WEEK", label: "Tuần này" },
-              ]}
-            />
-          </AdminFilterField>
           <AdminFilterField label="Lớp học">
             <Select
               value={selectedClassId}
@@ -271,9 +321,12 @@ export default function TeacherSchedulePage() {
           </Link>
         </Card>
       ) : (
-        <div className="flex flex-col gap-3.5">
-          {filteredSchedule.map((item) => {
-            const isToday = dayjs(item.startDatetime).isSame(dayjs(), 'day');
+        <div className="flex flex-col gap-6">
+          {groupedSchedule.map(([dateKey, items]) => <section key={dateKey} className="space-y-3">
+          <h2 className="m-0 text-sm font-bold capitalize text-slate-700">{formatVietnamDate(dateKey, { weekday: "long", day: "numeric", month: "long" })}</h2>
+          <div className="flex flex-col gap-3">
+          {items.map((item) => {
+            const isToday = vietnamDateKey(item.startDatetime) === vietnamDateKey(new Date());
             const isInProgress = item.status === 'IN_PROGRESS';
 
             return (
@@ -291,13 +344,13 @@ export default function TeacherSchedulePage() {
                   <div className="flex items-start gap-4">
                     <div className="w-16 h-16 rounded-2xl bg-teal-50 text-teal-700 flex flex-col items-center justify-center shrink-0 border border-teal-100">
                       <span className="text-[10px] font-bold uppercase tracking-wider">
-                        {dayjs(item.startDatetime).format('ddd')}
+                        {formatVietnamDate(dateKey, { weekday: 'short' })}
                       </span>
                       <span className="text-xl font-bold leading-tight">
-                        {dayjs(item.startDatetime).format('DD')}
+                        {formatVietnamDate(dateKey, { day: '2-digit' })}
                       </span>
                       <span className="text-[10px] font-medium text-gray-400">
-                        {dayjs(item.startDatetime).format('MM/YYYY')}
+                        {formatVietnamDate(dateKey, { month: '2-digit', year: 'numeric' })}
                       </span>
                     </div>
 
@@ -323,7 +376,7 @@ export default function TeacherSchedulePage() {
                       <div className="flex items-center gap-3 text-xs text-gray-500 mt-2 font-medium">
                         <span className="flex items-center gap-1.5 text-gray-700">
                           <ClockCircleOutlined className="text-teal-500" />
-                          {formatSessionTimeRange(item.startDatetime, item.endDatetime)}
+                          {formatVietnamTimeRange(item.startDatetime, item.endDatetime)}
                         </span>
                       </div>
                     </div>
@@ -378,10 +431,10 @@ export default function TeacherSchedulePage() {
 
                     <Button 
                       type="default" 
-                      onClick={() => navigate(ROUTES.TEACHER.CLASS_DETAIL.replace(':classId', item.classId))}
+                      onClick={() => navigate(`/teacher/classes/${item.classId}/sessions/${item.sessionId}`)}
                       className="rounded-xl font-medium text-xs flex items-center gap-1.5 hover:border-teal-500 hover:text-teal-600"
                     >
-                      <span>Xem lớp học</span>
+                      <span>Chi tiết buổi học</span>
                       <ArrowRightOutlined />
                     </Button>
                   </div>
@@ -390,6 +443,8 @@ export default function TeacherSchedulePage() {
               </Card>
             );
           })}
+          </div>
+          </section>)}
         </div>
       )}
 

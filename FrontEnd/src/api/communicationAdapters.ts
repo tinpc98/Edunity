@@ -47,6 +47,7 @@ export function adaptConversation(api: ApiConversation): ConversationItem {
       : null,
     lastMessagePreview: api.lastMessagePreview || null,
     lastMessageAt: api.lastMessageAt || null,
+    unreadCount: api.unreadCount || 0,
     createdAt: api.createdAt,
   };
 }
@@ -74,6 +75,8 @@ export function adaptReview(api: ApiReview): ReviewItem {
       fullName: api.student?.fullName || "Học viên ẩn danh",
       avatarUrl: api.student?.avatarUrl || null,
     },
+    reviewerRole: api.reviewerRole || "STUDENT",
+    ratingDetails: api.ratingDetails,
     createdAt: api.createdAt,
   };
 }

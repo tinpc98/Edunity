@@ -23,6 +23,7 @@ import {
 } from '../../../hooks/useTeacherVerification';
 import { AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../components/admin";
 import DemoClassCard from "../../demo/DemoClassCard";
+import { useNow } from '../../../hooks/useNow';
 
 const { Title, Text } = Typography;
 
@@ -44,6 +45,9 @@ export default function TeacherClassesPage() {
   const [activeTab, setActiveTab] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [filterType, setFilterType] = useState<string>('all');
+  const [completedExpanded, setCompletedExpanded] = useState(false);
+  const [inactiveExpanded, setInactiveExpanded] = useState(false);
+  const now = useNow(30_000);
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: classKeys.teacherList(),
@@ -52,6 +56,29 @@ export default function TeacherClassesPage() {
   });
 
   const allClasses = useMemo(() => data?.items || [], [data]);
+  const teachingClasses = useMemo(() => allClasses.filter((cls) => cls.status === "IN_PROGRESS"), [allClasses]);
+  const { data: teachingClassDetails = [] } = useQuery({
+    queryKey: ["teacher-class-list-sessions", teachingClasses.map((cls) => cls.id).join(",")],
+    queryFn: () => Promise.all(teachingClasses.map(async (cls) => {
+      try { return await classService.getMyClass(cls.id); }
+      catch { return null; }
+    })),
+    enabled: teachingClasses.length > 0,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  const sessionOrder = useMemo(() => {
+    const byClass = new Map<string, number>();
+    for (const detail of teachingClassDetails) {
+      if (!detail) continue;
+      const sessions = (detail.sessions ?? []).filter((session: any) => session.status !== "CANCELLED" && session.status !== "COMPLETED");
+      const ongoing = sessions.some((session: any) => session.status === "IN_PROGRESS");
+      const nextStart = sessions.map((session: any) => new Date(session.startDatetime).getTime())
+        .filter((start: number) => Number.isFinite(start) && start >= now).sort((a: number, b: number) => a - b)[0];
+      byClass.set(detail.id, ongoing ? Number.NEGATIVE_INFINITY : nextStart ?? Number.POSITIVE_INFINITY);
+    }
+    return byClass;
+  }, [teachingClassDetails, now]);
 
   // Client filtering for fast instant search/filter responsiveness
   const filteredClasses = useMemo(() => {
@@ -74,6 +101,22 @@ export default function TeacherClassesPage() {
       return true;
     });
   }, [allClasses, activeTab, filterType, searchTerm]);
+
+  const classGroups = useMemo(() => {
+    const definitions: Array<{ key: string; title: string; statuses: ClassStatus[]; collapsible?: boolean }> = [
+      { key: "teaching", title: "A. Lớp đang giảng dạy", statuses: ["IN_PROGRESS"] },
+      { key: "enrolling", title: "B. Lớp đang tuyển sinh và sắp khai giảng", statuses: ["OPEN"] },
+      { key: "pending", title: "Bản nháp và lớp chờ xử lý", statuses: ["PENDING_APPROVAL", "DRAFT", "NEED_CHANGES"] },
+      { key: "completed", title: "C. Lớp đã hoàn thành", statuses: ["COMPLETED"], collapsible: true },
+      { key: "inactive", title: "D. Lớp đã hủy hoặc không còn hoạt động", statuses: ["CANCELLED", "REJECTED"], collapsible: true },
+    ];
+    return definitions.map((group) => {
+      const items = filteredClasses.filter((cls) => group.statuses.includes(cls.status));
+      if (group.key === "teaching") items.sort((a, b) => (sessionOrder.get(a.id) ?? Number.POSITIVE_INFINITY) - (sessionOrder.get(b.id) ?? Number.POSITIVE_INFINITY));
+      if (group.key === "enrolling") items.sort((a, b) => (a.startDate ? new Date(a.startDate).getTime() : Number.POSITIVE_INFINITY) - (b.startDate ? new Date(b.startDate).getTime() : Number.POSITIVE_INFINITY));
+      return { ...group, items };
+    });
+  }, [filteredClasses, sessionOrder]);
 
   // Statistics summaries
   const stats = useMemo(() => {
@@ -287,7 +330,18 @@ export default function TeacherClassesPage() {
       {/* Class List */}
       {!isLoading && !isError && filteredClasses.length > 0 && (
         <div className="flex flex-col gap-5">
-          {filteredClasses.map((cls: ClassModel) => {
+          {classGroups.map((group) => {
+            if (group.items.length === 0) return null;
+            const expanded = group.key === "completed" ? completedExpanded : group.key === "inactive" ? inactiveExpanded : true;
+            return (
+              <section key={group.key} className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="m-0 text-base font-bold text-slate-800">{group.title} <span className="ml-1 text-xs font-semibold text-slate-400">{group.items.length}</span></h2>
+                  {group.collapsible && <Button type="link" size="small" onClick={() => group.key === "completed" ? setCompletedExpanded((value) => !value) : setInactiveExpanded((value) => !value)}>
+                    {expanded ? "Thu gọn" : "Mở rộng"}
+                  </Button>}
+                </div>
+                {expanded && <div className="flex flex-col gap-4">{group.items.map((cls: ClassModel) => {
             const progressPercent = cls.capacity > 0 
               ? Math.min(100, Math.round((cls.enrolledCount / cls.capacity) * 100))
               : 0;
@@ -391,6 +445,9 @@ export default function TeacherClassesPage() {
                   </div>
                 </div>
               </Card>
+            );
+                })}</div>}
+              </section>
             );
           })}
         </div>

@@ -77,7 +77,8 @@ router.post("/parent/family/requests/:id/respond", forRole("PARENT", "parent.con
 router.delete("/parent/family/links/:id", parent, handle((req) => family.remove(req.user, req.params.id)));
 router.get("/parent/message-contacts", forRole("PARENT", "parent.messaging"), handle((req) => messaging.listParentContacts(req.user.id)));
 router.get("/parent/children/:studentId", parentLearning, handle((req) => family.child(req.user.id, req.params.studentId)));
-router.get("/parent/children/:studentId/schedule", parentLearning, handle((req) => family.childSchedule(req.user.id, req.params.studentId, paging(req))));
+router.get("/parent/children/:studentId/schedule", parentLearning, handle((req) =>
+  family.childSchedule(req.user.id, req.params.studentId, paging(req), new Date(), req.query)));
 router.get("/parent/children/:studentId/progress", parentLearning, handle(async (req) => {
   const legacy = await family.childProgress(req.user.id, req.params.studentId);
   return { ...legacy, learningSummary: await progress.getOverview(req.params.studentId, req.query) };

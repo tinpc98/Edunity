@@ -1,18 +1,19 @@
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, Button, Checkbox, Form, Input, Modal, Segmented, Skeleton } from "antd";
-import { BookOutlined, CheckCircleOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined } from "@ant-design/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../stores/auth.store";
 import { ParentOtpFields, ParentPasswordFields, ParentPhoneError } from "../family/ParentOtpFields";
 import { parentPhoneApi, relationshipLabel, type PendingParentChild } from "../family/parentPhoneApi";
 import type { LoginResponse } from "../../types/auth";
+import BrandLogo from "../../components/branding/BrandLogo";
 
 function PhoneCard({ title, children }: { title: string; children: ReactNode }) {
   return <main className="mx-auto w-full max-w-lg px-4 py-8 sm:py-14">
     <section className="space-y-5 rounded-2xl border border-teal-100 bg-white p-5 shadow-sm sm:p-8">
-      <Link to="/" className="inline-flex items-center gap-2 text-lg font-bold text-teal-800"><BookOutlined /> Edunity</Link>
+      <Link to="/" className="inline-flex items-center"><BrandLogo className="w-36 h-auto" /></Link>
       <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
       {children}
     </section>

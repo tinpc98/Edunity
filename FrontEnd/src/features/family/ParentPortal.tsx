@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Descriptions, Popconfirm, Space, Spin, Typography } from "antd";
+import { Alert, Badge, Button, Card, Descriptions, Popconfirm, Space, Spin, Typography } from "antd";
 import { useEffect, useMemo, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useParams } from "react-router-dom";
@@ -24,11 +24,13 @@ import { usePermissions } from "./permissions";
 import { RefundState } from "./RefundRequestList";
 import AiChatWidget from "../ai-chat/AiChatWidget";
 import { purgeParentLearningCache } from "./parentLearningCache";
+import { useMessageRealtime } from "../messages/MessageRealtimeContext";
 
 export function ParentLayout() {
   const { user, isAuthenticated } = useAuthStore();
   const location = useLocation();
   const { can } = usePermissions();
+  const { unreadTotal } = useMessageRealtime();
   const client = useQueryClient();
   const viewerId = user?.userId;
   const linked = useQuery({
@@ -118,7 +120,7 @@ export function ParentLayout() {
             ? [
                 {
                   key: ROUTES.PARENT.MESSAGES,
-                  icon: <MessageOutlined className="text-[17px]" />,
+                  icon: <Badge count={unreadTotal} overflowCount={99}><MessageOutlined className="text-[17px]" /></Badge>,
                   label: "Hộp thư",
                   path: ROUTES.PARENT.MESSAGES,
                 },
@@ -145,7 +147,7 @@ export function ParentLayout() {
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeChildId, can]);
+  }, [activeChildId, can, unreadTotal]);
 
   if (!isAuthenticated || !user) {
     return <Navigate to={`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`} replace />;

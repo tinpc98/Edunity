@@ -7,6 +7,7 @@ import type {
   MessageListResponse,
   OpenConversationPayload,
   SendMessagePayload,
+  UnreadMessageSummary,
 } from "../types/communication";
 import { adaptConversation, adaptMessage } from "../api/communicationAdapters";
 
@@ -33,6 +34,15 @@ interface BackendMessagePaged {
 }
 
 export const messageService = {
+  async getUnreadSummary(): Promise<UnreadMessageSummary> {
+    return apiClient<UnreadMessageSummary>("/conversations/unread-summary");
+  },
+
+  async markConversationRead(conversationId: string): Promise<UnreadMessageSummary> {
+    const endpoint = "/conversations/" + encodeURIComponent(conversationId) + "/read";
+    return apiClient<UnreadMessageSummary>(endpoint, { method: "POST" });
+  },
+
   /**
    * GET /api/conversations
    * Lists conversations for the current user (Student or Teacher).

@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Skeleton } from "antd";
-import { createBrowserRouter, RouterProvider, Navigate } from "react-router-dom";
+import { createBrowserRouter, RouterProvider, Navigate, Outlet, useNavigate } from "react-router-dom";
 import { ConfigProvider } from "antd";
 import { publicThemeConfig } from "../components/layout/publicTheme";
 import PublicLayout from "../components/layout/PublicLayout";
@@ -17,7 +17,7 @@ import ParentClassDetailPage from "../features/family/ParentClassDetailPage";
 import ParentOverviewPage from "../features/family/ParentOverviewPage";
 import ParentClassesPage from "../features/family/ParentClassesPage";
 import ParentAccountPage from "../features/family/ParentAccountPage";
-import { ParentChildrenPage, ParentChildProgressPage, ParentChildSchedulePage, ParentRefundHistoryPage } from "../features/family/ParentChildrenPage";
+import { ParentChildrenPage, ParentChildProgressPage, ParentChildSchedulePage, ParentRefundHistoryPage, ParentSchedulePage } from "../features/family/ParentChildrenPage";
 import ParentRefundVerificationPage from "../features/family/ParentRefundVerificationPage";
 import AdminFamilyPage, { AdminFamilyDetailPage } from "../features/family/AdminFamilyPage";
 import AdminPermissionsPage from "../features/family/AdminPermissionsPage";
@@ -124,10 +124,25 @@ import VerifierNominationsPage from "../features/verifier/VerifierNominationsPag
 import VerifierCampaignsPage, { VerifierAwardResultsPage } from "../features/verifier/VerifierCampaignsPage";
 import AdminCampaignVerificationResultsPage from "../features/admin/campaigns/AdminCampaignVerificationResultsPage";
 import AdminCampaignAwardPage from "../features/admin/campaigns/AdminCampaignAwardPage";
+import { MessageRealtimeProvider } from "../features/messages/MessageRealtimeProvider";
+import { useAuthStore } from "../stores/auth.store";
 
 const LearningProgressDashboard = lazy(() => import("../features/learning/LearningProgressDashboard"));
 
+function MessageRealtimeRouteRoot() {
+  const navigate = useNavigate();
+  const userId = useAuthStore((state) => state.user?.userId || (state.user as any)?.id || null);
+  return (
+    <MessageRealtimeProvider key={userId || "anonymous"} navigate={(path) => navigate(path)}>
+      <Outlet />
+    </MessageRealtimeProvider>
+  );
+}
+
 const router = createBrowserRouter([
+  {
+    element: <MessageRealtimeRouteRoot />,
+    children: [
   {
     element: <PublicLayout />,
     errorElement: <RouteErrorBoundary />,
@@ -601,7 +616,7 @@ const router = createBrowserRouter([
     { index: true, element: <ParentOverviewPage /> },
     { path: "children", element: <ParentChildrenPage /> },
     { path: "classes", element: <PermissionGate permission="parent.children"><ParentClassesPage /></PermissionGate> },
-    { path: "schedule", element: <PermissionGate permission="parent.children"><ParentChildrenPage /></PermissionGate> },
+    { path: "schedule", element: <PermissionGate permission="parent.children"><ParentSchedulePage /></PermissionGate> },
     { path: "account", element: <ParentAccountPage /> },
     { path: "children/:studentId", element: <PermissionGate permission="parent.children"><ParentChildrenPage /></PermissionGate> },
     { path: "children/:studentId/classes/:classId", element: <PermissionGate permission="parent.children"><ParentClassDetailPage /></PermissionGate> },
@@ -700,6 +715,8 @@ const router = createBrowserRouter([
   {
     path: "*",
     element: <NotFoundPage />,
+  },
+    ],
   },
 ]);
 

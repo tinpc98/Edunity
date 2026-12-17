@@ -328,35 +328,44 @@ describe("TASK G0-02: Mongoose Schema Inventory & Validation", () => {
       expect(reviewPaths).not.toContain("sessionId");
     });
 
-    test("G0-02.3.2: Review has unique index on enrollmentId (1 review per enrollment)", async () => {
+    test("G0-02.3.2: Review uniqueness is per reviewer, student and class", async () => {
       const studentId = new mongoose.Types.ObjectId();
+      const parentId = new mongoose.Types.ObjectId();
       const teacherId = new mongoose.Types.ObjectId();
       const classId = new mongoose.Types.ObjectId();
       const enrollmentId = new mongoose.Types.ObjectId();
+      const uniqueReviewIndex = models.Review.schema.indexes().find(([fields, options]) =>
+        fields.reviewerId === 1 && fields.studentId === 1 && fields.classId === 1 && options.unique === true);
+      expect(uniqueReviewIndex?.[1].partialFilterExpression).toEqual({ reviewerId: { $type: "objectId" } });
 
       await models.Review.create({
         enrollmentId,
         studentId,
+        reviewerId: studentId,
+        reviewerRole: "STUDENT",
         teacherId,
         classId,
         rating: 5,
         comment: "Lớp học rất tốt!",
       });
 
-      // Attempt duplicate review for the same enrollment
+      // A linked parent can independently review the same child's completed class.
+      await models.Review.create({ enrollmentId, studentId, reviewerId: parentId, reviewerRole: "PARENT", teacherId, classId, rating: 4 });
       await expect(
         models.Review.create({
           enrollmentId,
           studentId,
+          reviewerId: parentId,
+          reviewerRole: "PARENT",
           teacherId,
           classId,
           rating: 4,
-          comment: "Thử review lần 2",
+          comment: "Đánh giá trùng từ cùng người gửi",
         })
       ).rejects.toThrow(/E11000.*duplicate key/);
     });
 
-    test("G0-02.3.3: reviewService.createReview enforces Session completed prerequisite (Gatekeeper check)", async () => {
+    test("G0-02.3.3: reviewService.createReview requires the class program to be complete", async () => {
       const teacher = await models.User.create({
         email: "teacher_rev@test.com",
         passwordHash: "hash",
@@ -424,6 +433,7 @@ describe("TASK G0-02: Mongoose Schema Inventory & Validation", () => {
 
       // Now complete the session
       await models.Session.updateOne({ classId: cls._id }, { $set: { status: "COMPLETED" } });
+      await models.Class.updateOne({ _id: cls._id }, { $set: { status: "COMPLETED" } });
 
       // Review should now succeed
       const res = await createReview(student._id, cls._id, { rating: 5, comment: "Đã học và hài lòng" });

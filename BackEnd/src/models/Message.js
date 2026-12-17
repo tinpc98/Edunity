@@ -8,6 +8,7 @@ const messageSchema = new Schema(
     conversationId: { type: Schema.Types.ObjectId, ref: "Conversation", required: true },
     senderId: { type: Schema.Types.ObjectId, ref: "User", required: true }, // = createdBy, không cần field riêng
     content: { type: String, required: true },
+    readBy: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [] },
 
     // LMS-13: moderation metadata preserves original content in DB while hiding it from members
     moderationStatus: { type: String, enum: MESSAGE_MODERATION_STATUSES, default: "VISIBLE" },
@@ -24,5 +25,6 @@ messageSchema.plugin(softDeletePlugin);
 
 messageSchema.index({ conversationId: 1, createdAt: 1 });
 messageSchema.index({ conversationId: 1, moderationStatus: 1, createdAt: -1 });
+messageSchema.index({ conversationId: 1, senderId: 1, isDeleted: 1, readBy: 1 });
 
 module.exports = mongoose.model("Message", messageSchema);

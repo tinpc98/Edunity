@@ -350,3 +350,68 @@ test("terminal mode delivers login OTP privately and only activates a registered
   }
   expect(await models.ParentContact.exists({ phoneHash: otp.phoneHash(unknown) })).toBeNull();
 });
+
+test("a student without a school grade can register, sign in, and enroll in an eligible class", async () => {
+  const signup = await register("Student Without Grade", "+84987000991", {
+    schoolGrade: undefined,
+  }).expect(201);
+  const student = await models.User.findById(signup.body.data.userId).orFail();
+  expect(student.studentProfile.schoolGrade).toBeUndefined();
+
+  const session = await post("/auth/login", {
+    email: student.email,
+    password,
+  }).expect(200);
+
+  const admin = await models.User.create({
+    email: "fix19-class-admin@example.test",
+    passwordHash: "fixture-hash",
+    role: "ADMIN",
+  });
+  const teacher = await models.User.create({
+    email: "fix19-class-teacher@example.test",
+    passwordHash: "fixture-hash",
+    role: "TEACHER",
+    teacherProfile: { fullName: "Fix 19 Teacher" },
+  });
+  const category = await models.Category.create({
+    name: "Fix 19 Category",
+    slug: "fix-19-category",
+    createdBy: admin._id,
+  });
+  const subject = await models.Subject.create({
+    name: "Fix 19 Subject",
+    slug: "fix-19-subject",
+    categoryId: category._id,
+    categoryName: category.name,
+    createdBy: admin._id,
+  });
+  const course = await models.Course.create({
+    title: "Fix 19 Course",
+    slug: "fix-19-course",
+    categoryId: category._id,
+    categoryName: category.name,
+    subjectId: subject._id,
+    subjectName: subject.name,
+    createdBy: admin._id,
+  });
+  const cls = await models.Class.create({
+    courseId: course._id,
+    courseTitle: course.title,
+    teacherId: teacher._id,
+    teacherName: teacher.teacherProfile.fullName,
+    categoryId: category._id,
+    subjectId: subject._id,
+    className: "Fix 19 Open Class",
+    classType: "FREE",
+    price: 0,
+    capacity: 10,
+    status: "OPEN",
+  });
+
+  const enrollment = await post(`/classes/${cls._id}/enrollments`, {})
+    .set(access(session))
+    .expect(201);
+  expect(enrollment.body.data.enrollmentStatus).toBe("CONFIRMED");
+  expect(enrollment.body.data.paymentSource).toBe("FREE");
+});

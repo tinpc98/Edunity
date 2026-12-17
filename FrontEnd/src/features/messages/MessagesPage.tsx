@@ -10,6 +10,7 @@ import {
   Tooltip,
   Modal,
   App as AntdApp,
+  Badge,
 } from "antd";
 import {
   SendOutlined,
@@ -30,6 +31,7 @@ import { enrollmentService, enrollmentKeys } from "../../services/enrollment.ser
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import type { ApiConversationParticipant, ConversationItem, MessageItem, OpenConversationPayload } from "../../types/communication";
 import { familyApi, familyKeys } from "../family/familyApi";
+import { useMessageRealtime } from "./MessageRealtimeContext";
 
 const { TextArea } = Input;
 const participantRoles: Record<ApiConversationParticipant["role"], string> = {
@@ -46,6 +48,7 @@ export const MessagesPage: React.FC = () => {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { setActiveConversation, unreadByConversation } = useMessageRealtime();
 
   // Old /messages links: Students and Teachers read messages inside their own layout (with sidebar)
   const ownMessagesRoute =
@@ -66,11 +69,10 @@ export const MessagesPage: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
-  // 1. Fetch Conversations list (poll every 10 seconds for new messages)
+  // 1. Fetch conversations. Realtime updates come from the app-wide event stream.
   const { data: convData, isLoading: isLoadingConvs, isError: conversationsFailed, refetch: retryConversations } = useQuery({
     queryKey: [...messageKeys.conversations(), currentUserId],
     queryFn: () => messageService.listMyConversations({ page: 1, pageSize: 50 }),
-    refetchInterval: 10000,
   });
 
   const conversations = convData?.items || [];
@@ -148,7 +150,7 @@ export const MessagesPage: React.FC = () => {
   });
   const activeConversation = listedConversation ?? conversationDetail.data;
 
-  // 2. Fetch Messages for active conversation (poll every 5 seconds)
+  // 2. Fetch messages for the selected conversation; incoming events update this cache.
   const {
     data: messagesData,
     isLoading: isLoadingMessages,
@@ -159,10 +161,18 @@ export const MessagesPage: React.FC = () => {
         ? messageService.listMessages(selectedConversationId, { limit: 50 })
         : Promise.resolve({ items: [], hasMore: false, nextBefore: null }),
     enabled: Boolean(activeConversation),
-    refetchInterval: selectedConversationId ? 5000 : false,
   });
 
   const messages: MessageItem[] = messagesData?.items || [];
+
+  useEffect(() => {
+    const canMarkRead = Boolean(
+      selectedConversationId && activeConversation && !isLoadingMessages && messagesData,
+    );
+    setActiveConversation(canMarkRead ? selectedConversationId : null);
+  }, [activeConversation, isLoadingMessages, messagesData, selectedConversationId, setActiveConversation]);
+
+  useEffect(() => () => setActiveConversation(null), [setActiveConversation]);
 
   // Scroll to bottom when messages update
   useEffect(() => {
@@ -373,6 +383,7 @@ export const MessagesPage: React.FC = () => {
                       <p className="text-xs text-slate-500 truncate mt-1">
                         {c.lastMessagePreview || "Chưa có tin nhắn"}
                       </p>
+                      <Badge count={unreadByConversation[c.id] ?? c.unreadCount} overflowCount={99} />
                     </div>
                   </button>
                 );

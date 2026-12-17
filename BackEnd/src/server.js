@@ -21,6 +21,7 @@ const { startMaintenanceJob, stopFinancialOutboxWorker } = require("./jobs/maint
 const { startAiJobs } = require("./jobs/aiJobs");
 const { startParentNotificationJobs } = require("./jobs/parentNotificationJobs");
 const { startAssessmentAutoSubmitJob } = require("./jobs/assessmentAutoSubmitJob");
+const messageRealtime = require("./services/messageRealtimeService");
 
 const PORT = process.env.PORT || 3000;
 
@@ -55,6 +56,7 @@ const startServer = async () => {
 
   const handleShutdown = () => {
     stopFinancialOutboxWorker();
+    messageRealtime.closeAll();
     server.close(() => {
       process.exit(0);
     });

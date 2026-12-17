@@ -76,6 +76,7 @@ export interface ApiConversation {
   participant: ApiConversationParticipant | null;
   lastMessagePreview: string | null;
   lastMessageAt: string | null;
+  unreadCount?: number;
   createdAt: string;
 }
 
@@ -87,7 +88,13 @@ export interface ConversationItem {
   participant: ApiConversationParticipant | null;
   lastMessagePreview: string | null;
   lastMessageAt: string | null;
+  unreadCount: number;
   createdAt: string;
+}
+
+export interface UnreadMessageSummary {
+  total: number;
+  conversations: Record<string, number>;
 }
 
 export interface ApiMessage {
@@ -138,6 +145,13 @@ export interface ApiReview {
   _id: string;
   rating: number;
   comment?: string;
+  reviewerRole?: "STUDENT" | "PARENT";
+  ratingDetails?: {
+    teachingQuality?: number;
+    teachingMethod?: number;
+    attitudeSupport?: number;
+    overallSatisfaction?: number;
+  };
   classId?: string | null;
   className?: string | null;
   student?: ApiReviewStudent;
@@ -152,6 +166,8 @@ export interface ReviewItem {
   classId: string | null;
   className: string | null;
   student: ApiReviewStudent;
+  reviewerRole?: "STUDENT" | "PARENT";
+  ratingDetails?: ApiReview["ratingDetails"];
   createdAt: string;
 }
 
@@ -166,8 +182,12 @@ export interface ReviewListResponse {
 }
 
 export interface CreateReviewPayload {
-  rating: number;
+  teachingQuality: number;
+  teachingMethod: number;
+  attitudeSupport: number;
+  overallSatisfaction: number;
   comment?: string;
+  studentId?: string;
 }
 
 // Admin Moderation Review Types

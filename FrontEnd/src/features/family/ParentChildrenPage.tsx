@@ -15,8 +15,8 @@ import { useAuthStore } from "../../stores/auth.store";
 import { formatVND } from "../../types/payment";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import {
-  familyApi, familyKeys, time, verificationLabels, type ChildClass, type ChildRefundAction,
-  type ChildSession, type LinkItem, type RefundAction, type ChildCancellationChoiceItem,
+  familyApi, familyKeys, time, verificationLabels, type ChildRefundAction,
+  type LinkItem, type RefundAction, type ChildCancellationChoiceItem,
 } from "./familyApi";
 import { ServerSyncedCountdown } from "../student/enrollments/StudentCancellationChoiceModal";
 import { usePermissions } from "./permissions";
@@ -25,6 +25,8 @@ import RefundRequestList, { RefundState } from "./RefundRequestList";
 import ParentJoinFamilyModal from "./ParentJoinFamilyModal";
 import { purgeParentLearningCache } from "./parentLearningCache";
 import ParentChildDashboard from "./ParentChildDashboard";
+import ScheduleCalendar, { type ScheduleCalendarSession } from "../student/schedule/ScheduleCalendar";
+import { getVietnamDayRange, getVietnamWeekRange } from "../student/schedule/scheduleDateUtils";
 
 const LearningProgressDashboard = lazy(() => import("../learning/LearningProgressDashboard"));
 
@@ -32,7 +34,6 @@ const childUrl = (id: string, path: string = ROUTES.PARENT.CHILD) => path.replac
 const refundUrl = (id: string) => ROUTES.PARENT.REFUND.replace(":requestId", encodeURIComponent(id));
 const missingChild = (error: unknown) => error instanceof FetchError && error.status === 404;
 const childName = (name?: string) => name?.trim() || "Chưa cập nhật họ tên";
-const className = (cls: Pick<ChildClass, "className" | "courseTitle">) => cls.className?.trim() || cls.courseTitle?.trim() || "Lớp học";
 const pageSize = 20;
 const panelClass = "min-w-0 border-teal-100 shadow-sm";
 const primaryLink = "inline-flex min-h-9 items-center justify-center rounded-lg bg-teal-700 px-3 py-2 text-center text-sm font-semibold text-white hover:bg-teal-800 hover:text-white focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-teal-700";
@@ -312,8 +313,6 @@ function RefundActionRow({ item, studentId, studentName }: { item: ChildRefundAc
 }
 
 const vietnam = "Asia/Ho_Chi_Minh";
-const calendarDay = new Intl.DateTimeFormat("vi-VN", { timeZone: vietnam, weekday: "long", day: "numeric", month: "numeric" });
-const calendarKey = new Intl.DateTimeFormat("en-CA", { timeZone: vietnam, year: "numeric", month: "numeric", day: "numeric" });
 const clock = new Intl.DateTimeFormat("vi-VN", { timeZone: vietnam, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const localDate = new Intl.DateTimeFormat("vi-VN", { timeZone: vietnam, day: "2-digit", month: "2-digit", year: "numeric" });
 
@@ -335,36 +334,6 @@ function SectionTitle({ icon, children }: { icon?: ReactNode; children: string }
     {icon && <span aria-hidden="true" className="flex shrink-0 items-center text-teal-700">{icon}</span>}{children}
   </h2>;
 }
-
-function ScheduleRows({ sessions }: { sessions: ChildSession[] }) {
-  if (!sessions.length) return <p className="m-0 text-slate-600">Chưa có buổi học sắp tới</p>;
-  const days = new Map<string, ChildSession[]>();
-  for (const lesson of sessions) {
-    const day = calendarKey.format(new Date(lesson.startDatetime));
-    const list = days.get(day) || [];
-    list.push(lesson);
-    days.set(day, list);
-  }
-  return <div className="space-y-4">
-    {[...days.entries()].map(([day, lessons]) => <section key={day}>
-      <h3 className="m-0 mb-1 rounded-md bg-teal-50 px-2.5 py-1.5 text-sm font-semibold text-teal-900">
-        {calendarDay.format(new Date(lessons[0].startDatetime))}
-      </h3>
-      <ul className="m-0 list-none divide-y divide-teal-50 p-0">
-        {lessons.map((lesson) => <li key={lesson._id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-2.5 py-2">
-          <time className="shrink-0 text-sm font-semibold tabular-nums text-teal-800" dateTime={lesson.startDatetime}>
-            {clock.format(new Date(lesson.startDatetime))}–{clock.format(new Date(lesson.endDatetime))}
-          </time>
-          <span className="min-w-0 flex-1 basis-28 break-words font-medium text-slate-900">
-            {className(lesson)}{lesson.sessionNumber ? ` · Buổi ${lesson.sessionNumber}` : ""}
-          </span>
-        </li>)}
-      </ul>
-    </section>)}
-  </div>;
-}
-
-
 
 function Paging({ page, total, onChange }: { page: number; total: number; onChange: (page: number) => void }) {
   return total <= pageSize ? null : <Pagination className="mt-3" size="small" current={page} total={total} pageSize={pageSize}
@@ -501,24 +470,115 @@ export function ParentChildSchedulePage() {
   return <FullSchedule key={studentId} studentId={studentId!} />;
 }
 
+export function ParentSchedulePage() {
+  const userId = useAuthStore((state) => state.user?.userId);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [baseDate, setBaseDate] = useState(() => new Date());
+  const [viewMode, setViewMode] = useState<"TODAY" | "WEEK">("WEEK");
+  const range = viewMode === "TODAY" ? getVietnamDayRange(new Date()) : getVietnamWeekRange(baseDate);
+  const rangeStart = "start" in range ? range.start : range.monday;
+  const rangeEnd = "end" in range ? range.end : range.sunday;
+  const linksQuery = useQuery({
+    queryKey: [...familyKeys, userId, "parent"],
+    queryFn: familyApi.parentLinks,
+    enabled: Boolean(userId),
+    retry: false,
+    refetchInterval: 10_000,
+  });
+  const linkedStudents = (linksQuery.data ?? []).filter((item) => item.status === "LINKED" && item.student);
+  const requestedStudentId = searchParams.get("studentId");
+  const activeStudent = linkedStudents.find((item) => item.student!.id === requestedStudentId)?.student
+    ?? linkedStudents[0]?.student;
+  const scheduleQuery = useQuery({
+    queryKey: [...familyKeys, userId, "child-schedule", activeStudent?.id, 1, 100, rangeStart.toISOString(), rangeEnd.toISOString()],
+    queryFn: () => familyApi.childSchedule(activeStudent!.id, 1, 100, { from: rangeStart.toISOString(), to: rangeEnd.toISOString() }),
+    enabled: Boolean(activeStudent?.id),
+    retry: false,
+    refetchInterval: 10_000,
+  });
+  const navigate = useNavigate();
+
+  if (linksQuery.isPending) return <Card loading className={panelClass} />;
+  if (linksQuery.isError) return <LoadError error={linksQuery.error} fallback="Không tải được danh sách con đã liên kết." retry={() => void linksQuery.refetch()} />;
+  if (!activeStudent) return <Card className={panelClass} title="Lịch học"><div className="py-5 text-center text-sm text-slate-500">Chưa có học sinh nào được liên kết.</div></Card>;
+  if (missingChild(scheduleQuery.error)) return <ReturnToLinkedChildren studentId={activeStudent.id} />;
+
+  const sessions: ScheduleCalendarSession[] = (scheduleQuery.data?.items ?? []).map((item) => ({
+    id: item._id,
+    classId: item.classId,
+    className: item.className,
+    title: item.title,
+    startDatetime: item.startDatetime,
+    endDatetime: item.endDatetime,
+    status: item.status,
+    sessionNumber: item.sessionNumber ?? undefined,
+  }));
+
+  return (
+    <div className="mx-auto w-full max-w-6xl min-w-0 space-y-4 overflow-x-hidden">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <Typography.Title level={2} className="!mb-1">Lịch học</Typography.Title>
+          <Typography.Text type="secondary">Lịch của {childName(activeStudent.fullName)}</Typography.Text>
+        </div>
+        <Select
+          aria-label="Chọn con để xem lịch học"
+          value={activeStudent.id}
+          className="min-w-48"
+          options={linkedStudents.map((item) => ({ value: item.student!.id, label: childName(item.student!.fullName) }))}
+          onChange={(studentId) => setSearchParams({ studentId }, { replace: true })}
+        />
+      </div>
+      {scheduleQuery.isError && !missingChild(scheduleQuery.error) && <LoadError error={scheduleQuery.error} fallback="Không tải được lịch của con." retry={() => void scheduleQuery.refetch()} />}
+      {!scheduleQuery.isError && <ScheduleCalendar
+        sessions={sessions}
+        loading={scheduleQuery.isPending}
+        title={`Lịch học của ${childName(activeStudent.fullName)}`}
+        emptyDescription="Không có buổi học trong khoảng thời gian đang chọn."
+        baseDate={baseDate}
+        onBaseDateChange={setBaseDate}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        onOpenSession={(session) => navigate(`${ROUTES.PARENT.CHILD_CLASS_DETAIL
+          .replace(":studentId", encodeURIComponent(activeStudent.id))
+          .replace(":classId", encodeURIComponent(session.classId))}/sessions/${encodeURIComponent(session.id)}`)}
+      />}
+    </div>
+  );
+}
+
 function FullSchedule({ studentId }: { studentId: string }) {
   const userId = useAuthStore((state) => state.user?.userId);
-  const [page, setPage] = useState(1);
-  const query = useQuery({ queryKey: [...familyKeys, userId, "child-schedule", studentId, page],
-    queryFn: () => familyApi.childSchedule(studentId, page), retry: false, refetchInterval: 10_000 });
+  const navigate = useNavigate();
+  const [baseDate, setBaseDate] = useState(() => new Date());
+  const [viewMode, setViewMode] = useState<"TODAY" | "WEEK">("WEEK");
+  const range = viewMode === "TODAY" ? getVietnamDayRange(new Date()) : getVietnamWeekRange(baseDate);
+  const rangeStart = "start" in range ? range.start : range.monday;
+  const rangeEnd = "end" in range ? range.end : range.sunday;
+  const query = useQuery({ queryKey: [...familyKeys, userId, "child-schedule", studentId, 1, 100, rangeStart.toISOString(), rangeEnd.toISOString()],
+    queryFn: () => familyApi.childSchedule(studentId, 1, 100, { from: rangeStart.toISOString(), to: rangeEnd.toISOString() }), retry: false, refetchInterval: 10_000 });
   if (missingChild(query.error)) return <ReturnToLinkedChildren studentId={studentId} />;
-  return <div className="mx-auto max-w-3xl space-y-4">
+  if (query.isError) return <div className="mx-auto w-full max-w-6xl space-y-4"><BackToChild studentId={studentId} /><LoadError error={query.error} fallback="Không tải được lịch của con." retry={() => void query.refetch()} /></div>;
+  const sessions: ScheduleCalendarSession[] = (query.data?.items ?? []).map((item) => ({
+    id: item._id, classId: item.classId, className: item.className, title: item.title,
+    startDatetime: item.startDatetime, endDatetime: item.endDatetime, status: item.status,
+    sessionNumber: item.sessionNumber ?? undefined,
+  }));
+  return <div className="mx-auto w-full max-w-6xl min-w-0 space-y-4 overflow-x-hidden">
     <BackToChild studentId={studentId} />
-    <div>
-      <Typography.Title level={2} className="!mb-1">Lịch học sắp tới</Typography.Title>
-      {query.isSuccess && <Typography.Text>{childName(query.data.student.fullName)}</Typography.Text>}
-    </div>
-    {query.isError && <LoadError error={query.error} fallback="Không tải được lịch của con." retry={() => void query.refetch()} />}
-    {query.isPending && <Card loading className={panelClass} />}
-    {query.isSuccess && <Card className={panelClass}>
-      <ScheduleRows sessions={query.data.items} />
-      <Paging page={query.data.page} total={query.data.total} onChange={setPage} />
-    </Card>}
+    <ScheduleCalendar
+      sessions={sessions}
+      loading={query.isPending}
+      title={`Lịch học của ${query.data?.student.fullName ? childName(query.data.student.fullName) : "con"}`}
+      emptyDescription="Không có buổi học trong khoảng thời gian đang chọn."
+      baseDate={baseDate}
+      onBaseDateChange={setBaseDate}
+      viewMode={viewMode}
+      onViewModeChange={setViewMode}
+      onOpenSession={(session) => navigate(`${ROUTES.PARENT.CHILD_CLASS_DETAIL
+        .replace(":studentId", encodeURIComponent(studentId))
+        .replace(":classId", encodeURIComponent(session.classId))}/sessions/${encodeURIComponent(session.id)}`)}
+    />
   </div>;
 }
 

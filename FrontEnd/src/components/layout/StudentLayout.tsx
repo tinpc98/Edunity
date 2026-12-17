@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
-import { Avatar, Dropdown, App as AntdApp, ConfigProvider } from "antd";
+import { Avatar, Dropdown, App as AntdApp, ConfigProvider, Badge, Button } from "antd";
 import type { MenuProps } from "antd";
 import {
   BookOutlined,
@@ -17,15 +17,17 @@ import { useAuthStore } from "../../stores/auth.store";
 import { logoutUser } from "../../services/auth.service";
 import { ROUTES } from "../../routes/routePaths";
 import { publicThemeConfig } from "./publicTheme";
-import { LOGO_URL } from "../../data/homeData";
+import BrandLogo from "../branding/BrandLogo";
 import { NotificationPopover } from "../../features/notifications/components/NotificationPopover";
 import AiChatWidget from "../../features/ai-chat/AiChatWidget";
+import { useMessageRealtime } from "../../features/messages/MessageRealtimeContext";
 
 export default function StudentLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { notification } = AntdApp.useApp();
   const { user, isAuthenticated, logout } = useAuthStore();
+  const { unreadTotal } = useMessageRealtime();
   // Set while logging out so the guard below does not bounce the user to /login
   const isLoggingOut = useRef(false);
 
@@ -103,15 +105,7 @@ export default function StudentLayout() {
           {/* Logo */}
           <div className="pb-4 border-b border-slate-100">
             <Link to={ROUTES.HOME} className="flex items-center gap-3">
-              <img src={LOGO_URL} alt="Edunity" className="h-8 w-auto object-contain" />
-              <div className="flex flex-col">
-                <span className="text-lg font-black tracking-tight text-teal-900 leading-none">
-                  Edunity
-                </span>
-                <span className="text-[8px] font-bold text-teal-600 tracking-wider uppercase mt-1">
-                  Học Trực Tuyến Live
-                </span>
-              </div>
+              <BrandLogo className="w-36 h-auto object-contain" />
             </Link>
           </div>
 
@@ -166,7 +160,7 @@ export default function StudentLayout() {
                   : "text-slate-600 hover:text-teal-600 hover:bg-slate-50"
               }`}
             >
-              <MessageOutlined className="text-sm" />
+              <Badge count={unreadTotal} overflowCount={99}><MessageOutlined className="text-sm" /></Badge>
               <span>Tin nhắn</span>
             </Link>
           </div>
@@ -286,6 +280,13 @@ export default function StudentLayout() {
             <ConfigProvider theme={publicThemeConfig}>
               <NotificationPopover />
             </ConfigProvider>
+
+            <Button
+              type="text"
+              aria-label="Tin nhắn"
+              onClick={() => navigate(ROUTES.STUDENT.MESSAGES)}
+              icon={<Badge count={unreadTotal} overflowCount={99}><MessageOutlined /></Badge>}
+            />
 
             <div className="h-4 w-px bg-slate-200" />
 

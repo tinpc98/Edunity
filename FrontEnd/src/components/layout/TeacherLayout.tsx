@@ -1,11 +1,12 @@
 import { useMemo } from "react";
-import { ConfigProvider, Tooltip } from "antd";
+import { Badge, ConfigProvider, Tooltip } from "antd";
 import { Outlet, Link } from "react-router-dom";
 import { useAuthStore } from "../../stores/auth.store";
 import DashboardShell from "../dashboard/DashboardShell";
 import { adminThemeConfig } from "./admin/adminTheme";
 import { ROUTES } from "../../routes/routePaths";
 import AiChatWidget from "../../features/ai-chat/AiChatWidget";
+import { useMessageRealtime } from "../../features/messages/MessageRealtimeContext";
 import {
   getVerificationGuidanceMessage,
   useTeacherVerification,
@@ -24,6 +25,7 @@ import {
 
 export default function TeacherLayout() {
   const { user } = useAuthStore();
+  const { unreadTotal } = useMessageRealtime();
   const { isVerified, verificationStatus } = useTeacherVerification();
   const lockTooltip = getVerificationGuidanceMessage(verificationStatus);
 
@@ -84,7 +86,7 @@ export default function TeacherLayout() {
         children: [
           {
             key: ROUTES.TEACHER.MESSAGES,
-            icon: <MessageOutlined className="text-[18px]" />,
+            icon: <Badge count={unreadTotal} overflowCount={99}><MessageOutlined className="text-[18px]" /></Badge>,
             label: <Link to={ROUTES.TEACHER.MESSAGES}>Tin nhắn</Link>,
           },
           {
@@ -117,7 +119,7 @@ export default function TeacherLayout() {
         ],
       },
     ];
-  }, [isVerified, lockTooltip]);
+  }, [isVerified, lockTooltip, unreadTotal]);
 
   return (
     // Same antd theme (font, sizes, component tokens) as the Admin area

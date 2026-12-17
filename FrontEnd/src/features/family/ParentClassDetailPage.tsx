@@ -28,6 +28,7 @@ import { progressApi } from "../learning/progressApi";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import { familyApi, familyKeys } from "./familyApi";
 import { formatSessionHeading, partitionSessionEntities } from "../teacher/classes/detail/sessionListHelpers";
+import ReviewAction from "../reviews/components/ReviewAction";
 
 const TAB_KEYS = ["classes", "assignments", "assessments", "gradebook", "attendance", "evaluations", "final-review", "progress"] as const;
 
@@ -183,6 +184,10 @@ export default function ParentClassDetailPage() {
           </div>
         </div>
       </div>
+
+      {cls?.status === "COMPLETED" && (
+        <ReviewAction classId={classId} className={className} studentId={studentId} eligible />
+      )}
 
       {/* 7 Read-only Tabs */}
       <Tabs

@@ -8,6 +8,7 @@
     "test": "jest",
     "demo:otp": "node scripts/familyOtpDemo.js",
     "migrate:parent-phone": "node scripts/migrateParentPhoneIndex.js",
+    "migrate:review-reviewer": "node scripts/migrateReviewReviewerIndex.js",
     "demo:parent-phone": "node scripts/seedParentPhoneDemo.js",
     "verify:locations": "node src/scripts/verifyAdministrativeDivisions.js",
     "seed": "node scripts/seedAcademicIdempotent.js",

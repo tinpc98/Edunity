@@ -12,6 +12,8 @@ const { getParentDisplayName } = require("../utils/userProfile");
 const { notify } = require("./notificationService");
 const { audit } = require("./auditService");
 const refundVerification = require("./familyRefundVerificationService");
+const { parseDateTimeInZone } = require("../utils/timezone");
+const { validationError } = require("../utils/http");
 
 const lifetime = 10 * 60_000;
 const sevenDays = 7 * 24 * 60 * 60_000;
@@ -583,6 +585,43 @@ async function upcomingSessions(studentId, classes, now) {
   return sessions;
 }
 
+async function sessionsInRange(studentId, classes, range) {
+  const classesById = new Map(classes.map((cls) => [String(cls._id), cls]));
+  if (!classesById.size) return [];
+  const from = range.from ? parseDateTimeInZone(range.from, "from", "Asia/Ho_Chi_Minh") : null;
+  const to = range.to ? parseDateTimeInZone(range.to, "to", "Asia/Ho_Chi_Minh") : null;
+  if (from && to && from > to) throw validationError("from must be before or equal to to");
+  const startDatetime = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
+  const candidates = await Session.find({
+    classId: { $in: [...classesById.keys()] },
+    startDatetime,
+    isDemo: { $ne: true },
+    lifecycleState: { $nin: ["RESCHEDULED"] },
+    "rescheduleMetadata.rescheduledToSessionId": null,
+  }).select("classId title sessionNumber startDatetime endDatetime status scheduleVersion scheduleSource")
+    .sort({ startDatetime: 1, sessionNumber: -1, _id: 1 }).lean();
+  const makeupIds = candidates.filter(({ scheduleSource }) => scheduleSource === "MAKEUP").map(({ _id }) => _id);
+  const leaveIds = makeupIds.length ? await ScheduleRefundRequest.distinct("effectiveSessionId", {
+    studentId, status: "APPROVED", effectiveSessionId: { $in: makeupIds },
+  }) : [];
+  const leaves = new Set(leaveIds.map(String));
+  const seenSlots = new Set();
+  const seenNumbers = new Set();
+  const sessions = [];
+  for (const { scheduleVersion, ...lesson } of candidates) {
+    const cls = classesById.get(String(lesson.classId));
+    if (!cls || (cls.enrolledAt && lesson.startDatetime < cls.enrolledAt) ||
+      (scheduleVersion > 0 && scheduleVersion !== cls.enrollmentScheduleVersion) || leaves.has(String(lesson._id))) continue;
+    const slot = `${lesson.classId}:${+lesson.startDatetime}:${+lesson.endDatetime}`;
+    const number = lesson.sessionNumber > 0 ? `${lesson.classId}:${lesson.sessionNumber}` : null;
+    if (seenSlots.has(slot) || (number && seenNumbers.has(number))) continue;
+    seenSlots.add(slot);
+    if (number) seenNumbers.add(number);
+    sessions.push({ ...lesson, className: cls.className, courseTitle: cls.courseTitle });
+  }
+  return sessions;
+}
+
 async function child(parentId, studentId, now = new Date()) {
   const link = await assertLinkedChild(parentId, studentId);
   const classes = await childClasses(studentId);
@@ -621,9 +660,12 @@ async function childProgress(parentId, studentId, now = new Date()) {
   return { student: safeProfile(link.studentId, "STUDENT"), classes: [...progress.values()] };
 }
 
-async function childSchedule(parentId, studentId, paging, now = new Date()) {
+async function childSchedule(parentId, studentId, paging, now = new Date(), range = {}) {
   const link = await assertLinkedChild(parentId, studentId);
-  const sessions = await upcomingSessions(studentId, await childClasses(studentId), now);
+  const classes = await childClasses(studentId);
+  const sessions = range.from || range.to
+    ? await sessionsInRange(studentId, classes, range)
+    : await upcomingSessions(studentId, classes, now);
   return { student: safeProfile(link.studentId, "STUDENT"), ...pageChildItems(sessions, paging) };
 }
 

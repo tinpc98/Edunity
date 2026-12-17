@@ -30,9 +30,12 @@ const messaging = [authMiddleware, (req, res, next) => {
   if (req.user.role === "VERIFIER") return schoolMessaging(req, res, next);
   return next();
 }];
+router.get("/messages/events", messaging, controller.streamMessageEvents);
+router.get("/conversations/unread-summary", messaging, controller.getUnreadMessageSummary);
 router.get("/conversations", messaging, controller.listMyConversations);
 router.post("/conversations", messaging, controller.openConversation);
 router.post("/conversations/school-support", messaging, requireRole("VERIFIER"), controller.openSchoolSupport);
+router.post("/conversations/:id/read", messaging, controller.markConversationMessagesRead);
 router.get("/conversations/:id", messaging, controller.getConversation);
 router.get("/conversations/:id/messages", messaging, controller.listMessages);
 router.post("/conversations/:id/messages", messaging, rateLimit.messages, controller.sendMessage);

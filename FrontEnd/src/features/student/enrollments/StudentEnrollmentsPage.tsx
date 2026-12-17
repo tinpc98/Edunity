@@ -22,11 +22,10 @@ import {
   UserOutlined,
   CalendarOutlined,
   ArrowRightOutlined,
-  StarFilled,
   SwapOutlined,
   RollbackOutlined,
 } from "@ant-design/icons";
-import { CreateReviewModal } from "../../reviews/components/CreateReviewModal";
+import ReviewAction from "../../reviews/components/ReviewAction";
 import StudentScheduleConfirmations from "./StudentScheduleConfirmations";
 import StudentSessionChanges from "../../family/StudentSessionChanges";
 import {
@@ -84,7 +83,6 @@ export default function StudentEnrollmentsPage() {
 
   const [activeTab, setActiveTab] = useState<StatusTab>("ALL");
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [reviewTarget, setReviewTarget] = useState<{ classId: string; className: string } | null>(null);
   const [choiceModal, setChoiceModal] = useState<{ enrollmentId: string; mode: "TRANSFER" | "REFUND" } | null>(null);
   const [fallbackNowMs] = useState(() => Date.now());
   const pageSize = 10;
@@ -407,19 +405,8 @@ export default function StudentEnrollmentsPage() {
                       </Link>
                     )}
 
-                    {(isConfirmed || isCompleted) && (
-                      <Button
-                        icon={<StarFilled className="text-amber-500" />}
-                        onClick={() =>
-                          setReviewTarget({
-                            classId: enrollment.classId,
-                            className: classInfo?.className || "Lớp học",
-                          })
-                        }
-                        className="text-xs font-semibold h-9 rounded-xl hover:border-amber-400"
-                      >
-                        Đánh giá
-                      </Button>
+                    {(isConfirmed || isCompleted) && classInfo?.status === "COMPLETED" && (
+                      <ReviewAction classId={enrollment.classId} className={classInfo.className || "Lớp học"} eligible />
                     )}
 
                     {isPending && (
@@ -499,15 +486,6 @@ export default function StudentEnrollmentsPage() {
             </div>
           )}
         </div>
-      )}
-
-      {reviewTarget && (
-        <CreateReviewModal
-          open={Boolean(reviewTarget)}
-          onClose={() => setReviewTarget(null)}
-          classId={reviewTarget.classId}
-          className={reviewTarget.className}
-        />
       )}
 
       {choiceModal && (

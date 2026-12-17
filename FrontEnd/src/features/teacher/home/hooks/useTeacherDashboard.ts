@@ -9,6 +9,14 @@ import { messageService, messageKeys } from "../../../../services/message.servic
 import type { Session } from "../../../../types/session";
 import type { TeacherProfile } from "../../../../types/profile";
 
+const vietnamDateKey = (value: Date | string) => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date(value));
+  const part = (type: string) => parts.find((item) => item.type === type)?.value || "00";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+};
+
 export function useTeacherDashboard() {
   const { user } = useAuthStore();
   const teacherId = user?.userId || (user as any)?.id;
@@ -91,9 +99,9 @@ export function useTeacherDashboard() {
 
   // Today sessions
   const todaySessions = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = vietnamDateKey(new Date());
     return allSessions.filter((s) => {
-      const sDate = s.startDatetime ? new Date(s.startDatetime).toISOString().slice(0, 10) : "";
+      const sDate = s.startDatetime ? vietnamDateKey(s.startDatetime) : "";
       return sDate === todayStr && s.status !== "CANCELLED";
     });
   }, [allSessions]);
@@ -107,6 +115,11 @@ export function useTeacherDashboard() {
       return end >= now;
     });
   }, [allSessions, now]);
+  const upcomingSessions = useMemo(() => allSessions.filter((session) => {
+    if (["CANCELLED", "COMPLETED"].includes(session.status)) return false;
+    if (nextSession && session.id === nextSession.id) return false;
+    return new Date(session.endDatetime).getTime() >= now;
+  }).slice(0, 5), [allSessions, now, nextSession]);
 
   // Revenue computations
   const earningsSummary = earningsQuery.data?.summary;
@@ -157,6 +170,7 @@ export function useTeacherDashboard() {
     activeClassesList,
     totalStudents,
     todaySessions,
+    upcomingSessions,
     nextSession,
     earningsSummary,
     totalNetRevenue,

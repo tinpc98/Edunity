@@ -67,7 +67,7 @@ export default function ParentOverviewPage() {
 
   const recentEvalQuery = useQuery({
     queryKey: [...evaluationKeys, "parent-overview-recent", viewerId, activeStudentId],
-    queryFn: () => sessionEvaluationApi.listParentChildEvaluations(activeStudentId!, { pageSize: 4 }),
+    queryFn: () => sessionEvaluationApi.listParentChildEvaluations(activeStudentId!, { pageSize: 20 }),
     enabled: Boolean(activeStudentId && can("parent.learning")),
     retry: false,
   });
@@ -86,7 +86,9 @@ export default function ParentOverviewPage() {
     () => allClasses.flatMap((c) => c.pending.map((t) => ({ ...t, className: c.name }))).slice(0, 6),
     [allClasses]
   );
-  const recentEvaluations = recentEvalQuery.data?.items ?? [];
+  const recentEvaluations = useMemo(() => [...(recentEvalQuery.data?.items ?? [])].sort(
+    (a, b) => +new Date(b.publishedAt || b.sessionEndedAt || 0) - +new Date(a.publishedAt || a.sessionEndedAt || 0)
+  ), [recentEvalQuery.data?.items]);
   const latestFinalReview = useMemo(() => allClasses
     .flatMap((cls) => cls.official ? [{ cls, review: cls.official }] : [])
     .sort((a, b) => +new Date(b.review.publishedAt) - +new Date(a.review.publishedAt))[0] ?? null, [allClasses]);
@@ -161,13 +163,14 @@ export default function ParentOverviewPage() {
             <div className="space-y-4">
               {/* Row 1: Recent Teacher Comments (Left) & Pending Tasks (Right) */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-                <Card className="rounded-2xl border-[#D6E5E2] shadow-2xs h-full" title="Nhận xét mới nhất của giáo viên">
+                <Card className="h-full min-w-0 rounded-2xl border-[#D6E5E2] shadow-2xs" title="Nhận xét mới nhất của giáo viên"
+                  styles={{ body: { maxHeight: 320, overflowY: "auto" } }}>
                   {recentEvalQuery.isPending ? (
                     <Skeleton active paragraph={{ rows: 3 }} />
                   ) : recentEvaluations.length === 0 ? (
-                    <Empty description="Chưa có nhận xét nào được công bố." image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                    <p className="m-0 py-2 text-sm text-slate-500">Chưa có nhận xét nào được công bố.</p>
                   ) : (
-                    <div className="space-y-2.5">
+                    <div className="min-w-0 space-y-2.5">
                       {recentEvaluations.map((ev) => (
                         <SessionEvaluationCard key={ev.id} evaluation={ev} mode="compact" />
                       ))}
@@ -175,9 +178,10 @@ export default function ParentOverviewPage() {
                   )}
                 </Card>
 
-                <Card className="rounded-2xl border-[#D6E5E2] shadow-2xs h-full" title="Nhiệm vụ cần hoàn thành">
+                <Card className="h-full min-w-0 rounded-2xl border-[#D6E5E2] shadow-2xs" title="Nhiệm vụ cần hoàn thành"
+                  styles={{ body: { maxHeight: 320, overflowY: "auto" } }}>
                   {pendingTasks.length === 0 ? (
-                    <Empty description="Con đã hoàn thành hết nhiệm vụ hiện tại." image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                    <p className="m-0 py-2 text-sm text-slate-500">Con đã hoàn thành hết nhiệm vụ hiện tại.</p>
                   ) : (
                     <div className="divide-y divide-slate-100">
                       {pendingTasks.map((t) => (
@@ -270,7 +274,7 @@ export default function ParentOverviewPage() {
                   className="rounded-2xl border-[#D6E5E2] shadow-2xs h-full"
                   title={<span className="inline-flex items-center gap-1.5"><CalendarOutlined className="text-teal-600" /> Lịch học sắp tới</span>}
                   extra={
-                    <Link to={ROUTES.PARENT.SCHEDULE} className="text-xs font-semibold text-teal-700">
+                    <Link to={`${ROUTES.PARENT.SCHEDULE}?studentId=${encodeURIComponent(activeStudentId!)}`} className="text-xs font-semibold text-teal-700">
                       Mở lịch học <ArrowRightOutlined />
                     </Link>
                   }

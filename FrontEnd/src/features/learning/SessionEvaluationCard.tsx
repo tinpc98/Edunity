@@ -285,8 +285,8 @@ export default function SessionEvaluationCard({
                 · <SessionHeading evaluation={evaluation} />
               </span>
             </div>
-            {evaluation.publishedAt && (
-              <span className="text-slate-400">{dayjs(evaluation.publishedAt).format("DD/MM/YYYY")}</span>
+            {displayDate && (
+              <span className="text-slate-400">Ngày {dayjs(displayDate).format("DD/MM/YYYY")}</span>
             )}
           </div>
           <div className="flex flex-wrap gap-1">
@@ -339,8 +339,8 @@ export default function SessionEvaluationCard({
                 {evaluation.className && <Tag color="teal" className="!m-0">{evaluation.className}</Tag>}
                 <span>Giáo viên: <strong>{evaluation.teacherName}</strong></span>
               </div>
-              {evaluation.publishedAt && (
-                <span>Công bố: {dayjs(evaluation.publishedAt).format("DD/MM/YYYY HH:mm")}</span>
+              {displayDate && (
+                <span>Ngày đánh giá: {dayjs(displayDate).format("DD/MM/YYYY HH:mm")}</span>
               )}
             </div>
             <SummaryBadges evaluation={evaluation} />

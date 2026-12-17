@@ -3,6 +3,7 @@ import type { ApiPayment, RefundStatus } from "../../types/payment";
 import { adaptPayment } from "../../api/paymentAdapters";
 import type { ApiScholarship, Scholarship } from "../../types/scholarship";
 import { adaptScholarships } from "../../api/scholarshipAdapters";
+import type { SessionStatus } from "../../types/session";
 
 export type Items<T> = { items: T[]; total: number };
 export type Person = { id: string; fullName: string };
@@ -58,7 +59,7 @@ export type SessionChange = { id: string; className: string; title: string; reas
 export type ChildClass = { _id: string; className: string; courseTitle: string; status: "OPEN" | "IN_PROGRESS" | "COMPLETED";
   enrollmentStatus: "CONFIRMED" | "COMPLETED" };
 export type ChildSession = { _id: string; classId: string; className: string; courseTitle: string; sessionNumber?: number | null;
-  title: string; startDatetime: string; endDatetime: string };
+  title: string; startDatetime: string; endDatetime: string; status: SessionStatus };
 export type Child = { link: LinkItem; classes: ChildClass[]; sessions: ChildSession[] };
 export type AttendanceResult = "PRESENT" | "LATE" | "ABSENT" | "EXCUSED" | "NOT_EVALUATED";
 export type ClassProgress = ChildClass & { completed: number; upcoming: number; attendance: Record<AttendanceResult, number> };
@@ -144,8 +145,12 @@ export const familyApi = {
       `/parent/children/${encodeURIComponent(id)}/cancellation-choices${status ? `?status=${encodeURIComponent(status)}` : ""}`
     ),
   messageContacts: () => apiClient<ParentContacts>("/parent/message-contacts"),
-  childSchedule: (id: string, page: number) =>
-    apiClient<Items<ChildSession> & { page: number; student: Person }>(`/parent/children/${id}/schedule?page=${page}`),
+  childSchedule: (id: string, page: number, pageSize = 20, range?: { from?: string; to?: string }) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (range?.from) params.set("from", range.from);
+    if (range?.to) params.set("to", range.to);
+    return apiClient<Items<ChildSession> & { page: number; student: Person }>(`/parent/children/${encodeURIComponent(id)}/schedule?${params}`);
+  },
   childActions: (id: string, page: number) =>
     apiClient<Items<ChildRefundAction> & { page: number }>(`/parent/children/${id}/schedule-refunds?actionable=true&page=${page}`),
   childRefunds: (id: string, page: number) => apiClient<Items<RefundRequest>>(`/parent/children/${id}/schedule-refunds?page=${page}`),

@@ -642,6 +642,8 @@ describe("Teacher verification, class approval and classroom", () => {
     expect(afterEnd.body.error).toBe("SESSION_ENDED");
 
     // Reviews
+    await Session.updateOne({ _id: laterSessionId }, { $set: { status: "CANCELLED" } });
+    await Class.updateOne({ _id: classId }, { $set: { status: "COMPLETED", completedAt: new Date() } });
     const invalid = await request(app).post(`/api/classes/${classId}/reviews`).set(as(student)).send({ rating: 9 });
     expect(invalid.statusCode).toBe(400);
     const reviewed = await request(app).post(`/api/classes/${classId}/reviews`).set(as(student)).send({ rating: 4, comment: "Dễ hiểu" });
@@ -654,7 +656,7 @@ describe("Teacher verification, class approval and classroom", () => {
     const classReviews = await request(app).get(`/api/classes/${classId}/reviews`);
     expect(classReviews.body.data.total).toBe(1);
     expect(classReviews.body.data.ratingAverage).toBe(4);
-    expect(classReviews.body.data.items[0].student.fullName).toBe("Student One");
+    expect(classReviews.body.data.items[0].student).toEqual({ id: null, fullName: null, avatarUrl: null });
     const teacherReviews = await request(app).get(`/api/teachers/${newTeacher._id}/reviews`);
     expect(teacherReviews.body.data.ratingCount).toBe(1);
 

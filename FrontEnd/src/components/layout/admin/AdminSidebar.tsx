@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Avatar, Tooltip } from "antd";
+import { Avatar, Badge, Tooltip } from "antd";
 import {
   DashboardOutlined,
   TeamOutlined,
@@ -28,6 +28,8 @@ import {
 } from "@ant-design/icons";
 import { ROUTES } from "../../../routes/routePaths";
 import { usePermissions } from "../../../features/family/permissions";
+import { useMessageRealtime } from "../../../features/messages/MessageRealtimeContext";
+import BrandLogo from "../../branding/BrandLogo";
 
 interface AdminSidebarProps {
   collapsed: boolean;
@@ -246,6 +248,7 @@ export default function AdminSidebar({
 }: AdminSidebarProps) {
   const location = useLocation();
   const { can } = usePermissions();
+  const { unreadTotal } = useMessageRealtime();
 
   const isItemActive = (path: string) => {
     if (path === ROUTES.ADMIN.HOME) {
@@ -272,25 +275,13 @@ export default function AdminSidebar({
       <div className="h-16 px-4 flex items-center justify-between border-b border-[#D6E5E2] bg-[#F0F8F6] shrink-0">
         {!collapsed ? (
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#0F766E] flex items-center justify-center text-white font-bold text-lg shadow-sm shadow-teal-900/30">
-              E
-            </div>
-            <div className="flex flex-col">
-              <span className="font-bold text-base text-[#163B40] tracking-tight leading-none">
-                Edunity
-              </span>
-              <span className="text-[11px] font-medium text-[#64748B] mt-0.5">
-                Cổng Quản Trị
-              </span>
-            </div>
+            <BrandLogo className="w-36 h-auto object-contain shrink-0" />
             <span className="ml-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#CCFBF1] text-[#0F766E] border border-[#99F6E4]">
               Quản trị
             </span>
           </div>
         ) : (
-          <div className="w-9 h-9 mx-auto rounded-xl bg-[#0F766E] flex items-center justify-center text-white font-bold text-lg shadow-sm shadow-teal-900/30">
-            E
-          </div>
+          <BrandLogo variant="icon" className="w-9 h-9 mx-auto object-contain" />
         )}
 
         {!isMobile && (
@@ -337,7 +328,9 @@ export default function AdminSidebar({
                       active ? "text-[#0F766E] font-bold" : "text-[#64748B]"
                     }`}
                   >
-                    {item.icon}
+                    {item.key === ROUTES.ADMIN.MESSAGES
+                      ? <Badge count={unreadTotal} overflowCount={99}>{item.icon}</Badge>
+                      : item.icon}
                   </span>
                   {!collapsed && <span className="truncate">{item.label}</span>}
                 </Link>

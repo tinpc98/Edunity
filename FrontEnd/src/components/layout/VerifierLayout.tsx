@@ -1,10 +1,11 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { Outlet, useLocation, useNavigate, Link } from "react-router-dom";
 import {
   ConfigProvider,
-  Menu,
+  Badge,
   Avatar,
   Dropdown,
+  Tooltip,
   Alert,
   Button,
   Modal,
@@ -19,7 +20,6 @@ import {
   LogoutOutlined,
   MenuUnfoldOutlined,
   MenuFoldOutlined,
-  SafetyCertificateOutlined,
   LockOutlined,
   DownOutlined,
   SolutionOutlined,
@@ -32,7 +32,7 @@ import { adminThemeConfig } from "./admin/adminTheme";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
 import { usePermissions } from "../../features/family/permissions";
-import { LOGO_URL } from "../../data/homeData";
+import BrandLogo from "../branding/BrandLogo";
 import { useQuery } from "@tanstack/react-query";
 import {
   verificationOrganizationService,
@@ -42,12 +42,26 @@ import { changePassword, logoutUser } from "../../services/auth.service";
 import { AdminStatusBadge } from "../admin";
 import { ROLE_BADGE_MAP } from "../../features/verifier/utils/verifierLabels";
 import { NotificationPopover } from "../../features/notifications/components/NotificationPopover";
+import { useMessageRealtime } from "../../features/messages/MessageRealtimeContext";
 
 function resolveSelectedMenuKey(pathname: string): string {
   if (pathname === ROUTES.VERIFIER.HOME || pathname === ROUTES.VERIFIER.DASHBOARD) {
     return ROUTES.VERIFIER.HOME;
   }
   return pathname.replace(/\/$/, "");
+}
+
+interface VerifierNavItem {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  path: string;
+  permission?: string;
+}
+
+interface VerifierNavGroup {
+  groupTitle: string;
+  items: VerifierNavItem[];
 }
 
 export default function VerifierLayout() {
@@ -65,6 +79,7 @@ export default function VerifierLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isAuthenticated, logout, updateUser } = useAuthStore();
+  const { unreadTotal } = useMessageRealtime();
 
   useEffect(() => {
     const handleResize = () => {
@@ -111,18 +126,34 @@ export default function VerifierLayout() {
     member?.position || verifierUser?.verifierProfile?.position || roleBadge?.label || "Cán bộ xác minh";
   const selectedKey = resolveSelectedMenuKey(location.pathname);
 
-  const menuItems = useMemo(() => [
-    { key: ROUTES.VERIFIER.HOME, icon: <DashboardOutlined />, label: <Link to={ROUTES.VERIFIER.HOME}>Tổng quan</Link> },
-    ...(canUseDossiers ? [
-      { key: ROUTES.VERIFIER.CAMPAIGNS, icon: <FolderOpenOutlined />, label: <Link to={ROUTES.VERIFIER.CAMPAIGNS}>Chiến dịch được phân bổ</Link> },
-      { key: ROUTES.VERIFIER.NOMINATIONS, icon: <SolutionOutlined />, label: <Link to={ROUTES.VERIFIER.NOMINATIONS}>Danh sách học sinh đề cử</Link> },
-      { key: ROUTES.VERIFIER.AWARD_RESULTS, icon: <GiftOutlined />, label: <Link to={ROUTES.VERIFIER.AWARD_RESULTS}>Kết quả cấp học bổng</Link> },
-    ] : []),
-    { key: ROUTES.VERIFIER.MESSAGES, icon: <MailOutlined />, label: <Link to={ROUTES.VERIFIER.MESSAGES}>Hộp thư</Link> },
-    { key: ROUTES.VERIFIER.NOTIFICATIONS, icon: <BellOutlined />, label: <Link to={ROUTES.VERIFIER.NOTIFICATIONS}>Thông báo</Link> },
-    { key: ROUTES.VERIFIER.ORGANIZATION, icon: <BankOutlined />, label: <Link to={ROUTES.VERIFIER.ORGANIZATION}>Thông tin nhà trường</Link> },
-    { key: ROUTES.VERIFIER.PROFILE, icon: <UserOutlined />, label: <Link to={ROUTES.VERIFIER.PROFILE}>Tài khoản cá nhân</Link> },
-  ], [canUseDossiers]);
+  const navGroups: VerifierNavGroup[] = [
+    {
+      groupTitle: "TỔNG QUAN",
+      items: [{ key: ROUTES.VERIFIER.HOME, label: "Tổng quan", icon: <DashboardOutlined className="text-[17px]" />, path: ROUTES.VERIFIER.HOME }],
+    },
+    {
+      groupTitle: "QUẢN LÝ HỌC BỔNG",
+      items: [
+        { key: ROUTES.VERIFIER.CAMPAIGNS, label: "Chiến dịch được phân bổ", icon: <FolderOpenOutlined className="text-[17px]" />, path: ROUTES.VERIFIER.CAMPAIGNS, permission: "verifier.dossiers" },
+        { key: ROUTES.VERIFIER.NOMINATIONS, label: "Danh sách học sinh đề cử", icon: <SolutionOutlined className="text-[17px]" />, path: ROUTES.VERIFIER.NOMINATIONS, permission: "verifier.dossiers" },
+        { key: ROUTES.VERIFIER.AWARD_RESULTS, label: "Kết quả cấp học bổng", icon: <GiftOutlined className="text-[17px]" />, path: ROUTES.VERIFIER.AWARD_RESULTS, permission: "verifier.dossiers" },
+      ],
+    },
+    {
+      groupTitle: "TƯƠNG TÁC",
+      items: [
+        { key: ROUTES.VERIFIER.MESSAGES, label: "Hộp thư", icon: <MailOutlined className="text-[17px]" />, path: ROUTES.VERIFIER.MESSAGES },
+        { key: ROUTES.VERIFIER.NOTIFICATIONS, label: "Thông báo", icon: <BellOutlined className="text-[17px]" />, path: ROUTES.VERIFIER.NOTIFICATIONS },
+      ],
+    },
+    {
+      groupTitle: "TÀI KHOẢN",
+      items: [
+        { key: ROUTES.VERIFIER.ORGANIZATION, label: "Thông tin nhà trường", icon: <BankOutlined className="text-[17px]" />, path: ROUTES.VERIFIER.ORGANIZATION },
+        { key: ROUTES.VERIFIER.PROFILE, label: "Tài khoản cá nhân", icon: <UserOutlined className="text-[17px]" />, path: ROUTES.VERIFIER.PROFILE },
+      ],
+    },
+  ];
 
   if (!isAuthenticated || !user || (user.role !== "VERIFIER" && user.role !== "ADMIN")) {
     return null;
@@ -188,62 +219,106 @@ export default function VerifierLayout() {
     },
   ];
 
-  const currentMarginLeft = isMobile ? 0 : collapsed ? 80 : 256;
+  const currentMarginLeft = isMobile ? 0 : collapsed ? 80 : 288;
 
   return (
     <ConfigProvider theme={adminThemeConfig}>
       <div className="min-h-screen bg-[#F5FAF9] text-[#163B40] flex overflow-x-hidden font-sans">
-        {/* Sidebar matched to Teacher grouping + Admin palette */}
+        {/* School portal sidebar follows the Admin sidebar's visual system. */}
         <aside
-          className={`fixed top-0 left-0 h-screen z-50 flex flex-col bg-white border-r border-[#D6E5E2] shadow-[0_1px_12px_rgba(15,23,42,0.04)] transition-all duration-200 overflow-hidden ${
+          className={`fixed top-0 left-0 h-screen z-50 flex flex-col bg-[#F0F8F6] border-r border-[#D6E5E2] shadow-[0_1px_8px_rgba(13,148,136,0.06)] transition-all duration-300 overflow-hidden ${
             isMobile
               ? collapsed
-                ? "-translate-x-full w-64"
-                : "translate-x-0 w-64"
+                ? "-translate-x-full w-72 pointer-events-none invisible"
+                : "translate-x-0 w-72"
               : collapsed
               ? "w-20"
-              : "w-64"
+              : "w-72"
           }`}
         >
-          {/* Brand Block */}
-          <div className="h-16 px-4 flex items-center border-b border-[#D6E5E2] shrink-0">
+          <div className="h-16 px-4 flex items-center justify-between border-b border-[#D6E5E2] bg-[#F0F8F6] shrink-0">
             <Link
               to={ROUTES.VERIFIER.HOME}
-              className={`flex items-center gap-3 min-w-0 ${collapsed && !isMobile ? "mx-auto" : ""}`}
+              className={`flex items-center gap-2.5 min-w-0 ${collapsed && !isMobile ? "mx-auto" : ""}`}
             >
-              {LOGO_URL ? (
-                <img src={LOGO_URL} alt="Edunity" className="h-8 w-auto object-contain shrink-0" />
+              {collapsed && !isMobile ? (
+                <BrandLogo variant="icon" className="w-9 h-9 object-contain" />
               ) : (
-                <div className="w-9 h-9 rounded-xl bg-[#0D9488] flex items-center justify-center text-white font-bold text-lg shrink-0">
-                  <SafetyCertificateOutlined />
-                </div>
+                <BrandLogo className="w-36 h-auto object-contain shrink-0" />
               )}
               {(!collapsed || isMobile) && (
                 <div className="flex flex-col min-w-0">
-                  <span className="text-base font-extrabold tracking-tight text-[#163B40] leading-none">
-                    Edunity
-                  </span>
                   <span className="text-[10px] font-bold text-[#0F766E] tracking-wide uppercase mt-1 truncate">
-                    Đối tác xác minh
+                    Cổng nhà trường
                   </span>
                 </div>
               )}
             </Link>
           </div>
 
-          {/* Grouped Sidebar Menu */}
-          <div className="flex-1 overflow-y-auto py-3">
-            <Menu
-              theme="light"
-              mode="inline"
-              inlineCollapsed={!isMobile && collapsed}
-              selectedKeys={[selectedKey]}
-              items={menuItems}
-              onClick={() => {
-                if (isMobile) setCollapsed(true);
-              }}
-              className="border-none px-2 font-medium text-[13px] [&_.ant-menu-item-group-title]:!text-[11px] [&_.ant-menu-item-group-title]:!font-bold [&_.ant-menu-item-group-title]:!uppercase [&_.ant-menu-item-group-title]:!tracking-wider [&_.ant-menu-item-group-title]:!text-[#0F766E] [&_.ant-menu-item-group-title]:!pt-3 [&_.ant-menu-item-group-title]:!pb-1"
-            />
+          <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4 custom-admin-scrollbar">
+            {navGroups.map((group) => {
+              const items = group.items.filter((item) => !item.permission || canUseDossiers);
+              if (!items.length) return null;
+              return (
+                <div key={group.groupTitle} className="space-y-1">
+                  {!collapsed && <span className="px-2 text-[11px] font-bold uppercase tracking-wider text-[#0F766E] block mb-1">{group.groupTitle}</span>}
+                  {items.map((item) => {
+                    const active = selectedKey === item.key || location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
+                    const unreadBadge = item.key === ROUTES.VERIFIER.MESSAGES && unreadTotal > 0
+                      ? <span className="inline-flex min-w-5 items-center justify-center rounded-full border border-[#99F6E4] bg-[#CCFBF1] px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#0F766E]">{unreadTotal > 99 ? "99+" : unreadTotal}</span>
+                      : null;
+                    const content = (
+                      <Link
+                        key={item.key}
+                        to={item.path}
+                        onClick={() => { if (isMobile) setCollapsed(true); }}
+                        className={`relative flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-all ${
+                          active
+                            ? "bg-[#CCFBF1] text-[#0F766E] font-bold shadow-xs before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3.5px] before:bg-[#0D9488] before:rounded-r-full"
+                            : "text-[#334155] hover:bg-[#E5F5F1] hover:text-[#0F766E]"
+                        } ${collapsed ? "justify-center px-0" : ""}`}
+                      >
+                        <span className={`flex shrink-0 items-center justify-center ${active ? "text-[#0F766E]" : "text-[#64748B]"}`}>
+                          {item.icon}
+                        </span>
+                        {!collapsed && <span className="flex min-w-0 flex-1 items-center justify-between gap-2"><span className="truncate">{item.label}</span>{unreadBadge}</span>}
+                        {collapsed && unreadBadge && <span className="absolute right-1 top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-[#0D9488] px-1 text-[9px] font-bold leading-4 text-white">{unreadTotal > 99 ? "99+" : unreadTotal}</span>}
+                      </Link>
+                    );
+                    return collapsed ? <Tooltip key={item.key} placement="right" title={item.label}>{content}</Tooltip> : content;
+                  })}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="shrink-0 border-t border-[#D6E5E2] bg-[#E5F5F1] p-3">
+            {collapsed && !isMobile ? (
+              <div className="flex flex-col items-center gap-2">
+                <Tooltip placement="right" title={`${displayName} · ${verifierUser?.email || user?.email || ""}`}>
+                  <Avatar size={32} src={verifierUser?.verifierProfile?.avatarUrl || user?.avatarUrl}
+                    icon={!verifierUser?.verifierProfile?.avatarUrl && !user?.avatarUrl && <UserOutlined />}
+                    className="border border-[#99F6E4] bg-[#0D9488]" />
+                </Tooltip>
+                <Tooltip placement="right" title="Đăng xuất">
+                  <button onClick={handleLogout} className="rounded-lg p-1.5 text-[#64748B] transition-colors hover:bg-rose-50 hover:text-rose-600"><LogoutOutlined className="text-sm" /></button>
+                </Tooltip>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2.5">
+                <Avatar size={36} src={verifierUser?.verifierProfile?.avatarUrl || user?.avatarUrl}
+                  icon={!verifierUser?.verifierProfile?.avatarUrl && !user?.avatarUrl && <UserOutlined />}
+                  className="shrink-0 border border-[#99F6E4] bg-[#0D9488]" />
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 truncate text-xs font-bold leading-tight text-[#163B40]">{displayName}</p>
+                  <p className="m-0 mt-0.5 truncate text-[11px] leading-tight text-[#64748B]">{verifierUser?.email || user?.email}</p>
+                </div>
+                <Tooltip title="Đăng xuất">
+                  <button onClick={handleLogout} className="shrink-0 rounded-lg p-1.5 text-[#64748B] transition-colors hover:bg-rose-50 hover:text-rose-600"><LogoutOutlined className="text-sm" /></button>
+                </Tooltip>
+              </div>
+            )}
           </div>
         </aside>
 
@@ -303,6 +378,13 @@ export default function VerifierLayout() {
               <div className="flex items-center">
                 <NotificationPopover />
               </div>
+
+              <Button
+                type="text"
+                aria-label="Hộp thư"
+                onClick={() => navigate(ROUTES.VERIFIER.MESSAGES)}
+                icon={<Badge count={unreadTotal} overflowCount={99}><MailOutlined /></Badge>}
+              />
 
               <div className="h-6 w-[1px] bg-[#D6E5E2] hidden sm:block" />
 

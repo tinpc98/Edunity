@@ -34,6 +34,7 @@ import {
 import { isSessionLive } from "../../../utils/sessionLive";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
 import { formatSessionHeading, partitionSessionEntities } from "../../teacher/classes/detail/sessionListHelpers";
+import ReviewAction from "../../reviews/components/ReviewAction";
 
 type SessionWithNumber = SessionEntity & { sessionNumber: number };
 
@@ -318,6 +319,10 @@ export default function StudentClassSessionsPage() {
           </div>
         </div>
       </div>
+
+      {classItem.status === "COMPLETED" && hasAccess && (
+        <ReviewAction classId={classItem.id} className={classItem.className} eligible />
+      )}
 
       <Tabs
         activeKey={activeTab}

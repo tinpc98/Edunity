@@ -65,6 +65,56 @@ export default function TeachingOverview({ role }: { role: "admin" | "teacher" }
     setPage(1);
   };
 
+  if (role === "teacher") {
+    const taskLabels: Record<Metric, string> = {
+      activeClasses: "Lớp đang giảng dạy",
+      activeStudents: "Học viên đang học",
+      assignments: "Bài tập đã giao",
+      pendingAssignments: "Bài tập chờ chấm",
+      assessments: "Bài kiểm tra đã tổ chức",
+      pendingAssessments: "Kiểm tra chờ chấm",
+      incompleteEvaluations: "Buổi học cần đánh giá",
+      overdueEvaluations: "Buổi quá hạn đánh giá",
+      incompleteFinalizations: "Nhận xét cuối khóa chưa hoàn thành",
+      finalizationsNeedingUpdate: "Tổng kết cần cập nhật",
+    };
+    const tasks: Array<{ key: Metric; value: number; row?: Row; href?: string }> = !overview.data
+      ? []
+      : teacherMetrics.map((key) => {
+          const row = overview.data.items.find((item) => item.counts[key] > 0);
+          let value = overview.data.metrics[key];
+          if (key === "incompleteEvaluations") value = Math.max(0, value - overview.data.metrics.overdueEvaluations);
+          if (!row) return { key, value };
+          let href: string;
+          if (key === "pendingAssignments") href = teacherUrl(row.id, "assignments", row.next.assignment?.id, "assignmentId");
+          else if (key === "pendingAssessments") href = teacherUrl(row.id, "assessments", row.next.assessment?.id, "assessmentId");
+          else if (key === "incompleteEvaluations" || key === "overdueEvaluations") href = teacherUrl(row.id, "evaluations", row.next.evaluation?.sessionId, "sessionId");
+          else if (key === "incompleteFinalizations") href = teacherUrl(row.id, "final-review");
+          else href = teacherUrl(row.id, "gradebook");
+          return { key, value, row, href };
+        });
+    const pendingTaskCount = tasks.reduce((total, task) => total + task.value, 0);
+
+    return (
+      <Card className={jade} title="Công việc cần xử lý" size="small">
+        {overview.isPending ? <Skeleton active paragraph={{ rows: 1 }} /> : overview.isError ? (
+          <Alert showIcon type="error" title={getFriendlyErrorMessage(overview.error, "Không tải được công việc cần xử lý.")} />
+        ) : pendingTaskCount === 0 ? (
+          <p className="m-0 text-sm text-slate-600">Hiện không có công việc cần xử lý.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+            {tasks.map(({ key, value, href, row }) => {
+              const content = <><span className="block text-xs leading-4 text-slate-600">{taskLabels[key]}</span><strong className="mt-1 block text-lg leading-5 text-teal-900">{value}</strong>{row && <span className="mt-1 block truncate text-[10px] text-slate-400">{row.name}</span>}</>;
+              return href && value > 0
+                ? <Link key={key} to={href} className="rounded-lg border border-teal-100 bg-teal-50/60 p-2.5 transition-colors hover:bg-teal-100">{content}</Link>
+                : <div key={key} className="rounded-lg border border-slate-100 bg-slate-50/60 p-2.5">{content}</div>;
+            })}
+          </div>
+        )}
+      </Card>
+    );
+  }
+
   return <Card className={jade} title={role === "admin" ? "Hoạt động giảng dạy và học tập" : "Công việc cần xử lý"}>
     <div className="space-y-4">
       {role === "admin" && <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">

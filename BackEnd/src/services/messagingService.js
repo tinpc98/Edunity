@@ -15,6 +15,7 @@ const { assertId, paged, validationError, parseDate, isBlank } = require("../uti
 const { toUserSummary, getDisplayProfile, PROFILE_SELECT } = require("../utils/userProfile");
 const { notify } = require("./notificationService");
 const { assertPermission } = require("./rolePermissionService");
+const messageRealtime = require("./messageRealtimeService");
 
 const MAX_MESSAGE_LENGTH = 2000;
 const PREVIEW_LENGTH = 100;
@@ -133,13 +134,43 @@ const getMyConversation = async (userId, conversationId, { dbSession = null } = 
   return conversation;
 };
 
+const getUnreadCounts = async (userId, conversationIds) => {
+  if (!conversationIds.length) return new Map();
+  const userObjectId = new mongoose.Types.ObjectId(toId(userId));
+  const rows = await Message.aggregate([
+    {
+      $match: {
+        conversationId: { $in: conversationIds },
+        senderId: { $ne: userObjectId },
+        readBy: { $ne: userObjectId },
+        isDeleted: { $ne: true },
+      },
+    },
+    { $group: { _id: "$conversationId", count: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((row) => [toId(row._id), row.count]));
+};
+
+const getUnreadSummary = async (userId) => {
+  const conversations = await Conversation.find({
+    participantIds: userId,
+    channelType: { $ne: "CLASS" },
+  }).select("_id").lean();
+  const counts = await getUnreadCounts(userId, conversations.map((conversation) => conversation._id));
+  const byConversation = Object.fromEntries([...counts.entries()]);
+  return {
+    total: Object.values(byConversation).reduce((sum, count) => sum + count, 0),
+    conversations: byConversation,
+  };
+};
+
 const present = async (conversations, userId) => {
   const directParticipantIds = conversations
     .flatMap((c) => c.participantIds.filter((id) => toId(id) !== toId(userId)));
   const classIds = conversations.map((c) => c.classId).filter(Boolean);
   const familyStudentIds = conversations.map((c) => c.familyStudentId).filter(Boolean);
 
-  const [users, classes, students] = await Promise.all([
+  const [users, classes, students, unreadCounts] = await Promise.all([
     directParticipantIds.length
       ? User.find({ _id: { $in: directParticipantIds } }).select(PROFILE_SELECT).lean()
       : [],
@@ -149,6 +180,7 @@ const present = async (conversations, userId) => {
     familyStudentIds.length
       ? User.find({ _id: { $in: familyStudentIds } }).select("studentProfile.fullName").lean()
       : [],
+    getUnreadCounts(userId, conversations.map((conversation) => conversation._id)),
   ]);
 
   const userMap = new Map(users.map((user) => [toId(user._id), user]));
@@ -171,6 +203,7 @@ const present = async (conversations, userId) => {
       participant: otherId ? toUserSummary(userMap.get(toId(otherId))) : null,
       lastMessagePreview: conversation.lastMessagePreview || null,
       lastMessageAt: conversation.lastMessageAt || null,
+      unreadCount: unreadCounts.get(toId(conversation._id)) || 0,
       createdAt: conversation.createdAt,
     };
   });
@@ -292,6 +325,30 @@ const listMyConversations = async (userId, paging) => {
   return paged(await present(items, userId), total, paging);
 };
 
+const markConversationRead = async (userId, conversationId) => {
+  if (!isValidIdValue(conversationId)) throw conversationNotFound();
+  await runInTx(async (dbSession) => {
+    const conversation = await getMyConversation(userId, conversationId, { dbSession });
+    await Message.updateMany(
+      {
+        conversationId: conversation._id,
+        senderId: { $ne: userId },
+        readBy: { $ne: userId },
+        isDeleted: { $ne: true },
+      },
+      { $addToSet: { readBy: userId } },
+      { session: dbSession },
+    );
+  });
+  const unreadSummary = await getUnreadSummary(userId);
+  messageRealtime.publishToUser(userId, {
+    type: "message:read",
+    conversationId: toId(conversationId),
+    unreadSummary,
+  });
+  return unreadSummary;
+};
+
 const detail = async (userId, conversationId) => {
   const conversation = await getMyConversation(userId, conversationId);
   if (conversation.channelType === "CLASS") throw conversationNotFound();
@@ -411,6 +468,12 @@ const sendMessage = async (user, conversationId, body = {}) => {
       "NEW_MESSAGE",
       { targetId: conversationId },
     );
+    messageRealtime.publishToUser(txResult.postCommitNotify.recipientId, {
+      type: "message:new",
+      message: txResult.presented,
+      senderName: txResult.postCommitNotify.senderName,
+      preview: content.slice(0, PREVIEW_LENGTH),
+    });
   }
   return txResult.presented;
 };
@@ -442,6 +505,8 @@ module.exports = {
   openSchoolSupport,
   listParentContacts,
   listMyConversations,
+  getUnreadSummary,
+  markConversationRead,
   detail,
   listMessages,
   sendMessage,

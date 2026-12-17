@@ -1,14 +1,12 @@
-import { App, Row, Col, Skeleton, Alert, Button } from "antd";
-import { lazy, Suspense } from "react";
+import { App, Skeleton, Alert, Button, Row, Col } from "antd";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import TeacherWelcomeHero from "./components/TeacherWelcomeHero";
 import DashboardStatCard from "../../../components/dashboard/DashboardStatCard";
 import TodaySchedule from "./components/TodaySchedule";
-import RecentStudents from "./components/RecentStudents";
 import RecentMessages from "./components/RecentMessages";
-import TeacherRevenue from "./components/TeacherRevenue";
 import { useTeacherDashboard } from "./hooks/useTeacherDashboard";
+import TeachingOverview from "../../learning/TeachingOverview";
 import {
   getVerificationGuidanceMessage,
   useTeacherVerification,
@@ -23,12 +21,9 @@ import {
   TeamOutlined,
   DollarOutlined,
   StarOutlined,
-  SafetyCertificateFilled,
   ReloadOutlined,
   FileProtectOutlined,
 } from "@ant-design/icons";
-
-const TeachingOverview = lazy(() => import("../../learning/TeachingOverview"));
 
 export default function TeacherHomePage() {
   const navigate = useNavigate();
@@ -57,16 +52,14 @@ export default function TeacherHomePage() {
     teacherName,
     ratingAverage,
     ratingCount,
-    classes,
-    classesTotal,
     activeClassesCount,
+    classesTotal,
     totalStudents,
     todaySessions,
+    upcomingSessions,
     nextSession,
-    totalGrossRevenue,
-    totalCommission,
     totalNetRevenue,
-    monthlyRevenueData,
+    totalGrossRevenue,
     conversations,
     isLoading,
   } = useTeacherDashboard();
@@ -253,8 +246,6 @@ export default function TeacherHomePage() {
 
   return (
     <div className="flex flex-col gap-5 w-full max-w-full overflow-x-hidden">
-      {renderVerificationBanner()}
-
       <TeacherWelcomeHero 
         teacherName={teacherName} 
         nextSession={nextSession} 
@@ -263,26 +254,22 @@ export default function TeacherHomePage() {
         isVerified={isVerified}
         verificationMessage={verificationGuidance}
       />
-      {isVerified && <Suspense fallback={<Skeleton active />}><TeachingOverview role="teacher" /></Suspense>}
-      
-      <Row gutter={[16, 16]}>
-        <Col xs={24} sm={12} lg={6}>
+      {renderVerificationBanner()}
+      <TeachingOverview role="teacher" />
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <DashboardStatCard 
             title="Lớp đang dạy"
             value={activeClassesCount}
             icon={<BookOutlined />}
             detail={`Tổng ${classesTotal} lớp học`}
           />
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
           <DashboardStatCard 
             title="Học viên đang theo học"
             value={totalStudents.toLocaleString("vi-VN")}
             icon={<TeamOutlined />}
             detail="Tổng số lượt đăng ký đã xác nhận"
           />
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
           <DashboardStatCard 
             title="Thu nhập thực nhận"
             value={totalNetRevenue.toLocaleString("vi-VN")}
@@ -290,52 +277,23 @@ export default function TeacherHomePage() {
             suffix="đ"
             detail={`Doanh thu: ${totalGrossRevenue.toLocaleString("vi-VN")}đ`}
           />
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
           <DashboardStatCard 
             title="Đánh giá trung bình"
             value={ratingAverage > 0 ? ratingAverage.toFixed(1) : "0.0"}
             icon={<StarOutlined />}
             detail={ratingCount > 0 ? `(${ratingCount} nhận xét)` : "(Chưa có nhận xét)"}
           />
-        </Col>
-      </Row>
+      </div>
 
-      <Row gutter={[20, 20]}>
-        {/* Left Column */}
-        <Col xs={24} xl={16} className="flex flex-col gap-5">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <TodaySchedule
-            todaySessions={todaySessions}
+            sessions={upcomingSessions}
             onEnterLiveClass={enterLiveClass}
             isVerified={isVerified}
             verificationMessage={verificationGuidance}
           />
-          <TeacherRevenue 
-            gross={totalGrossRevenue}
-            commission={totalCommission}
-            net={totalNetRevenue}
-            monthlyData={monthlyRevenueData}
-          />
-        </Col>
-        
-        {/* Right Column */}
-        <Col xs={24} xl={8} className="flex flex-col gap-5">
-          <RecentStudents classes={classes} total={classesTotal} />
           <RecentMessages conversations={conversations} />
-          
-          {verificationStatus === "VERIFIED" && (
-            <div className="relative overflow-hidden rounded-2xl bg-teal-50 p-4 flex items-center gap-3 mt-1 shadow-sm">
-              <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white shadow-md">
-                <SafetyCertificateFilled className="text-[20px]" />
-              </div>
-              <div className="flex flex-col">
-                <h4 className="font-bold text-gray-800 text-[14px] m-0">Giảng viên tiêu chuẩn Edunity</h4>
-                <p className="text-[12px] text-gray-500 leading-tight mt-0.5 mb-0">Hồ sơ đã xác minh và hoạt động tích cực trên nền tảng.</p>
-              </div>
-            </div>
-          )}
-        </Col>
-      </Row>
+      </div>
     </div>
   );
 }
