@@ -4,12 +4,90 @@ const { GRADE_LEVELS, COURSE_LEVELS } = require("../src/models/constants");
 const { softDeletePlugin, reviewablePlugin, adminManagedPlugin } = require("../src/models/plugins");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 const { createReview } = require("../src/services/reviewService");
+const { FAMILY_V4_INDEXES } = require("../scripts/migrationPreflight");
+
+test("Prompt 05 keeps learning snapshots opt-in and reuses the curriculum and subject schemas", () => {
+  for (const key of ["learningDraft", "publishedLearning", "learningRevision"]) {
+    expect(models.Session.schema.path(key).options.select).toBe(false);
+  }
+  expect(models.CurriculumUnit.schema.path("objectives").schema.path("_id")).toBeDefined();
+  expect(models.CurriculumUnit.schema.path("skills").schema.path("skillId").instance).toBe("ObjectId");
+  expect(models.Subject.schema.path("learningSkills").schema.path("_id")).toBeDefined();
+});
+
+test("Prompt 06 registers Assignment, AssignmentSubmission (unique per student), and append-only GradeHistory", () => {
+  expect(models.Assignment.schema.path("classId").options.required).toBe(true);
+  expect(models.Assignment.schema.path("maxScore").options.default).toBe(10);
+  expect(models.AssignmentSubmission.schema.indexes().some(
+    ([fields, opts]) => fields.assignmentId === 1 && fields.studentId === 1 && opts.unique === true
+  )).toBe(true);
+  expect(models.GradeHistory.schema.options.timestamps).toEqual({ createdAt: true, updatedAt: false });
+});
+
+test("Prompt 07 registers Assessment, AssessmentQuestion (secret answer key), and AssessmentAttempt (unique in-progress & attemptNumber)", () => {
+  expect(models.Assessment.schema.path("classId").options.required).toBe(true);
+  expect(models.Assessment.schema.path("showAnswersPolicy").options.default).toBe("AFTER_CLOSE");
+  expect(models.Assessment.schema.path("scoringMethod").options.default).toBe("LATEST");
+  for (const secretField of ["correctAnswerKey", "sampleAnswerGuide", "explanation"]) {
+    expect(models.AssessmentQuestion.schema.path(secretField).options.select).toBe(false);
+  }
+  const attemptIndexes = models.AssessmentAttempt.schema.indexes();
+  expect(attemptIndexes.some(
+    ([fields, opts]) => fields.assessmentId === 1 && fields.studentId === 1 && fields.attemptNumber === 1 && opts.unique === true
+  )).toBe(true);
+  expect(attemptIndexes.some(
+    ([fields, opts]) =>
+      fields.assessmentId === 1 &&
+      fields.studentId === 1 &&
+      opts.unique === true &&
+      opts.partialFilterExpression?.status === "IN_PROGRESS"
+  )).toBe(true);
+});
+
+test("Prompt 08 registers SessionEvaluation with unique (sessionId, studentId) index and draftRevision/editHistory", () => {
+  expect(models.SessionEvaluation.schema.path("sessionId").options.required).toBe(true);
+  expect(models.SessionEvaluation.schema.path("studentId").options.required).toBe(true);
+  expect(models.SessionEvaluation.schema.path("draftRevision")).toBeDefined();
+  expect(models.SessionEvaluation.schema.path("editHistory")).toBeDefined();
+  expect(models.SessionEvaluation.schema.indexes().some(
+    ([fields, opts]) => fields.sessionId === 1 && fields.studentId === 1 && opts.unique === true
+  )).toBe(true);
+});
+
+test("Prompt 09 registers GradebookConfig (unique classId) and StudentProgressReview (unique FINAL_SUMMARY per student/class)", () => {
+  expect(models.GradebookConfig.schema.path("assignmentWeight").options.default).toBe(40);
+  expect(models.GradebookConfig.schema.path("testWeight").options.default).toBe(60);
+  expect(models.GradebookConfig.schema.indexes().some(
+    ([fields, opts]) => fields.classId === 1 && opts.unique === true
+  )).toBe(true);
+  expect(models.StudentProgressReview.schema.indexes().some(
+    ([fields, opts]) =>
+      fields.classId === 1 &&
+      fields.studentId === 1 &&
+      opts.unique === true &&
+      opts.partialFilterExpression?.reviewType === "FINAL_SUMMARY"
+  )).toBe(true);
+});
+
+test("Prompt 04 preflight describes the required and additive family indexes", () => {
+  for (const [collection, name, key, expected] of FAMILY_V4_INDEXES) {
+    const model = Object.values(models).find((entry) => entry.collection?.name === collection);
+    const index = model.schema.indexes().find(([fields, options]) => JSON.stringify(fields) === JSON.stringify(key) &&
+      (!options.name || options.name === name));
+    expect(index?.[1]).toMatchObject(expected);
+  }
+});
 
 const EXPECTED_MODELS = [
   "DemoConfiguration",
   "SessionEarlyEnd",
   "ClassScheduleChange",
   "ClassScheduleConsent",
+  "FamilyInvite",
+  "FamilyInviteAttempt",
+  "FamilyLink",
+  "RolePermission",
+  "ScheduleRefundRequest",
   "User",
   "RefreshToken",
   "Category",
@@ -68,6 +146,10 @@ const EXPECTED_MODELS = [
   "SessionRescheduleRequest",
   "SessionRefundReview",
   "JobLock",
+  "AiUsageLog",
+  "AiSetting",
+  "AiFlag",
+  "AiHandoff",
   "TeacherContractReviewPacket",
   "BankTransferEvent",
   "PaymentReconciliation",
@@ -76,6 +158,17 @@ const EXPECTED_MODELS = [
   "TeacherContract",
   "GuardianConsent",
   "TokenRevocationTask",
+  "EnrollmentTransferRequest",
+  "Assignment",
+  "AssignmentSubmission",
+  "GradeHistory",
+  "Assessment",
+  "AssessmentQuestion",
+  "AssessmentAttempt",
+  "TeacherQuestion",
+  "SessionEvaluation",
+  "GradebookConfig",
+  "StudentProgressReview",
 ];
 
 const SOFT_DELETED_MODELS = [
@@ -90,6 +183,10 @@ const SOFT_DELETED_MODELS = [
   "Review",
   "ScholarshipCampaign",
   "Message",
+  "Assignment",
+  "Assessment",
+  "AssessmentQuestion",
+  "TeacherQuestion",
 ];
 
 const NON_SOFT_DELETED_FINANCIAL_OR_LIFECYCLE_MODELS = [
@@ -100,6 +197,13 @@ const NON_SOFT_DELETED_FINANCIAL_OR_LIFECYCLE_MODELS = [
   "TeacherEarning",
   "Payout",
   "AuditLog",
+  "EnrollmentTransferRequest",
+  "AssignmentSubmission",
+  "GradeHistory",
+  "AssessmentAttempt",
+  "SessionEvaluation",
+  "GradebookConfig",
+  "StudentProgressReview",
 ];
 
 describe("TASK G0-02: Mongoose Schema Inventory & Validation", () => {
@@ -224,35 +328,44 @@ describe("TASK G0-02: Mongoose Schema Inventory & Validation", () => {
       expect(reviewPaths).not.toContain("sessionId");
     });
 
-    test("G0-02.3.2: Review has unique index on enrollmentId (1 review per enrollment)", async () => {
+    test("G0-02.3.2: Review uniqueness is per reviewer, student and class", async () => {
       const studentId = new mongoose.Types.ObjectId();
+      const parentId = new mongoose.Types.ObjectId();
       const teacherId = new mongoose.Types.ObjectId();
       const classId = new mongoose.Types.ObjectId();
       const enrollmentId = new mongoose.Types.ObjectId();
+      const uniqueReviewIndex = models.Review.schema.indexes().find(([fields, options]) =>
+        fields.reviewerId === 1 && fields.studentId === 1 && fields.classId === 1 && options.unique === true);
+      expect(uniqueReviewIndex?.[1].partialFilterExpression).toEqual({ reviewerId: { $type: "objectId" } });
 
       await models.Review.create({
         enrollmentId,
         studentId,
+        reviewerId: studentId,
+        reviewerRole: "STUDENT",
         teacherId,
         classId,
         rating: 5,
         comment: "Lớp học rất tốt!",
       });
 
-      // Attempt duplicate review for the same enrollment
+      // A linked parent can independently review the same child's completed class.
+      await models.Review.create({ enrollmentId, studentId, reviewerId: parentId, reviewerRole: "PARENT", teacherId, classId, rating: 4 });
       await expect(
         models.Review.create({
           enrollmentId,
           studentId,
+          reviewerId: parentId,
+          reviewerRole: "PARENT",
           teacherId,
           classId,
           rating: 4,
-          comment: "Thử review lần 2",
+          comment: "Đánh giá trùng từ cùng người gửi",
         })
       ).rejects.toThrow(/E11000.*duplicate key/);
     });
 
-    test("G0-02.3.3: reviewService.createReview enforces Session completed prerequisite (Gatekeeper check)", async () => {
+    test("G0-02.3.3: reviewService.createReview requires the class program to be complete", async () => {
       const teacher = await models.User.create({
         email: "teacher_rev@test.com",
         passwordHash: "hash",
@@ -320,6 +433,7 @@ describe("TASK G0-02: Mongoose Schema Inventory & Validation", () => {
 
       // Now complete the session
       await models.Session.updateOne({ classId: cls._id }, { $set: { status: "COMPLETED" } });
+      await models.Class.updateOne({ _id: cls._id }, { $set: { status: "COMPLETED" } });
 
       // Review should now succeed
       const res = await createReview(student._id, cls._id, { rating: 5, comment: "Đã học và hài lòng" });

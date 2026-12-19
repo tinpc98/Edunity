@@ -2,6 +2,7 @@ const teacherClasses = require("../services/teacherClassService");
 const adminClasses = require("../services/adminClassService");
 const classEnrollment = require("../services/classEnrollmentService");
 const sessions = require("../services/sessionService");
+const learning = require("../services/classLearningService");
 const teacherSubjectAuths = require("../services/teacherSubjectAuthorizationService");
 const presenceService = require("../services/sessionPresenceService");
 const demo = require("../services/demoModeService");
@@ -47,6 +48,7 @@ exports.suspendSubjectAuthorization = handle((req) =>
 );
 
 // Teacher — classes
+exports.getTeacherEnrollmentPolicy = handle(() => teacherClasses.getTeacherEnrollmentPolicyConfig());
 exports.createClass = handle((req) => teacherClasses.createClass(req.user.id, body(req)), 201);
 exports.updateClass = handle((req) => teacherClasses.updateClass(req.user.id, req.params.id, body(req)));
 exports.submitClass = handle((req) => teacherClasses.submitClass(req.user.id, req.params.id));
@@ -58,8 +60,19 @@ exports.getMyClassRecommendationStatus = handle((req) =>
 exports.chooseClassEnrollmentPlan = handle((req) => classEnrollment.chooseEnrollmentPlan(req.user.id, req.params.id, body(req)));
 exports.reviewClassEnrollmentPlan = handle((req) => classEnrollment.reviewEnrollmentPlan(req.user.id, req.params.id, req.params.planId, body(req)));
 exports.getClassStudents = handle((req) => teacherClasses.getClassStudents(req.user.id, req.params.id, req.query));
-exports.listSessionMaterials = handle((req) => sessions.listSessionMaterials(req.user, req.params.id));
+exports.listSessionMaterials = handle((req) => sessions.listSessionMaterials(req.user, req.params.id, req.query.studentId));
+exports.getSessionLearning = handle((req) => learning.getSessionLearning(req.user, req.params.id, req.query.studentId));
+exports.curriculumOverview = handle((req) => learning.curriculumOverview(req.user, req.params.id, req.query.studentId, req.query.brief === "true"));
+exports.updateSessionUnitMapping = handle((req) => learning.updateSessionUnitMapping(req.user.id, req.params.id, body(req).mappings));
+exports.attachClassSyllabus = handle((req) => learning.fillMissingSnapshot(req.user.id, req.params.id, body(req).syllabusVersionId));
+exports.downloadSessionMaterial = async (req, res, next) => {
+  try {
+    const { buffer, mimeType, fileName } = await sessions.downloadSessionMaterial(req.user, req.params.id, req.params.materialId, req.query.studentId);
+    res.attachment(fileName).type(mimeType).send(buffer);
+  } catch (error) { next(error); }
+};
 exports.addSessionMaterial = handle((req) => sessions.addSessionMaterial(req.user.id, req.params.id, body(req)), 201);
+exports.renameSessionMaterial = handle((req) => sessions.renameSessionMaterial(req.user.id, req.params.id, req.params.materialId, body(req).title));
 exports.removeSessionMaterial = handle((req) => sessions.removeSessionMaterial(req.user.id, req.params.id, req.params.materialId));
 exports.listBusySessions = handle((req) => sessions.listBusySessions(req.user.id, req.query));
 exports.getPlannedSessions = handle((req) => teacherClasses.getPlannedSessions(req.user.id, req.params.id, req.query));
@@ -83,7 +96,7 @@ exports.previewEndSession = handle((req) => sessions.previewEndSession(req.user.
 exports.endSession = handle((req) => sessions.endSession(req.user.id, req.params.id, body(req)));
 exports.listEarlySessionEnds = handle((req) => earlyEndService.list(req.query, parsePaging(req.query)));
 exports.reviewEarlySessionEnd = handle((req) => earlyEndService.review(req.user.id, req.params.id, body(req)));
-exports.getSessionAttendance = handle((req) => sessions.getSessionAttendance(req.user.id, req.params.id));
+exports.getSessionAttendance = handle((req) => sessions.getSessionAttendance(req.user.id, req.params.id, req.query.includeRoster === "true"));
 const presenceChecks = require("../services/sessionPresenceCheckService");
 exports.listPresenceChecks = handle((req) => presenceChecks.list(req.user.id, req.params.id, parsePaging(req.query)));
 exports.openPresenceCheck = handle((req) => presenceChecks.open(req.user.id, req.params.id), 201);
@@ -136,6 +149,9 @@ exports.livekitWebhook = async (req, res, next) => {
 // Admin — class approval & lifecycle
 exports.listPendingClasses = handle((req) => adminClasses.listPendingClasses(parsePaging(req.query)));
 exports.adminListClasses = handle((req) => adminClasses.listClasses(req.query, parsePaging(req.query)));
+exports.getAdminEnrollmentMonitoring = handle((req) =>
+  adminClasses.getEnrollmentMonitoring(req.query, parsePaging(req.query))
+);
 exports.getClassForReview = handle((req) => adminClasses.getClassForReview(req.params.id));
 exports.getClassReadiness = handle((req) => adminClasses.getClassReadiness(req.params.id));
 exports.approveClass = handle((req) => adminClasses.approveClass(req.user.id, req.params.id, body(req)));
@@ -146,6 +162,11 @@ exports.restoreClass = handle((req) => adminClasses.restoreClass(req.user.id, re
 
 // Smart Classroom Lifecycle & Presence (TIN-05D)
 exports.getSessionLiveStatus = handle((req) => presenceService.getSessionLiveStatus(req.user, req.params.id));
+const classroomAssessments = require("../services/classroomAssessmentService");
+exports.getClassroomAssessment = handle((req) => classroomAssessments.getClassroomAssessment(req.user, req.params.id));
+exports.announceClassroomAssessment = handle((req) =>
+  classroomAssessments.announceClassroomAssessment(req.user, req.params.id, body(req).assessmentId)
+);
 exports.connectSessionPresence = handle((req) =>
   presenceService.verifyAndRecordClientPresence({
     sessionId: req.params.id,

@@ -88,7 +88,7 @@ beforeEach(async () => {
   const passwordHash = hashPassword(PASSWORD);
   admin = await User.create({ email: "admin@test.com", passwordHash, role: "ADMIN", status: "ACTIVE" });
   teacher = await User.create({ email: "gv@test.com", passwordHash, role: "TEACHER", status: "ACTIVE", teacherProfile: { fullName: "GV", verificationStatus: "VERIFIED" } });
-  student = await User.create({ email: "hs@test.com", passwordHash, role: "STUDENT", status: "ACTIVE", studentProfile: { fullName: "HS" } });
+  student = await User.create({ email: "hs@test.com", passwordHash, role: "STUDENT", refundAdultVerification: { verifiedAt: new Date() }, status: "ACTIVE", studentProfile: { fullName: "HS" } });
 });
 
 describe("P0: dev bypass only exists under NODE_ENV=test", () => {
@@ -154,6 +154,7 @@ describe("P0: startup configuration", () => {
   it("accepts development with nothing but NODE_ENV", () => {
     expect(validateEnv({ NODE_ENV: "development" })).toEqual([]);
   });
+
 
   it.each([undefined, "", "test", "staging", "Production"])("refuses to boot with NODE_ENV=%s", (mode) => {
     expect(validateEnv({ ...PROD, NODE_ENV: mode }).join()).toMatch(/NODE_ENV must be/);
@@ -374,7 +375,8 @@ describe("P2: password change has no same-second gap", () => {
 describe("P2: input and headers", () => {
   it("register answers 400, not 500, on malformed input", async () => {
     const register = (body) => request(app).post("/api/auth/register").send(body);
-    const valid = { fullName: "X", email: "x@test.com", password: "password1", role: "STUDENT" };
+    const valid = { fullName: "X", email: "x@test.com", password: "password1", role: "STUDENT",
+      dateOfBirth: "2012-06-15", schoolGrade: 8, parent: { phone: "0987000163", relationship: "GUARDIAN" } };
     expect((await register({ ...valid, email: { $gt: "" } })).statusCode).toBe(400);
     expect((await register({ ...valid, password: ["a", "b", "c", "d", "e", "f", "g", "h"] })).statusCode).toBe(400);
     expect((await register({ ...valid, fullName: { a: 1 } })).statusCode).toBe(400);
@@ -385,7 +387,8 @@ describe("P2: input and headers", () => {
   });
 
   it("two simultaneous registrations of one email give one account and a 409", async () => {
-    const body = { fullName: "X", email: "race@test.com", password: "password1", role: "STUDENT" };
+    const body = { fullName: "X", email: "race@test.com", password: "password1", role: "STUDENT",
+      dateOfBirth: "2012-06-15", schoolGrade: 8, parent: { phone: "0987000164", relationship: "GUARDIAN" } };
     const results = await Promise.all([request(app).post("/api/auth/register").send(body), request(app).post("/api/auth/register").send(body)]);
     expect(results.map((res) => res.statusCode).sort()).toEqual([201, 409]);
   });

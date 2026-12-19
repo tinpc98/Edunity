@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePermissions } from "../../family/permissions";
 import {
   Modal,
   Form,
@@ -62,6 +63,8 @@ export default function TeacherIncidentModal({
   const [isUploading, setIsUploading] = useState(false);
 
   const requestedAction = Form.useWatch("requestedAction", form);
+  const { can } = usePermissions();
+  const canReschedule = can("teacher.schedule");
 
   const submitMutation = useMutation({
     mutationFn: async (values: any) => {
@@ -167,7 +170,7 @@ export default function TeacherIncidentModal({
             label={<span className="font-semibold">Hướng xử lý đề xuất</span>}
             rules={[{ required: true, message: "Vui lòng chọn hướng xử lý" }]}
           >
-            <Select options={ACTION_OPTIONS} />
+            <Select options={ACTION_OPTIONS.filter(({ value }) => value !== "RESCHEDULE_SESSION" || canReschedule)} />
           </Form.Item>
 
           {requestedAction === "RESCHEDULE_SESSION" && (

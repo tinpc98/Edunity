@@ -63,13 +63,19 @@ app.use(
 
 // Routes
 app.use("/api/auth", authRoutes);
+app.use("/api", require("./routes/parentPhoneRoutes"));
 app.use("/api", catalogRoutes);
 app.use("/api", enrollmentRoutes);
+app.use("/api", require("./routes/familyRoutes"));
 app.use("/api", require("./routes/paymentRoutes"));
 app.use("/api", financeRoutes);
 app.use("/api", require("./routes/studentRoutes"));
 app.use("/api", require("./routes/courseCatalogRoutes"));
 app.use("/api", require("./routes/teachingRoutes"));
+app.use("/api", require("./routes/assignmentRoutes"));
+app.use("/api", require("./routes/assessmentRoutes"));
+app.use("/api", require("./routes/sessionEvaluationRoutes"));
+app.use("/api", require("./routes/gradebookRoutes"));
 app.use("/api", require("./routes/scholarshipRoutes"));
 app.use("/api", require("./routes/accountRoutes"));
 app.use("/api", require("./routes/communityRoutes"));
@@ -79,10 +85,13 @@ app.use("/api", require("./routes/verificationAssignmentRoutes"));
 app.use("/api", require("./routes/dossierVerificationRoutes"));
 app.use("/api", require("./routes/verificationReviewRoutes"));
 app.use("/api", require("./routes/verificationBatchRoutes"));
+app.use("/api", require("./routes/scholarshipNominationRoutes"));
 app.use("/api", require("./routes/scholarshipAwardRoutes"));
 app.use("/api", require("./routes/campaignTransparencyRoutes"));
 app.use("/api", require("./routes/locationRoutes"));
 app.use("/api", require("./routes/trashRoutes"));
+app.use("/api", require("./routes/aiChatRoutes"));
+app.use("/api", require("./routes/aiAssistRoutes"));
 
 // AID-08: guardian consent for minors is checked against Admin-verified consent forms (BAO-11)
 require("./services/scholarshipDossierGateService").setConsentVerifier(require("./services/scholarshipPrivacyService").verifyConsent);

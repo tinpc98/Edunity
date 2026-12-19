@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Edunity">
+  <path fill="#7620F2" d="M5 17 29 5a7 7 0 0 1 6 0l24 12a3 3 0 0 1 0 6L35 35a7 7 0 0 1-6 0L5 23a3 3 0 0 1 0-6Z"/>
+  <path fill="#6920ED" d="m15 27 34-1-9 9H28l-4 4h18l-7 7h-13l-9 12-7-4 9-13H5l10-14Z"/>
+  <path fill="#00BFAE" d="M8 47c10 8 30 5 41-6l-2-4 12-5-4 13-3-2C39 57 17 59 7 52c-5-4-5-8 0-12-2 3-1 5 1 7Z"/>
+  <circle cx="10" cy="51" r="4" fill="#00BFAE"/>
+</svg>

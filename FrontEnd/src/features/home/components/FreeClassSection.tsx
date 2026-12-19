@@ -2,10 +2,10 @@ import { Link } from "react-router-dom";
 import { Skeleton } from "antd";
 import SectionHeader from "../../../components/common/SectionHeader";
 import ClassCard from "./ClassCard";
-import { toHomeClassItem, useHomeFreeClasses } from "../hooks/useHomeData";
+import { toHomeClassItem, useHomeDistinctClassSections } from "../hooks/useHomeData";
 
 export default function FreeClassSection() {
-  const { data: classes = [], isLoading } = useHomeFreeClasses(4);
+  const { free: classes = [], isLoading } = useHomeDistinctClassSections();
 
   return (
     <section className="home-section">

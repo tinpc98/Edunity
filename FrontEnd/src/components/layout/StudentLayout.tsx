@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
-import { Avatar, Dropdown, App as AntdApp, ConfigProvider } from "antd";
+import { Avatar, Dropdown, App as AntdApp, ConfigProvider, Badge, Button } from "antd";
 import type { MenuProps } from "antd";
 import {
   BookOutlined,
@@ -12,21 +12,22 @@ import {
   MessageOutlined,
   DownOutlined,
   GiftOutlined,
-  FileSearchOutlined,
-  SafetyCertificateOutlined,
 } from "@ant-design/icons";
 import { useAuthStore } from "../../stores/auth.store";
 import { logoutUser } from "../../services/auth.service";
 import { ROUTES } from "../../routes/routePaths";
 import { publicThemeConfig } from "./publicTheme";
-import { LOGO_URL } from "../../data/homeData";
+import BrandLogo from "../branding/BrandLogo";
 import { NotificationPopover } from "../../features/notifications/components/NotificationPopover";
+import AiChatWidget from "../../features/ai-chat/AiChatWidget";
+import { useMessageRealtime } from "../../features/messages/MessageRealtimeContext";
 
 export default function StudentLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { notification } = AntdApp.useApp();
   const { user, isAuthenticated, logout } = useAuthStore();
+  const { unreadTotal } = useMessageRealtime();
   // Set while logging out so the guard below does not bounce the user to /login
   const isLoggingOut = useRef(false);
 
@@ -35,7 +36,7 @@ export default function StudentLayout() {
   useEffect(() => {
     if (isLoggingOut.current) return;
     if (!isAuthenticated || !user) {
-      navigate(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
+      navigate(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}${location.hash}`, { replace: true });
       return;
     }
 
@@ -47,7 +48,7 @@ export default function StudentLayout() {
       });
       navigate(ROUTES.HOME, { replace: true });
     }
-  }, [isAuthenticated, user, navigate, notification, location.pathname, location.search]);
+  }, [isAuthenticated, user, navigate, notification, location.pathname, location.search, location.hash]);
 
   if (!isAuthenticated || !user || user.role !== "STUDENT") {
     return null;
@@ -104,15 +105,7 @@ export default function StudentLayout() {
           {/* Logo */}
           <div className="pb-4 border-b border-slate-100">
             <Link to={ROUTES.HOME} className="flex items-center gap-3">
-              <img src={LOGO_URL} alt="Edunity" className="h-8 w-auto object-contain" />
-              <div className="flex flex-col">
-                <span className="text-lg font-black tracking-tight text-teal-900 leading-none">
-                  Edunity
-                </span>
-                <span className="text-[8px] font-bold text-teal-600 tracking-wider uppercase mt-1">
-                  Học Trực Tuyến Live
-                </span>
-              </div>
+              <BrandLogo className="w-36 h-auto object-contain" />
             </Link>
           </div>
 
@@ -146,6 +139,19 @@ export default function StudentLayout() {
               <span>Lịch học</span>
             </Link>
 
+            <Link to={ROUTES.STUDENT.LEARNING} className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold ${
+              location.pathname === ROUTES.STUDENT.LEARNING && !location.search.includes("view=results") ? "bg-teal-50 text-teal-600" : "text-slate-600 hover:text-teal-600 hover:bg-slate-50"}`}>
+              <BookOutlined className="text-sm" /><span>Tổng quan học tập</span>
+            </Link>
+            <Link to={`${ROUTES.STUDENT.LEARNING}?view=results`} className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold ${
+              location.pathname === ROUTES.STUDENT.LEARNING && location.search.includes("view=results") ? "bg-teal-50 text-teal-600" : "text-slate-600 hover:text-teal-600 hover:bg-slate-50"}`}>
+              <BookOutlined className="text-sm" /><span>Kết quả học tập</span>
+            </Link>
+
+            <Link to={ROUTES.STUDENT.FAMILY} className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold ${
+              location.pathname === ROUTES.STUDENT.FAMILY ? "bg-teal-50 text-teal-600" : "text-slate-600 hover:text-teal-600 hover:bg-slate-50"}`}>
+              <UserOutlined className="text-sm" /><span>Gia đình</span>
+            </Link>
             <Link
               to={ROUTES.STUDENT.MESSAGES}
               className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
@@ -154,7 +160,7 @@ export default function StudentLayout() {
                   : "text-slate-600 hover:text-teal-600 hover:bg-slate-50"
               }`}
             >
-              <MessageOutlined className="text-sm" />
+              <Badge count={unreadTotal} overflowCount={99}><MessageOutlined className="text-sm" /></Badge>
               <span>Tin nhắn</span>
             </Link>
           </div>
@@ -167,20 +173,8 @@ export default function StudentLayout() {
 
             {[
               {
-                to: ROUTES.STUDENT.SCHOLARSHIP_EXPLORE,
-                label: "Tìm học bổng",
-                icon: <SafetyCertificateOutlined className="text-sm" />,
-                active: location.pathname.startsWith(ROUTES.STUDENT.SCHOLARSHIP_EXPLORE),
-              },
-              {
-                to: ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS,
-                label: "Hồ sơ của tôi",
-                icon: <FileSearchOutlined className="text-sm" />,
-                active: location.pathname === ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS,
-              },
-              {
                 to: ROUTES.STUDENT.SCHOLARSHIPS,
-                label: "Học bổng đã nhận",
+                label: "Học bổng của tôi",
                 icon: <GiftOutlined className="text-sm" />,
                 active: location.pathname === ROUTES.STUDENT.SCHOLARSHIPS,
               },
@@ -265,11 +259,12 @@ export default function StudentLayout() {
               ☰
             </summary>
             <div className="absolute left-0 top-11 w-64 rounded-2xl bg-white border border-[#D6E5E2] shadow-xl p-2 z-50 space-y-1 text-xs font-semibold text-[#163B40]">
-              <Link to={ROUTES.STUDENT.HOME} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tổng quan học tập</Link>
+              <Link to={ROUTES.STUDENT.HOME} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Lớp học của tôi</Link>
               <Link to={ROUTES.STUDENT.SCHEDULE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Lịch học</Link>
+              <Link to={ROUTES.STUDENT.LEARNING} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tổng quan học tập</Link>
+              <Link to={`${ROUTES.STUDENT.LEARNING}?view=results`} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Kết quả học tập</Link>
+              <Link to={ROUTES.STUDENT.FAMILY} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Gia đình</Link>
               <Link to={ROUTES.STUDENT.ENROLLMENTS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Đăng ký & Thanh toán lớp</Link>
-              <Link to={ROUTES.STUDENT.SCHOLARSHIP_EXPLORE} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tìm học bổng</Link>
-              <Link to={ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Hồ sơ học bổng</Link>
               <Link to={ROUTES.STUDENT.SCHOLARSHIPS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Học bổng của tôi</Link>
               <Link to={ROUTES.STUDENT.PAYMENTS} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Thanh toán & Hoàn tiền</Link>
               <Link to={ROUTES.STUDENT.MESSAGES} onClick={(e) => { const d = e.currentTarget.closest("details"); if (d) d.open = false; }} className="block px-3 py-2 rounded-xl hover:bg-[#F0F8F6] hover:text-[#0F766E]">Tin nhắn</Link>
@@ -285,6 +280,13 @@ export default function StudentLayout() {
             <ConfigProvider theme={publicThemeConfig}>
               <NotificationPopover />
             </ConfigProvider>
+
+            <Button
+              type="text"
+              aria-label="Tin nhắn"
+              onClick={() => navigate(ROUTES.STUDENT.MESSAGES)}
+              icon={<Badge count={unreadTotal} overflowCount={99}><MessageOutlined /></Badge>}
+            />
 
             <div className="h-4 w-px bg-slate-200" />
 
@@ -317,6 +319,7 @@ export default function StudentLayout() {
           </ConfigProvider>
         </main>
       </div>
+      <AiChatWidget />
     </div>
   );
 }

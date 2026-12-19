@@ -90,11 +90,46 @@ const runSessionLifecycleJob = async (referenceNow = new Date()) => {
   }
 };
 
+/**
+ * Catch-up sweep for overdue SCHEDULED/WAITING sessions missed while the server was offline
+ * (endDatetime < now - gracePeriod). Runs at server startup and never touches COMPLETED/CANCELLED/demo.
+ */
+const runOverdueSessionCatchup = async (referenceNow = new Date()) => {
+  const now = referenceNow instanceof Date ? referenceNow : new Date(referenceNow);
+  const graceStart = new Date(now.getTime() - presenceService.POST_END_GRACE_PERIOD_MS);
+  const missed = await Session.find({
+    isDemo: { $ne: true },
+    roomState: { $ne: "ENDED" },
+    status: { $in: ["SCHEDULED", "WAITING"] },
+    endDatetime: { $lt: graceStart },
+  })
+    .select("_id classId status")
+    .sort({ endDatetime: 1, _id: 1 })
+    .lean();
+
+  let evaluatedCount = 0;
+  let errorCount = 0;
+  for (const s of missed) {
+    try {
+      await assertClassCanStart(s.classId, now);
+      await presenceService.evaluateSessionLifecycleAt(s._id, now);
+      evaluatedCount += 1;
+    } catch (err) {
+      if (err.code === "CLASS_ENROLLMENT_PLAN_UNAVAILABLE") continue;
+      errorCount += 1;
+      console.error(`[sessionLifecycleCatchup] Error evaluating overdue session ${s._id}:`, err.message);
+    }
+  }
+  return { checked: missed.length, evaluatedCount, errorCount };
+};
+
 const startSessionLifecycleJob = () => {
+  // Catch up any overdue sessions immediately after server boot
+  setImmediate(() => {
+    runExclusive("sessionLifecycleCatchup", 55 * 1000, () => runOverdueSessionCatchup(), undefined, { heartbeatIntervalMs: 20 * 1000 });
+  });
   // Run every minute to evaluate session lifecycle milestones
   cron.schedule("* * * * *", () => {
-    // With several backend instances only one runs the job (H03)
-    // The lease is extended while a long run is still working, so a second instance never overlaps it
     runExclusive("sessionLifecycle", 55 * 1000, () => runSessionLifecycleJob(), undefined, { heartbeatIntervalMs: 20 * 1000 });
   });
   console.log("Smart Session Lifecycle Job started.");
@@ -102,6 +137,7 @@ const startSessionLifecycleJob = () => {
 
 module.exports = {
   runSessionLifecycleJob,
+  runOverdueSessionCatchup,
   startSessionLifecycleJob,
 };
 

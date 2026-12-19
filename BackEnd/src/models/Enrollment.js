@@ -44,7 +44,23 @@ const enrollmentSchema = new Schema(
 
     enrolledAt: { type: Date, default: Date.now },
     scheduleVersion: { type: Number, default: 0 },
+    refundDecisionRevision: { type: Number, default: 0 },
+    tuitionPayerParentId: { type: Schema.Types.ObjectId, ref: "User" },
+    tuitionSelfPaymentStartedAt: Date,
     cancellationReason: String,
+    cancellationChoiceStatus: {
+      type: String,
+      enum: ["NONE", "PENDING_CHOICE", "TRANSFERRED", "REFUND_SELECTED", "EXPIRED_AUTO_REFUND"],
+      default: "NONE",
+    },
+    cancellationChoiceOpenedAt: { type: Date, default: null },
+    cancellationChoiceDeadlineAt: { type: Date, default: null },
+    cancellationChosenAt: { type: Date, default: null },
+    transferRootEnrollmentId: { type: Schema.Types.ObjectId, ref: "Enrollment", default: null },
+    transferInFromEnrollmentId: { type: Schema.Types.ObjectId, ref: "Enrollment", default: null },
+    transferOutToEnrollmentId: { type: Schema.Types.ObjectId, ref: "Enrollment", default: null },
+    sourcePaymentId: { type: Schema.Types.ObjectId, ref: "Payment", default: null },
+    cancellationRefundCaseId: { type: Schema.Types.ObjectId, ref: "RefundCase", default: null },
     holdExpiresAt: {
       type: Date,
       default: null,
@@ -81,5 +97,8 @@ enrollmentSchema.index({ enrollmentStatus: 1, holdExpiresAt: 1 });
 enrollmentSchema.index({ studentId: 1, enrollmentStatus: 1 });
 enrollmentSchema.index({ teacherId: 1, classId: 1 });
 enrollmentSchema.index({ classId: 1, enrollmentStatus: 1 });
+enrollmentSchema.index({ cancellationChoiceStatus: 1, cancellationChoiceDeadlineAt: 1 });
+enrollmentSchema.index({ sourcePaymentId: 1 });
+enrollmentSchema.index({ transferRootEnrollmentId: 1 });
 
 module.exports = mongoose.model("Enrollment", enrollmentSchema);

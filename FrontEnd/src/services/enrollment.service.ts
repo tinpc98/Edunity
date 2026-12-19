@@ -4,8 +4,11 @@ import type {
   Enrollment,
   ClassAvailability,
   PagedEnrollmentsResponse,
+  TransferOptionsResponse,
+  CancellationResolutionResult,
 } from "../types/enrollment";
 import { adaptEnrollment, adaptEnrollments } from "../api/enrollmentAdapters";
+import { adaptClassAvailability } from "../api/classAdapters";
 
 export const enrollmentKeys = {
   all: ["enrollments"] as const,
@@ -21,14 +24,7 @@ export const enrollmentService = {
    */
   async getClassAvailability(classId: string): Promise<ClassAvailability> {
     const data = await apiClient<ClassAvailability>(`/classes/${classId}/availability`);
-    return {
-      capacity: Number(data.capacity) || 0,
-      enrolledCount: Number(data.enrolledCount) || 0,
-      remaining: Math.max(0, Number(data.remaining) || 0),
-      enrollmentOpen: Boolean(data.enrollmentOpen),
-      classType: data.classType || "FREE",
-      price: Number(data.price) || 0,
-    };
+    return adaptClassAvailability(data);
   },
 
   /**
@@ -92,6 +88,34 @@ export const enrollmentService = {
   async cancelEnrollment(id: string): Promise<{ success: boolean; message: string }> {
     return apiClient<{ success: boolean; message: string }>(`/enrollments/${id}/cancel`, {
       method: "POST",
+    });
+  },
+
+  async getTransferOptions(enrollmentId: string): Promise<TransferOptionsResponse> {
+    return apiClient<TransferOptionsResponse>(`/student/enrollments/${encodeURIComponent(enrollmentId)}/transfer-options`);
+  },
+
+  async confirmTransfer(
+    enrollmentId: string,
+    payload: { targetClassId: string; idempotencyKey?: string }
+  ): Promise<CancellationResolutionResult> {
+    const key = payload.idempotencyKey || `xfer-${enrollmentId}-${payload.targetClassId}-${Date.now()}`;
+    return apiClient<CancellationResolutionResult>(`/student/enrollments/${encodeURIComponent(enrollmentId)}/transfer`, {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: JSON.stringify({ targetClassId: payload.targetClassId, idempotencyKey: key }),
+    });
+  },
+
+  async requestCancellationRefund(
+    enrollmentId: string,
+    payload: { reason?: string; idempotencyKey?: string } = {}
+  ): Promise<CancellationResolutionResult> {
+    const key = payload.idempotencyKey || `ref-${enrollmentId}-${Date.now()}`;
+    return apiClient<CancellationResolutionResult>(`/student/enrollments/${encodeURIComponent(enrollmentId)}/cancellation-refund`, {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: JSON.stringify({ reason: payload.reason, idempotencyKey: key }),
     });
   },
 

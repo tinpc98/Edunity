@@ -418,6 +418,7 @@ describe("Admin Reconciliation Resolution V3 Test Suite", () => {
     });
 
     // 2. Create Payment
+    const linkId8 = `pl_test_${Date.now()}_08`;
     const payment = await Payment.create({
       purpose: "TUITION",
       channelKey: "TUITION",
@@ -426,23 +427,33 @@ describe("Admin Reconciliation Resolution V3 Test Suite", () => {
       gateway: "PAYOS",
       provider: "PAYOS",
       gatewayReference: `gw_ref_test_${Date.now()}_06`,
+      paymentLinkId: linkId8,
       orderCode: orderCode8,
       amount: "5000",
       paymentStatus: "COMPLETED",
     });
 
-    // 3. Create BankTransferEvent
+    // 3. Create BankTransferEvent with encrypted verified source account
+    const sourceAccount = require("../src/services/refundSourceAccount");
     const fakeEvent = await BankTransferEvent.create({
       provider: "PAYOS",
       channelKey: "TUITION",
       purpose: "TUITION",
+      linkedPaymentId: payment._id,
+      paymentLinkId: linkId8,
       orderCode: orderCode8,
       providerReference: `FT_RES_${Date.now()}_06`,
+      providerEventCode: "00",
       amount: "5000",
       currency: "VND",
       eventStatus: "EXPIRED_PAYMENT",
       dispatchStatus: "RECONCILIATION_REQUIRED",
       fingerprint: `fp_res_test_${Date.now()}_06`,
+      sourceAccountCipher: sourceAccount.encode({
+        counterAccountNumber: "0987654321",
+        counterAccountName: "NGUYEN VAN TEST",
+        counterAccountBankId: "VCB",
+      }),
       metadata: {
         counterAccountNumber: "0987654321",
         counterAccountName: "NGUYEN VAN TEST",
@@ -465,13 +476,13 @@ describe("Admin Reconciliation Resolution V3 Test Suite", () => {
     });
 
     try {
-      // Execute Resolution as RESOLVED_REFUNDED
+      // Execute Resolution as RESOLVED_REFUNDED -> keeps recon IN_REVIEW until RefundCase transfer completes
       const resolved = await financeService.resolveReconciliation(recon._id, adminUser, {
         outcome: "RESOLVED_REFUNDED",
         note: "Học viên thanh toán muộn khi đơn đã hết hạn, lập hồ sơ hoàn tiền.",
       });
 
-      expect(resolved.status).toBe("RESOLVED_REFUNDED");
+      expect(resolved.status).toBe("IN_REVIEW");
       expect(resolved.refundCase).toBeDefined();
       expect(resolved.refundCase.status).toBe("NEEDS_REVIEW");
       expect(resolved.refundCase.caseNumber).toMatch(/^REF-/);

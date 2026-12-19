@@ -4,6 +4,7 @@ const {
   ScholarshipApplication,
   ScholarshipCampaign,
   Scholarship,
+  ScholarshipUsage,
   VerificationDocument,
   PaperDossierReceipt,
   GuardianConsent,
@@ -461,6 +462,17 @@ const currentStudentCccd = (application) => {
  * UC-STU-07. The award amount is never read from the request (BR-36):
  * it is always Campaign.awardAmountPerStudent.
  */
+const { STAFF_RETIRED_MESSAGE } = require("../middlewares/verifierOrgMiddleware");
+
+const SELF_APPLY_DISABLED_MESSAGE =
+  "Chiến dịch này áp dụng hình thức nhà trường đề cử. Học sinh không thể tự đăng ký học bổng.";
+
+const assertSelfApplyAllowed = (campaign) => {
+  if (resolveCampaignWorkflow(campaign) === "ORGANIZATION_BASED") {
+    throw new AppError(SELF_APPLY_DISABLED_MESSAGE, "SELF_APPLY_DISABLED", 403);
+  }
+};
+
 const applyForScholarship = async (
   studentId,
   campaignId,
@@ -468,6 +480,7 @@ const applyForScholarship = async (
   options = {},
 ) => {
   const campaign = await campaignService.getCampaignOrThrow(campaignId);
+  assertSelfApplyAllowed(campaign);
   // BR-19: Student chỉ được Apply Campaign đang nhận hồ sơ
   if (!campaignService.isAcceptingApplications(campaign)) {
     throw new AppError(
@@ -776,6 +789,7 @@ const createDossier = async (studentId, campaignId, body, options = {}) => {
   }
 
   const campaign = await campaignService.getCampaignOrThrow(campaignId);
+  assertSelfApplyAllowed(campaign);
   if (!campaignService.isAcceptingApplications(campaign)) {
     throw new AppError(
       "Campaign is not accepting applications",
@@ -971,6 +985,7 @@ const updateDossier = async (studentId, applicationId, body) => {
   const campaign = await campaignService.getCampaignOrThrow(
     application.campaignId,
   );
+  assertSelfApplyAllowed(campaign);
   const existingDocs = await VerificationDocument.find({
     applicationId: application._id,
   }).lean();
@@ -1212,6 +1227,7 @@ const submitDossier = async (
   const campaign = await campaignService.getCampaignOrThrow(
     application.campaignId,
   );
+  assertSelfApplyAllowed(campaign);
   if (!campaignService.isAcceptingApplications(campaign)) {
     throw new AppError(
       "Campaign is not accepting applications",
@@ -1543,6 +1559,7 @@ const resubmitApplication = async (
   const campaign = await campaignService.getCampaignOrThrow(
     application.campaignId,
   );
+  assertSelfApplyAllowed(campaign);
   const now = new Date();
   const campaignWindowOpen = campaignService.isAcceptingApplications(
     campaign,
@@ -2014,9 +2031,9 @@ const declarePaperDispatch = async (studentId, applicationId, body = {}) => {
   );
   if (isOrganizationBasedApplication(application, campaign)) {
     throw new AppError(
-      "Hồ sơ thuộc quy trình xác minh qua đơn vị địa phương/trường học, không cần khai báo gửi hồ sơ giấy về Edunity.",
-      "PAPER_DOSSIER_NOT_REQUIRED",
-      409,
+      SELF_APPLY_DISABLED_MESSAGE,
+      "SELF_APPLY_DISABLED",
+      403,
     );
   }
   if (!campaign.applicationEnd)
@@ -2082,9 +2099,29 @@ const getMyScholarships = async (studentId) => {
   const scholarships = await Scholarship.find({ studentId })
     .sort({ expiresAt: 1, createdAt: -1 })
     .lean();
+  const usageRows = scholarships.length ? await ScholarshipUsage.find({
+    scholarshipId: { $in: scholarships.map((row) => row._id) },
+  }).populate({ path: "classId", select: "className title" }).sort({ usedAt: -1 }).lean() : [];
+  const usageByScholarship = new Map();
+  for (const usage of usageRows) {
+    const key = String(usage.scholarshipId);
+    const rows = usageByScholarship.get(key) || [];
+    rows.push({
+      id: usage._id,
+      amount: toNum(usage.amount),
+      usedAt: usage.usedAt,
+      status: usage.status,
+      isReverted: usage.isReverted === true,
+      revertedAt: usage.revertedAt || null,
+      className: usage.classId?.className || usage.classId?.title || "Lớp học",
+      transferCount: (usage.transferHistory || []).length,
+    });
+    usageByScholarship.set(key, rows);
+  }
   const rows = await attachCampaigns(scholarships);
   return rows.map((row) => ({
     ...row,
+    usageHistory: usageByScholarship.get(String(row._id)) || [],
     // BR-23: usable only while ACTIVE, within its validity period and with a remaining balance
     isUsable:
       row.status === "ACTIVE" &&
@@ -3395,7 +3432,7 @@ const approveApplication = async (
   // Awards MUST go through centralized ranking, budget locking, and batch disbursement.
   if (isOrganizationBasedApplication(application, campaign)) {
     throw new AppError(
-      "Không thể cấp học bổng trực tiếp cho hồ sơ này. Vui lòng thực hiện qua quy trình nghiệm thu kết quả xác minh, xét chọn, khóa ngân sách và giải ngân tập trung của chiến dịch.",
+      "Chiến dịch nhà trường đề cử chỉ tiếp nhận nghiệm thu danh sách ở giai đoạn này. Chức năng cấp học bổng chưa mở.",
       "ORGANIZATION_AWARD_BATCH_REQUIRED",
       409,
     );
@@ -4400,6 +4437,9 @@ const assertVerifierActive = async (verifierId) => {
     isDeleted: { $ne: true },
   });
   if (member) {
+    if (member.memberRole === "STAFF") {
+      throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 403);
+    }
     if (member.status !== "ACTIVE") {
       throw new AppError(
         "Tài khoản xác minh của bạn tại đơn vị không ở trạng thái hoạt động",
@@ -4735,4 +4775,5 @@ module.exports = {
   adminListVerifiers,
   setPublicConsent,
   scorePriorityCriteria,
+  generateApplicationCode,
 };

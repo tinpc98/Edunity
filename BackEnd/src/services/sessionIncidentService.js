@@ -16,6 +16,7 @@ const { AppError, FORBIDDEN } = require("../utils/errors");
 const { validationError, parseDate, isBlank, paged } = require("../utils/http");
 const storageService = require("./storageService");
 const { notifyOnce, notifyAdminsOnce } = require("./notificationService");
+const { notifyLinkedParents } = require("./familyLinkService");
 const { issueSessionRefund } = require("./settlementService");
 const { runInTeacherScheduleTx } = require("../utils/teacherScheduleLock");
 
@@ -906,7 +907,7 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
 
       const originalSession = await Session.findById(
         reqDoc.originalSessionId,
-      ).session(dbSession);
+      ).select("+learningDraft +publishedLearning").session(dbSession);
       if (!originalSession) {
         throw new AppError("Original session not found", "SESSION_NOT_FOUND", 404);
       }
@@ -916,7 +917,7 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
           _id: originalSession.classId,
           isDeleted: { $ne: true },
         })
-          .select("status updatedAt enrollmentStart enrollmentEnd minimumEnrollment")
+          .select("status updatedAt enrollmentStart enrollmentEnd minimumEnrollment scheduleVersion")
           .session(dbSession)
           .lean();
         if (!cls || ["COMPLETED", "CANCELLED"].includes(cls.status)) {
@@ -945,6 +946,7 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
         await require("./classEnrollmentService").syncCutoffAfterSessionReschedule(
           cls, originalSession._id, reqDoc.proposedStartDatetime, now, dbSession
         );
+        await Class.updateOne({ _id: cls._id }, { $inc: { enrollmentDecisionRevision: 1 } }, { session: dbSession });
 
         const enrollments = await Enrollment.find({
           classId: originalSession.classId,
@@ -963,8 +965,11 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
               title:
                 reqDoc.proposedTitle || `${originalSession.title} (Buổi học bù)`,
               scheduleSource: "MAKEUP",
+              scheduleVersion: cls.scheduleVersion ?? 0,
               description: originalSession.description,
               contents: originalSession.contents || [],
+              learningDraft: originalSession.learningDraft,
+              publishedLearning: originalSession.publishedLearning,
               startDatetime: reqDoc.proposedStartDatetime,
               endDatetime: reqDoc.proposedEndDatetime,
               status: "SCHEDULED",
@@ -1022,6 +1027,33 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
             (originalSession.rescheduleMetadata?.rescheduleCount || 0) + 1,
         };
         await originalSession.save({ session: dbSession });
+        // Prompt 06 & 07: Preserve class-scoped assignments & assessments by re-linking to the makeup session
+        const { Assignment, Assessment } = require("../models");
+        for (const Model of [Assignment, Assessment]) {
+          await Model.updateMany(
+            {
+              classId: originalSession.classId,
+              sessionId: originalSession._id,
+              isDeleted: { $ne: true },
+              status: { $in: ["DRAFT", "PUBLISHED"] },
+              originalSessionId: null,
+            },
+            { $set: { originalSessionId: originalSession._id, sessionId: makeupSession._id } },
+            { session: dbSession },
+          );
+          await Model.updateMany(
+            {
+              classId: originalSession.classId,
+              sessionId: originalSession._id,
+              isDeleted: { $ne: true },
+              status: { $in: ["DRAFT", "PUBLISHED"] },
+              originalSessionId: { $ne: null },
+            },
+            { $set: { sessionId: makeupSession._id } },
+            { session: dbSession },
+          );
+        }
+        await require("./scheduleRefundService").supersede({ effectiveSessionId: originalSession._id }, dbSession);
 
         await SessionAttendance.updateMany(
           { sessionId: originalSession._id, attendanceStatus: "ABSENT" },
@@ -1110,6 +1142,9 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
         ),
       ),
     );
+    await Promise.all(enrollments.map(({ studentId }) => notifyLinkedParents(studentId,
+      "Lịch học bù của con đã được cập nhật", `Buổi học "${originalSession.title}" có lịch học bù mới.`,
+      "FAMILY_CLASS_RESCHEDULED", updatedReq._id)));
   } else {
     await notifyOnce(
       originalSession.teacherId,
@@ -1143,67 +1178,7 @@ const reviewRescheduleRequest = async (adminId, requestId, body) => {
  * If the student cannot attend the makeup schedule, opens a safe SessionRefundReview.
  */
 const respondToRescheduleAsStudent = async (studentId, requestId, body) => {
-  if (!mongoose.isValidObjectId(requestId)) {
-    throw new AppError(
-      "Reschedule request not found",
-      "RESCHEDULE_REQUEST_NOT_FOUND",
-      404,
-    );
-  }
-  const reqDoc = await SessionRescheduleRequest.findById(requestId);
-  if (!reqDoc || reqDoc.status !== "APPROVED") {
-    throw new AppError(
-      "Approved reschedule request not found",
-      "RESCHEDULE_REQUEST_NOT_FOUND",
-      404,
-    );
-  }
-
-  const status = body?.status;
-  if (!["ACCEPTED", "CANNOT_ATTEND"].includes(status)) {
-    throw validationError("status must be ACCEPTED or CANNOT_ATTEND");
-  }
-
-  const enrollment = await Enrollment.findOne({
-    classId: reqDoc.classId,
-    studentId,
-    enrollmentStatus: "CONFIRMED",
-  }).lean();
-  if (!enrollment) {
-    throw FORBIDDEN("You are not enrolled in this class");
-  }
-
-  const existingEntry = (reqDoc.studentConfirmations || []).find(
-    (c) => c.studentId.toString() === studentId.toString(),
-  );
-  if (existingEntry) {
-    existingEntry.status = status;
-    existingEntry.respondedAt = new Date();
-    existingEntry.note = body?.note || null;
-  } else {
-    reqDoc.studentConfirmations.push({
-      studentId,
-      status,
-      respondedAt: new Date(),
-      note: body?.note || null,
-    });
-  }
-  await reqDoc.save();
-
-  if (status === "CANNOT_ATTEND") {
-    const originalSession = await Session.findById(
-      reqDoc.originalSessionId,
-    ).lean();
-    if (originalSession) {
-      await createSafeRefundReviewsForSession(
-        originalSession,
-        "RESCHEDULE_DECLINED_BY_STUDENT",
-        enrollment._id,
-      );
-    }
-  }
-
-  return reqDoc.toObject();
+  return require("./scheduleRefundService").respondSession(studentId, requestId, body);
 };
 
 /**
@@ -1233,6 +1208,10 @@ const reviewIncidentReport = async (adminId, reportId, body) => {
     );
   }
 
+  if (decision === "APPROVED" && report.linkedRescheduleRequestId && body?.approveReschedule !== false &&
+    await SessionRescheduleRequest.exists({ _id: report.linkedRescheduleRequestId, status: "PENDING_ADMIN_APPROVAL" })) {
+    await require("./rolePermissionService").assertPermission("admin.schedule", "ADMIN");
+  }
   const previousStatus = report.reviewStatus;
   report.reviewStatus = decision;
   report.reviewedBy = adminId;
@@ -1615,6 +1594,7 @@ const reviewRefundCase = async (adminId, refundReviewId, body) => {
         refund = await issueSessionRefund(current, dbSession);
         current.refundAmount = refund.refundAmount;
         current.refundTransactionId = refund.transaction ? refund.transaction._id : null;
+        current.refundCaseId = refund.refundCase?._id ?? null;
         // Earning already paid out: the deduction must be reconciled by hand
         current.earningReconciliationStatus =
           refund.refundAmount > 0 && !refund.earningAdjusted ? "PENDING_PAYMENT_TEAM_REVIEW" : "RESOLVED";
@@ -1633,7 +1613,7 @@ const reviewRefundCase = async (adminId, refundReviewId, body) => {
     await dbSession.endSession();
   }
 
-  if (refund && refund.refundAmount > 0) {
+  if (refund && refund.refundAmount > 0 && !refund.refundCase) {
     await notifyOnce(
       doc.studentId,
       "Yêu cầu hoàn phí buổi học đã được duyệt",

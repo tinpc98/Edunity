@@ -1,4 +1,4 @@
-import { Avatar, Dropdown, Input } from "antd";
+import { Avatar, Badge, Button, Dropdown, Input } from "antd";
 import {
   MenuUnfoldOutlined,
   MenuFoldOutlined,
@@ -7,8 +7,12 @@ import {
   LogoutOutlined,
   SafetyCertificateOutlined,
   DownOutlined,
+  MessageOutlined,
 } from "@ant-design/icons";
 import { NotificationPopover } from "../../../features/notifications/components/NotificationPopover";
+import { useMessageRealtime } from "../../../features/messages/MessageRealtimeContext";
+import { ROUTES } from "../../../routes/routePaths";
+import { useNavigate } from "react-router-dom";
 
 interface AdminHeaderProps {
   collapsed: boolean;
@@ -26,6 +30,8 @@ export default function AdminHeader({
   onLogout,
   pageTitle,
 }: AdminHeaderProps) {
+  const { unreadTotal } = useMessageRealtime();
+  const navigate = useNavigate();
   const userMenuItems = [
     {
       key: "status",
@@ -109,6 +115,13 @@ export default function AdminHeader({
         <div className="flex items-center">
           <NotificationPopover />
         </div>
+
+        <Button
+          type="text"
+          aria-label="Hộp thư"
+          onClick={() => navigate(ROUTES.ADMIN.MESSAGES)}
+          icon={<Badge count={unreadTotal} overflowCount={99}><MessageOutlined /></Badge>}
+        />
 
         <div className="h-6 w-[1px] bg-[#D6E5E2] hidden sm:block"></div>
 

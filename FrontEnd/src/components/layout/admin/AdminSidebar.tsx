@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Avatar, Tooltip } from "antd";
+import { Avatar, Badge, Tooltip } from "antd";
 import {
   DashboardOutlined,
   TeamOutlined,
@@ -10,7 +10,6 @@ import {
   FileDoneOutlined,
   BookOutlined,
   SafetyCertificateOutlined,
-  ProfileOutlined,
   SolutionOutlined,
   BarChartOutlined,
   FileTextOutlined,
@@ -25,8 +24,12 @@ import {
   LogoutOutlined,
   UserOutlined,
   LeftOutlined,
+  RobotOutlined,
 } from "@ant-design/icons";
 import { ROUTES } from "../../../routes/routePaths";
+import { usePermissions } from "../../../features/family/permissions";
+import { useMessageRealtime } from "../../../features/messages/MessageRealtimeContext";
+import BrandLogo from "../../branding/BrandLogo";
 
 interface AdminSidebarProps {
   collapsed: boolean;
@@ -41,6 +44,7 @@ interface NavItem {
   label: string;
   icon: ReactNode;
   path: string;
+  permission?: string;
 }
 
 interface NavGroup {
@@ -63,6 +67,14 @@ const navGroups: NavGroup[] = [
   {
     groupTitle: "QUẢN LÝ HỆ THỐNG",
     items: [
+      {
+        key: ROUTES.ADMIN.PERMISSIONS, label: "Phân quyền", icon: <SolutionOutlined className="text-[17px]" />,
+        path: ROUTES.ADMIN.PERMISSIONS, permission: "admin.permissions",
+      },
+      {
+        key: ROUTES.ADMIN.FAMILY, label: "Xác minh phụ huynh", icon: <TeamOutlined className="text-[17px]" />,
+        path: ROUTES.ADMIN.FAMILY, permission: "admin.family",
+      },
       {
         key: ROUTES.ADMIN.USERS,
         label: "Người dùng",
@@ -123,14 +135,8 @@ const navGroups: NavGroup[] = [
         path: ROUTES.ADMIN.CAMPAIGNS,
       },
       {
-        key: ROUTES.ADMIN.SCHOLARSHIP_APPLICATIONS,
-        label: "Hồ sơ ứng tuyển",
-        icon: <ProfileOutlined className="text-[17px]" />,
-        path: ROUTES.ADMIN.SCHOLARSHIP_APPLICATIONS,
-      },
-      {
         key: ROUTES.ADMIN.VERIFICATION_ORGANIZATIONS,
-        label: "Đối tác xác minh",
+        label: "Nhà trường & Đối tác",
         icon: <TeamOutlined className="text-[17px]" />,
         path: ROUTES.ADMIN.VERIFICATION_ORGANIZATIONS,
       },
@@ -180,6 +186,7 @@ const navGroups: NavGroup[] = [
         label: "Quản lý hoàn tiền",
         icon: <AuditOutlined className="text-[17px]" />,
         path: ROUTES.ADMIN.REFUNDS,
+        permission: "admin.refund",
       },
     ],
   },
@@ -205,10 +212,22 @@ const navGroups: NavGroup[] = [
         path: ROUTES.ADMIN.REVIEWS,
       },
       {
+        key: ROUTES.ADMIN.AI,
+        label: "Trợ lý AI",
+        icon: <RobotOutlined className="text-[17px]" />,
+        path: ROUTES.ADMIN.AI,
+      },
+      {
         key: ROUTES.ADMIN.NOTIFICATIONS,
         label: "Thông báo",
         icon: <BellOutlined className="text-[17px]" />,
         path: ROUTES.ADMIN.NOTIFICATIONS,
+      },
+      {
+        key: ROUTES.ADMIN.MESSAGES,
+        label: "Hộp thư",
+        icon: <CommentOutlined className="text-[17px]" />,
+        path: ROUTES.ADMIN.MESSAGES,
       },
       {
         key: ROUTES.ADMIN.TRASH,
@@ -228,6 +247,8 @@ export default function AdminSidebar({
   isMobile,
 }: AdminSidebarProps) {
   const location = useLocation();
+  const { can } = usePermissions();
+  const { unreadTotal } = useMessageRealtime();
 
   const isItemActive = (path: string) => {
     if (path === ROUTES.ADMIN.HOME) {
@@ -254,25 +275,13 @@ export default function AdminSidebar({
       <div className="h-16 px-4 flex items-center justify-between border-b border-[#D6E5E2] bg-[#F0F8F6] shrink-0">
         {!collapsed ? (
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#0F766E] flex items-center justify-center text-white font-bold text-lg shadow-sm shadow-teal-900/30">
-              E
-            </div>
-            <div className="flex flex-col">
-              <span className="font-bold text-base text-[#163B40] tracking-tight leading-none">
-                Edunity
-              </span>
-              <span className="text-[11px] font-medium text-[#64748B] mt-0.5">
-                Cổng Quản Trị
-              </span>
-            </div>
+            <BrandLogo className="w-36 h-auto object-contain shrink-0" />
             <span className="ml-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#CCFBF1] text-[#0F766E] border border-[#99F6E4]">
               Quản trị
             </span>
           </div>
         ) : (
-          <div className="w-9 h-9 mx-auto rounded-xl bg-[#0F766E] flex items-center justify-center text-white font-bold text-lg shadow-sm shadow-teal-900/30">
-            E
-          </div>
+          <BrandLogo variant="icon" className="w-9 h-9 mx-auto object-contain" />
         )}
 
         {!isMobile && (
@@ -301,7 +310,7 @@ export default function AdminSidebar({
                 {group.groupTitle}
               </span>
             )}
-            {group.items.map((item) => {
+            {group.items.filter((item) => !item.permission || can(item.permission)).map((item) => {
               const active = isItemActive(item.path);
 
               const content = (
@@ -319,7 +328,9 @@ export default function AdminSidebar({
                       active ? "text-[#0F766E] font-bold" : "text-[#64748B]"
                     }`}
                   >
-                    {item.icon}
+                    {item.key === ROUTES.ADMIN.MESSAGES
+                      ? <Badge count={unreadTotal} overflowCount={99}>{item.icon}</Badge>
+                      : item.icon}
                   </span>
                   {!collapsed && <span className="truncate">{item.label}</span>}
                 </Link>

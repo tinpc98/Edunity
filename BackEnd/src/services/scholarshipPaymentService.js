@@ -1,11 +1,15 @@
 const mongoose = require("mongoose");
 const { Class, Enrollment, Payment, Scholarship, ScholarshipCampaign, ScholarshipUsage } = require("../models");
-const { AppError, ENROLLMENT_NOT_FOUND, ENROLLMENT_EXPIRED } = require("../utils/errors");
+const { AppError, ENROLLMENT_NOT_FOUND, ENROLLMENT_EXPIRED, CLASS_NOT_OPEN } = require("../utils/errors");
 const { toNum, toDec } = require("../utils/money");
 const { confirmScholarshipUsage, createTeacherEarning } = require("./settlementService");
 const { notify, notifyTeacherOfEnrollment } = require("./notificationService");
+const {
+  getCampaignPendingDonationRefunds,
+  calculateCampaignBudget,
+} = require("./campaignBudgetService");
 
-const includesId = (ids, id) => (ids || []).some((item) => item.toString() === id.toString());
+const includesId = (ids, id) => Boolean(id) && (ids || []).some((item) => String(item) === String(id));
 
 // BR-24: Scholarship chỉ dùng cho Class nằm trong phạm vi Campaign. Scope trống = không giới hạn.
 const isClassInCampaignScope = (campaign, cls) => {
@@ -17,6 +21,18 @@ const isClassInCampaignScope = (campaign, cls) => {
     includesId(scope.subjectIds, cls.subjectId) ||
     includesId(scope.categoryIds, cls.categoryId)
   );
+};
+
+// BR-24 & FIX-SCH-02 Scope Safety Latch:
+// For ORGANIZATION_BASED campaigns, campaign.scope restrictions are ALWAYS enforced even if
+// a scholarship record still carries legacy benefitScope = "ALL_COURSES" prior to FIX-SCH-05.
+const isScholarshipAllowedForClass = (scholarship, campaign, cls) => {
+  if (!campaign) return false;
+  const workflow = campaign.verificationWorkflow || "ORGANIZATION_BASED";
+  if (workflow === "ORGANIZATION_BASED") {
+    return isClassInCampaignScope(campaign, cls);
+  }
+  return scholarship.benefitScope === "ALL_COURSES" || isClassInCampaignScope(campaign, cls);
 };
 
 const scholarshipUnavailable = (message, code = "SCHOLARSHIP_NOT_USABLE") => new AppError(message, code, 409);
@@ -49,7 +65,7 @@ const resolveScholarship = async (studentId, scholarshipId, cls, now) => {
     if (toNum(scholarship.remainingAmount) <= 0) throw scholarshipUnavailable("Scholarship has no remaining balance");
 
     const campaign = await ScholarshipCampaign.findById(scholarship.campaignId);
-    if (!campaign || (scholarship.benefitScope !== "ALL_COURSES" && !isClassInCampaignScope(campaign, cls))) {
+    if (!isScholarshipAllowedForClass(scholarship, campaign, cls)) {
       throw new AppError("Class is outside the scholarship campaign scope", "CLASS_OUT_OF_SCHOLARSHIP_SCOPE", 409);
     }
     return { scholarship, campaign };
@@ -58,7 +74,7 @@ const resolveScholarship = async (studentId, scholarshipId, cls, now) => {
   const candidates = await Scholarship.find(usable).sort({ expiresAt: 1 });
   for (const scholarship of candidates) {
     const campaign = await ScholarshipCampaign.findById(scholarship.campaignId);
-    if (campaign && (scholarship.benefitScope === "ALL_COURSES" || isClassInCampaignScope(campaign, cls))) {
+    if (isScholarshipAllowedForClass(scholarship, campaign, cls)) {
       return { scholarship, campaign };
     }
   }
@@ -83,6 +99,9 @@ const payWithScholarship = async (studentId, enrollmentId, scholarshipId) => {
 
   const cls = await Class.findById(enrollment.classId);
   if (!cls) throw ENROLLMENT_NOT_FOUND();
+  if ((cls.status && cls.status !== "OPEN") || cls.isDeleted) {
+    throw CLASS_NOT_OPEN();
+  }
 
   const { scholarship, campaign } = await resolveScholarship(studentId, scholarshipId, cls, now);
 
@@ -106,8 +125,10 @@ const payWithScholarship = async (studentId, enrollmentId, scholarshipId) => {
   const isFullyCovered = remainingDue <= 0;
   const amountDec = toDec(scholarshipAmount);
 
-  // BR-26: Campaign không được sử dụng vượt Available Fund
-  if (toNum(campaign.fundedAmount) - toNum(campaign.usedAmount) < scholarshipAmount) {
+  // BR-26: Campaign không được sử dụng vượt ngân sách ròng chưa tiêu dùng (netEligibleFund - usedAmount)
+  const prePendingRefunds = await getCampaignPendingDonationRefunds(campaign._id);
+  const preBudget = calculateCampaignBudget(campaign, prePendingRefunds);
+  if (preBudget.unconsumedNetFund < scholarshipAmount) {
     throw new AppError("Campaign fund is not available", "CAMPAIGN_FUND_UNAVAILABLE", 409);
   }
 
@@ -124,20 +145,28 @@ const payWithScholarship = async (studentId, enrollmentId, scholarshipId) => {
         throw new AppError("A scholarship is already applied to this enrollment", "SCHOLARSHIP_ALREADY_APPLIED", 409);
       }
 
-      // PAY-06: Đảm bảo quỹ Campaign khả dụng đủ chi trả bên trong session transaction
-      const campaignCheck = await ScholarshipCampaign.findOne({
-        _id: scholarship.campaignId,
-        $expr: {
-          $gte: [{ $subtract: ["$fundedAmount", "$usedAmount"] }, amountDec]
-        }
-      }).session(session);
+      // PAY-06: Đảm bảo quỹ Campaign ròng khả dụng đủ chi trả bên trong session transaction
+      const campaignCheck = await ScholarshipCampaign.findById(scholarship.campaignId).session(session);
       if (!campaignCheck) {
         throw new AppError("Campaign fund is not available", "CAMPAIGN_FUND_UNAVAILABLE", 409);
+      }
+      const inTxPendingRefunds = await getCampaignPendingDonationRefunds(scholarship.campaignId, session);
+      const inTxBudget = calculateCampaignBudget(campaignCheck, inTxPendingRefunds);
+      if (inTxBudget.unconsumedNetFund < scholarshipAmount) {
+        throw new AppError("Campaign fund is not available", "CAMPAIGN_FUND_UNAVAILABLE", 409);
+      }
+      if (!isScholarshipAllowedForClass(scholarship, campaignCheck, cls)) {
+        throw new AppError("Class is outside the scholarship campaign scope", "CLASS_OUT_OF_SCHOLARSHIP_SCOPE", 409);
       }
 
       // BR-25 / PAY-06: Trừ số dư học bổng bằng findOneAndUpdate có điều kiện nguyên tử (kiểm tra và cập nhật cùng một thao tác) trong session
       const deducted = await Scholarship.findOneAndUpdate(
-        { _id: scholarship._id, status: "ACTIVE", remainingAmount: { $gte: amountDec } },
+        {
+          _id: scholarship._id,
+          status: "ACTIVE",
+          remainingAmount: { $gte: amountDec },
+          $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
+        },
         { $inc: { remainingAmount: toDec(-scholarshipAmount) } },
         { session, returnDocument: "after" }
       );
@@ -201,4 +230,4 @@ const payWithScholarship = async (studentId, enrollmentId, scholarshipId) => {
   };
 };
 
-module.exports = { payWithScholarship, isClassInCampaignScope };
+module.exports = { payWithScholarship, isClassInCampaignScope, isScholarshipAllowedForClass };

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -42,6 +42,7 @@ const { TextArea } = Input;
 export default function VerifierBatchDetailPage() {
   const { batchId } = useParams<{ batchId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const { message } = AntdApp.useApp();
 
@@ -86,7 +87,9 @@ export default function VerifierBatchDetailPage() {
 
   const batch = data?.batch;
   const items = data?.items || [];
-  const backUrl = `${ROUTES.VERIFIER.SCHOLARSHIP_APPLICATIONS}?tab=handover`;
+  const backUrl = location.pathname.startsWith("/admin/") && batch?.campaignId?._id
+    ? `/admin/campaigns/${batch.campaignId._id}/verification-results`
+    : ROUTES.VERIFIER.NOMINATIONS;
 
   if (!batch) {
     return (
@@ -147,7 +150,7 @@ export default function VerifierBatchDetailPage() {
       dataIndex: "assignedStaffName",
       key: "assignedStaffName",
       width: 170,
-      render: (s: string) => s || "Trưởng nhóm xác minh",
+      render: (s: string) => s || "Người phụ trách nhà trường",
     },
     {
       title: "Kết luận",
@@ -260,7 +263,7 @@ export default function VerifierBatchDetailPage() {
           </Descriptions.Item>
           <Descriptions.Item label="Người gửi Edunity">
             {batch.submittedByMembershipId?.userId?.fullName ||
-              (batch.submittedAt ? "Trưởng nhóm xác minh" : "Chưa gửi")}
+              (batch.submittedAt ? "Người phụ trách nhà trường" : "Chưa gửi")}
           </Descriptions.Item>
           <Descriptions.Item label="Thời điểm gửi">
             {batch.submittedAt ? dayjs(batch.submittedAt).format("HH:mm DD/MM/YYYY") : "Chưa gửi"}

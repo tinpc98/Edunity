@@ -7,6 +7,7 @@ const studentProfileSchema = new Schema(
   {
     fullName: { type: String, required: true, trim: true },
     dateOfBirth: Date,
+    schoolGrade: { type: Number, min: 1, max: 12 },
     avatarUrl: String,
     bio: String,
   },
@@ -152,19 +153,30 @@ const userSchema = new Schema(
   {
     email: {
       type: String,
-      required: true,
-      unique: true,
+      required() { return this.role !== "PARENT" || !this.phoneContactId; },
       lowercase: true,
       trim: true,
     },
-    passwordHash: { type: String, required: true },
+    passwordHash: { type: String, required() { return this.role !== "PARENT" || !this.phoneContactId; } },
+    phoneContactId: { type: Schema.Types.ObjectId, ref: "ParentContact", default: undefined },
+    pendingParentRegistration: { type: String, select: false, default: undefined },
     mustChangePassword: { type: Boolean, default: false },
     tokenVersion: { type: Number, default: 0 }, // bumped to invalidate every access token already issued
     passwordResetHash: { type: String, select: false },
     passwordResetExpiresAt: { type: Date, select: false },
+    activationTokenHash: { type: String, select: false },
+    activationTokenExpiresAt: { type: Date, select: false },
+    activationTokenPurpose: { type: String, select: false },
+    nominationProvisioningApplicationId: { type: Schema.Types.ObjectId, select: false },
+    activationApplicationId: {
+      type: Schema.Types.ObjectId,
+      ref: "ScholarshipApplication",
+      select: false,
+      default: null,
+    },
     role: {
       type: String,
-      enum: ["STUDENT", "TEACHER", "SPONSOR", "ADMIN", "VERIFIER"],
+      enum: ["STUDENT", "TEACHER", "SPONSOR", "ADMIN", "VERIFIER", "PARENT"],
       required: true,
     },
     status: {
@@ -181,6 +193,11 @@ const userSchema = new Schema(
     },
 
     studentProfile: studentProfileSchema,
+    parentProfile: new Schema({ fullName: String, displayName: String, avatarUrl: String }, { _id: false }),
+    familyRefundRevision: { type: Number, default: 0 },
+    refundAdultVerification: new Schema({ requestedAt: Date, declaredDateOfBirth: String, reviewedAt: Date,
+      verifiedAt: Date, verifiedBy: { type: Schema.Types.ObjectId, ref: "User" },
+      revision: { type: Number, default: 0 } }, { _id: false }),
     teacherProfile: teacherProfileSchema,
     sponsorProfile: sponsorProfileSchema,
     adminProfile: adminProfileSchema,
@@ -192,7 +209,12 @@ const userSchema = new Schema(
 userSchema.plugin(softDeletePlugin); // Admin gỡ tài khoản gian lận nhưng vẫn giữ lịch sử Enrollment/Review liên quan
 
 userSchema.index({ role: 1, status: 1 });
+userSchema.index({ email: 1 }, { name: "unique_user_email_present", unique: true,
+  partialFilterExpression: { email: { $type: "string" } } });
+userSchema.index({ phoneContactId: 1 }, { unique: true,
+  partialFilterExpression: { phoneContactId: { $type: "objectId" } } });
 userSchema.index({ passwordResetHash: 1 }, { sparse: true });
+userSchema.index({ activationTokenHash: 1 }, { sparse: true });
 userSchema.index({ status: 1, statusChangedAt: -1 });
 userSchema.index({ "teacherProfile.verificationStatus": 1 });
 userSchema.index({

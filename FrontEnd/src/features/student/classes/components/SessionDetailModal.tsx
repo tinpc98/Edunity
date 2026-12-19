@@ -1,10 +1,18 @@
+import { useState } from "react";
 import { Modal, Button, Alert, Tag, App as AntdApp } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { CloseOutlined, CaretRightOutlined, VideoCameraOutlined } from "@ant-design/icons";
 import type { SessionEntity, SessionStatus } from "../../../../types/classDiscovery";
+import { formatSessionTimeRange } from "../../../../api/sessionAdapters";
 import { isSessionLive } from "../../../../utils/sessionLive";
+import { useAuthStore } from "../../../../stores/auth.store";
 import SessionMaterials from "../../../../components/common/SessionMaterials";
+import SessionLearningPanel from "../../../learning/SessionLearningPanel";
+import SessionTabs from "../../../learning/SessionTabs";
+import { StudentAssignmentsPanel } from "../../../learning/StudentAssignmentsPanel";
+import { StudentAssessmentsPanel } from "../../../learning/StudentAssessmentsPanel";
+import StudentSessionEvaluationCard from "../../../learning/StudentSessionEvaluationCard";
 import { sessionService, sessionKeys } from "../../../../services/session.service";
 import { ATTENDANCE_STATUS_LABELS, ATTENDANCE_CORRECTION_STATUS_LABELS } from "../../../../types/session";
 
@@ -65,11 +73,13 @@ export default function SessionDetailModal({
   onWatchRecording,
 }: SessionDetailModalProps) {
   const { notification } = AntdApp.useApp();
+  const viewerId = useAuthStore((state) => state.user?.userId);
+  const [activeTab, setActiveTab] = useState("content");
   const ended = session?.status === "COMPLETED" || session?.roomState === "ENDED";
   const attendance = useQuery({
-    queryKey: sessionKeys.myAttendance(session?._id),
+    queryKey: [...sessionKeys.myAttendance(session?._id), viewerId],
     queryFn: () => sessionService.getMyAttendance(session!._id),
-    enabled: open && Boolean(session) && ended,
+    enabled: open && Boolean(session) && ended && activeTab === "attendance",
   });
 
   if (!session) return null;
@@ -139,28 +149,10 @@ export default function SessionDetailModal({
         <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug sm:leading-tight mt-4 mb-5">
           {session.title}
         </h2>
+        {session.startDatetime && <p className="mb-4 text-sm text-slate-600">{new Date(session.startDatetime).toLocaleDateString("vi-VN")} · {formatSessionTimeRange(session.startDatetime, session.endDatetime)}</p>}
 
         {/* ================= 3. SUBTLE DIVIDER ================= */}
         <div className="h-px bg-slate-100 mb-5" />
-
-        {ended && (
-          <div className="mb-5 rounded-xl border border-slate-200 p-3">
-            <h3 className="mb-2 text-sm font-semibold text-slate-800">Điểm danh của bạn</h3>
-            {attendance.isLoading && <span className="text-sm text-slate-500">Đang tải kết quả điểm danh…</span>}
-            {attendance.isError && <Alert type="error" showIcon title="Không thể tải điểm danh." action={
-              <Button size="small" onClick={() => attendance.refetch()}>Thử lại</Button>
-            } />}
-            {attendance.isSuccess && !attendance.data && <span className="text-sm text-slate-500">Chưa có kết quả điểm danh.</span>}
-            {attendance.data && (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Tag color="cyan">{ATTENDANCE_STATUS_LABELS[attendance.data.attendanceStatus]}</Tag>
-                {attendance.data.correction && <Tag>{ATTENDANCE_CORRECTION_STATUS_LABELS[attendance.data.correction.status]}</Tag>}
-                {attendance.data.correction?.status === "APPROVED" && attendance.data.correction.before &&
-                  <span className="text-slate-500">Trước điều chỉnh: {ATTENDANCE_STATUS_LABELS[attendance.data.correction.before.status]}</span>}
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Live Classroom CTA if SCHEDULED or IN_PROGRESS */}
         {(session.status === "SCHEDULED" || session.status === "IN_PROGRESS") && (
@@ -188,13 +180,34 @@ export default function SessionDetailModal({
           </div>
         )}
 
-        {/* Materials the teacher posted for this session */}
-        {session.status !== "CANCELLED" && (
-          <div className="mb-6">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-3">TÀI LIỆU BUỔI HỌC</span>
-            <SessionMaterials sessionId={session._id} />
+        {session.status !== "CANCELLED" && <div className="mb-5"><SessionTabs onChange={setActiveTab} items={[
+          { key: "content", label: "Nội dung", children: <SessionLearningPanel sessionId={session._id} /> },
+          { key: "materials", label: "Tài liệu", children: <SessionMaterials sessionId={session._id} /> },
+          ...(session.classId ? [
+            { key: "assignments", label: "Bài tập", children: <StudentAssignmentsPanel classId={session.classId} sessionId={session._id} /> },
+            { key: "assessments", label: "Kiểm tra", children: <StudentAssessmentsPanel classId={session.classId} sessionId={session._id} title="Bài kiểm tra buổi học" /> },
+          ] : []),
+          { key: "attendance", label: "Điểm danh", children: ended ? (
+          <div className="mb-5 rounded-xl border border-slate-200 p-3">
+            <h3 className="mb-2 text-sm font-semibold text-slate-800">Điểm danh của bạn</h3>
+            {attendance.isLoading && <span className="text-sm text-slate-500">Đang tải kết quả điểm danh…</span>}
+            {attendance.isError && <Alert type="error" showIcon title="Không thể tải điểm danh." action={
+              <Button size="small" onClick={() => attendance.refetch()}>Thử lại</Button>
+            } />}
+            {attendance.isSuccess && !attendance.data && <span className="text-sm text-slate-500">Chưa có kết quả điểm danh.</span>}
+            {attendance.data && (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Tag color="cyan">{ATTENDANCE_STATUS_LABELS[attendance.data.attendanceStatus]}</Tag>
+                {attendance.data.correction && <Tag>{ATTENDANCE_CORRECTION_STATUS_LABELS[attendance.data.correction.status]}</Tag>}
+                {attendance.data.correction?.status === "APPROVED" && attendance.data.correction.before &&
+                  <span className="text-slate-500">Trước điều chỉnh: {ATTENDANCE_STATUS_LABELS[attendance.data.correction.before.status]}</span>}
+              </div>
+            )}
           </div>
-        )}
+          ) : <Alert type="info" showIcon title="Điểm danh cá nhân hiển thị sau khi buổi học kết thúc." /> },
+          { key: "evaluation", label: "Nhận xét", children: ended ? <StudentSessionEvaluationCard sessionId={session._id} />
+            : <Alert type="info" showIcon title="Nhận xét hiển thị sau khi giáo viên công bố." /> },
+        ]} /></div>}
 
         {/* ================= 4. RECORDING SECTION ================= */}
         <div>

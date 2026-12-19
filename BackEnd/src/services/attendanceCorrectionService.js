@@ -173,6 +173,18 @@ const reviewCorrection = async (adminId, attendanceId, requestId, body = {}) => 
       dedupeKey: `attendance-review:${request._id}`,
     })
   ));
+  if (approved) {
+    try {
+      const { handleAttendanceCorrected } = require("./sessionEvaluationService");
+      await handleAttendanceCorrected(attendance.sessionId, attendance.studentId, {
+        previousStatus: before.status,
+        newStatus: resolved.after.status,
+        attendancePercentage: resolved.after.percent,
+      });
+    } catch (evalErr) {
+      console.error("[attendanceCorrectionService] Failed to flag SessionEvaluation for review:", evalErr.message);
+    }
+  }
   return { status: resolved.status, attendanceStatus: resolved.after.status };
 };
 

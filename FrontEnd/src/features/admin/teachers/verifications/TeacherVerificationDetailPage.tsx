@@ -134,6 +134,9 @@ export default function TeacherVerificationDetailPage() {
   const latestDocuments = submissions[0]?.documents ?? [];
   const identityDoc = latestDocuments.find(d => d.documentType === 'IDENTITY');
   const qualificationDoc = latestDocuments.find(d => d.documentType === 'QUALIFICATION');
+  const hasGraduationDiploma = qualificationDoc?.files.some(
+    (file) => file.qualificationEvidenceType === 'GRADUATION_DIPLOMA'
+  ) ?? false;
 
   const status = teacher.verificationStatus;
   const isReverification = teacher.reverificationStatus === 'PENDING';
@@ -267,22 +270,39 @@ export default function TeacherVerificationDetailPage() {
 
           <Card
             className="rounded-2xl shadow-[0_2px_8px_rgba(15,118,110,0.04)] border-[#D6E5E2]"
-            title={<span className="font-bold flex items-center gap-2"><FileSearchOutlined className="text-[#0F766E]" /> Bằng cấp & Chứng chỉ Sư phạm</span>}
+            title={<span className="font-bold flex items-center gap-2"><FileSearchOutlined className="text-[#0F766E]" /> Bằng tốt nghiệp & Chứng chỉ bổ sung</span>}
           >
+            {qualificationDoc && !hasGraduationDiploma && (
+              <Alert
+                type="warning"
+                showIcon
+                className="mb-4"
+                title="Hồ sơ lịch sử chưa phân loại bằng tốt nghiệp"
+                description="Tệp này được lưu trước khi hệ thống phân loại bằng tốt nghiệp và chứng chỉ. Đối chiếu trực tiếp tài liệu theo quy trình xét duyệt hiện có."
+              />
+            )}
             {qualificationDoc && qualificationDoc.files && qualificationDoc.files.length > 0 ? (
               <Row gutter={[16, 16]}>
                 {qualificationDoc.files.map((file) => (
                   <Col span={24} sm={12} key={file.storageKey}>
                     <PrivateDocumentCard
                       file={file}
-                      title="Chứng chỉ chuyên môn"
-                      documentType="Bằng cấp / Chứng chỉ"
+                      title={file.qualificationEvidenceType === 'GRADUATION_DIPLOMA'
+                        ? 'Bằng tốt nghiệp'
+                        : file.qualificationEvidenceType === 'PROFESSIONAL_CERTIFICATE'
+                          ? 'Chứng chỉ chuyên môn bổ sung'
+                          : 'Giấy tờ lịch sử chưa phân loại'}
+                      documentType={file.qualificationEvidenceType === 'GRADUATION_DIPLOMA'
+                        ? 'Bằng tốt nghiệp'
+                        : file.qualificationEvidenceType === 'PROFESSIONAL_CERTIFICATE'
+                          ? 'Chứng chỉ bổ sung'
+                          : 'Hồ sơ lịch sử'}
                     />
                   </Col>
                 ))}
               </Row>
             ) : (
-              <div className="text-slate-400 text-center py-6 text-xs">Chưa có tài liệu chuyên môn</div>
+              <div className="text-slate-400 text-center py-6 text-xs">Chưa có tệp minh chứng bằng tốt nghiệp</div>
             )}
           </Card>
 

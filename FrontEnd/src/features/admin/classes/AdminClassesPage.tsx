@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Tabs, Table, Tag, Button, Input, Badge, Space, Select, Modal, Alert, message } from 'antd';
+import { Tabs, Table, Tag, Button, Input, Badge, Space, Select, Modal, Alert, Card, Row, Col, message } from 'antd';
 import { 
   SearchOutlined, 
   EyeOutlined, 
@@ -8,25 +8,42 @@ import {
   DeleteOutlined,
   ExclamationCircleOutlined,
   AppstoreOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
 import { AdminPageHero, AdminFilterBar, AdminFilterField, AdminTableCard } from '../../../components/admin';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ROUTES } from '../../../routes/routePaths';
+import { usePermissions } from '../../family/permissions';
 import { classService, classKeys } from '../../../services/class.service';
-import type { ClassModel, ClassStatus, ClassType } from '../../../types/class';
+import type {
+  AdminEnrollmentMonitoringParams,
+  ClassModel,
+  ClassStatus,
+  ClassType,
+} from '../../../types/class';
 import { CLASS_STATUS_LABELS, CLASS_STATUS_COLORS } from '../../../types/class';
 
 export default function AdminClassesPage() {
+  const { can } = usePermissions();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<'pending' | 'all'>('all');
+  const [activeTab, setActiveTab] = useState<'monitoring' | 'pending' | 'all'>('monitoring');
   const [pendingPage, setPendingPage] = useState(1);
   const [allPage, setAllPage] = useState(1);
+  const [monitorPage, setMonitorPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<ClassStatus | 'all'>('all');
   const [classTypeFilter, setClassTypeFilter] = useState<ClassType | 'all'>('all');
   const [planFilter, setPlanFilter] = useState<'all' | 'PENDING'>(searchParams.get('enrollmentPlanStatus') === 'PENDING' ? 'PENDING' : 'all');
+
+  // Monitoring filters (Prompt 02 Section X)
+  const [monitorSearch, setMonitorSearch] = useState('');
+  const [monitorClassType, setMonitorClassType] = useState<ClassType | 'all'>('all');
+  const [monitorStatus, setMonitorStatus] = useState<ClassStatus | 'ALL'>('OPEN');
+  const [monitorSeatStatus, setMonitorSeatStatus] = useState<NonNullable<AdminEnrollmentMonitoringParams['seatStatus']> | 'all'>('all');
+  const [monitorTeacherId, setMonitorTeacherId] = useState<string>('all');
+  const [monitorDeadlineWindow, setMonitorDeadlineWindow] = useState<NonNullable<AdminEnrollmentMonitoringParams['deadlineWindow']> | 'all'>('all');
 
   const queryClient = useQueryClient();
   const [deleteTargetClass, setDeleteTargetClass] = useState<ClassModel | null>(null);
@@ -89,7 +106,24 @@ export default function AdminClassesPage() {
     enabled: activeTab === 'all',
   });
 
+  const monitoringParams: AdminEnrollmentMonitoringParams = {
+    page: monitorPage,
+    pageSize: 10,
+    search: monitorSearch.trim() || undefined,
+    classType: monitorClassType === 'all' ? undefined : monitorClassType,
+    status: monitorStatus,
+    seatStatus: monitorSeatStatus === 'all' ? undefined : monitorSeatStatus,
+    teacherId: monitorTeacherId === 'all' ? undefined : monitorTeacherId,
+    deadlineWindow: monitorDeadlineWindow === 'all' ? undefined : monitorDeadlineWindow,
+  };
+  const { data: monitoringData, isLoading: isMonitoringLoading } = useQuery({
+    queryKey: classKeys.adminMonitoring(monitoringParams),
+    queryFn: () => classService.getAdminEnrollmentMonitoring(monitoringParams),
+    staleTime: 1000 * 30,
+  });
+
   const pendingCount = pendingData?.total ?? 0;
+  const monitoringSummary = monitoringData?.summary;
 
   const columns = [
     {
@@ -134,11 +168,21 @@ export default function AdminClassesPage() {
       title: 'Sĩ số',
       dataIndex: 'capacity',
       key: 'capacity',
-      render: (capacity: number, record: ClassModel) => (
-        <span className="text-xs text-gray-600 font-medium">
-          {record.enrolledCount} / {capacity}
-        </span>
-      ),
+      render: (capacity: number, record: ClassModel) => {
+        const confirmed = record.confirmedCount ?? record.enrolledCount ?? 0;
+        const reserved = record.reservedCount ?? 0;
+        const available = record.seatsLeft ?? Math.max(0, capacity - record.enrolledCount);
+        return (
+          <div className="text-xs text-gray-700 leading-5">
+            <div className="font-semibold text-[#0F766E]">
+              Xác nhận: {confirmed}{record.minimumEnrollment != null ? `/${record.minimumEnrollment}` : ''} · Tối đa: {capacity}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Giữ chỗ: {reserved} · Còn trống: {available}
+            </div>
+          </div>
+        );
+      },
     },
     {
       title: 'Trạng thái',
@@ -194,24 +238,255 @@ export default function AdminClassesPage() {
         title="Quản lý lớp học"
         crumb="Lớp học"
         description="Giám sát, theo dõi và phê duyệt mở lớp trực tuyến từ các giảng viên."
-        extra={
+        extra={<Space wrap>
+          {can('admin.learning') && <Button onClick={() => navigate(`${ROUTES.ADMIN.HOME}#giam-sat-hoc-tap`)}>Giám sát học tập</Button>}
           <Button
             onClick={() => navigate("/admin/demo-mode")}
             className="rounded-xl font-semibold border-[#D6E5E2] text-[#0F766E] hover:!border-[#0D9488] hover:!text-[#0F766E]"
           >
             Quản lý lớp demo
           </Button>
-        }
+        </Space>}
       />
+
+      {/* Enrollment Monitoring KPI Summary Strip */}
+      {monitoringSummary && (
+        <Row gutter={[12, 12]}>
+          {[
+            {
+              label: 'Đang tuyển sinh',
+              value: monitoringSummary.totalOpen,
+              tone: 'border-[#D6E5E2] bg-white text-[#0F766E]',
+              onClick: () => {
+                setActiveTab('monitoring');
+                setMonitorStatus('OPEN');
+                setMonitorSeatStatus('all');
+                setMonitorPage(1);
+              },
+            },
+            {
+              label: 'Đủ điều kiện khai giảng',
+              value: monitoringSummary.readyToStartCount,
+              tone: 'border-emerald-200 bg-emerald-50/50 text-emerald-700',
+              onClick: () => {
+                setActiveTab('monitoring');
+                setMonitorStatus('OPEN');
+                setMonitorSeatStatus('READY');
+                setMonitorPage(1);
+              },
+            },
+            {
+              label: 'Chưa đủ sĩ số',
+              value: monitoringSummary.underfilledCount,
+              tone: 'border-amber-200 bg-amber-50/50 text-amber-700',
+              onClick: () => {
+                setActiveTab('monitoring');
+                setMonitorStatus('OPEN');
+                setMonitorSeatStatus('UNDERFILLED');
+                setMonitorPage(1);
+              },
+            },
+            {
+              label: 'Sắp đến hạn chốt (48h)',
+              value: monitoringSummary.closingSoonCount,
+              tone: 'border-cyan-200 bg-cyan-50/50 text-cyan-800',
+              onClick: () => {
+                setActiveTab('monitoring');
+                setMonitorStatus('OPEN');
+                setMonitorSeatStatus('CLOSING_SOON');
+                setMonitorPage(1);
+              },
+            },
+            {
+              label: 'Đã hết chỗ',
+              value: monitoringSummary.fullCount,
+              tone: 'border-rose-200 bg-rose-50/50 text-rose-700',
+              onClick: () => {
+                setActiveTab('monitoring');
+                setMonitorStatus('OPEN');
+                setMonitorSeatStatus('FULL');
+                setMonitorPage(1);
+              },
+            },
+          ].map((card) => (
+            <Col xs={12} sm={8} lg={24} xl={4} flex="1" key={card.label}>
+              <Card
+                hoverable
+                onClick={card.onClick}
+                className={`rounded-2xl border shadow-2xs ${card.tone}`}
+                styles={{ body: { padding: '14px 16px' } }}
+              >
+                <div className="text-xs font-medium text-slate-500">{card.label}</div>
+                <div className="text-2xl font-extrabold mt-1">{card.value}</div>
+              </Card>
+            </Col>
+          ))}
+        </Row>
+      )}
 
       {/* Main Tabs */}
       <AdminTableCard>
         <Tabs
           activeKey={activeTab}
-          onChange={(key) => setActiveTab(key as 'pending' | 'all')}
+          onChange={(key) => setActiveTab(key as 'monitoring' | 'pending' | 'all')}
           className="font-medium"
           tabBarStyle={{ padding: "0 20px", margin: 0 }}
           items={[
+            {
+              key: 'monitoring',
+              label: (
+                <Space>
+                  <TeamOutlined />
+                  <span>Giám sát tuyển sinh</span>
+                </Space>
+              ),
+              children: (
+                <div>
+                  <AdminFilterBar
+                    title="Bộ lọc giám sát tuyển sinh"
+                    gridClassName="md:grid-cols-2 xl:grid-cols-3"
+                    hasFilter={
+                      monitorSearch !== '' ||
+                      monitorClassType !== 'all' ||
+                      monitorStatus !== 'OPEN' ||
+                      monitorSeatStatus !== 'all' ||
+                      monitorTeacherId !== 'all' ||
+                      monitorDeadlineWindow !== 'all'
+                    }
+                    onReset={() => {
+                      setMonitorSearch('');
+                      setMonitorClassType('all');
+                      setMonitorStatus('OPEN');
+                      setMonitorSeatStatus('all');
+                      setMonitorTeacherId('all');
+                      setMonitorDeadlineWindow('all');
+                      setMonitorPage(1);
+                    }}
+                  >
+                    <AdminFilterField label="Tìm kiếm">
+                      <Input
+                        placeholder="Tên lớp, khóa học, giảng viên..."
+                        prefix={<SearchOutlined className="text-[#64748B]" />}
+                        value={monitorSearch}
+                        onChange={(e) => { setMonitorSearch(e.target.value); setMonitorPage(1); }}
+                        className="rounded-xl"
+                        allowClear
+                      />
+                    </AdminFilterField>
+                    <AdminFilterField label="Loại lớp">
+                      <Select
+                        value={monitorClassType}
+                        onChange={(v) => { setMonitorClassType(v); setMonitorPage(1); }}
+                        options={[
+                          { value: 'all', label: 'Tất cả loại lớp' },
+                          { value: 'PAID', label: 'Có phí' },
+                          { value: 'FREE', label: 'Miễn phí' },
+                        ]}
+                      />
+                    </AdminFilterField>
+                    <AdminFilterField label="Trạng thái lớp">
+                      <Select
+                        value={monitorStatus}
+                        onChange={(v) => { setMonitorStatus(v); setMonitorPage(1); }}
+                        options={[
+                          { value: 'ALL', label: 'Tất cả trạng thái' },
+                          { value: 'OPEN', label: 'Đang tuyển sinh' },
+                          { value: 'PENDING_APPROVAL', label: 'Chờ duyệt' },
+                          { value: 'IN_PROGRESS', label: 'Đang diễn ra' },
+                          { value: 'CANCELLED', label: 'Đã hủy' },
+                        ]}
+                      />
+                    </AdminFilterField>
+                    <AdminFilterField label="Tình trạng sĩ số">
+                      <Select
+                        value={monitorSeatStatus}
+                        onChange={(v) => { setMonitorSeatStatus(v); setMonitorPage(1); }}
+                        options={[
+                          { value: 'all', label: 'Tất cả tình trạng sĩ số' },
+                          { value: 'READY', label: 'Đủ điều kiện khai giảng' },
+                          { value: 'UNDERFILLED', label: 'Chưa đủ sĩ số khai giảng' },
+                          { value: 'AT_RISK', label: 'Nguy cơ thiếu sĩ số (< 48h)' },
+                          { value: 'CLOSING_SOON', label: 'Sắp đến hạn chốt (48h)' },
+                          { value: 'FULL', label: 'Đã hết chỗ' },
+                          { value: 'PAST_CUTOFF', label: 'Đã quá hạn chốt' },
+                        ]}
+                      />
+                    </AdminFilterField>
+                    <AdminFilterField label="Giáo viên">
+                      <Select
+                        showSearch
+                        optionFilterProp="label"
+                        value={monitorTeacherId}
+                        onChange={(v) => { setMonitorTeacherId(v); setMonitorPage(1); }}
+                        options={[
+                          { value: 'all', label: 'Tất cả giảng viên' },
+                          ...(monitoringData?.teachers || []).map((t) => ({ value: t.id, label: t.fullName })),
+                        ]}
+                      />
+                    </AdminFilterField>
+                    <AdminFilterField label="Thời hạn tuyển sinh">
+                      <Select
+                        value={monitorDeadlineWindow}
+                        onChange={(v) => { setMonitorDeadlineWindow(v); setMonitorPage(1); }}
+                        options={[
+                          { value: 'all', label: 'Mọi thời hạn' },
+                          { value: 'NEXT_24H', label: 'Chốt trong 24 giờ tới' },
+                          { value: 'NEXT_48H', label: 'Chốt trong 48 giờ tới' },
+                          { value: 'NEXT_7D', label: 'Chốt trong 7 ngày tới' },
+                          { value: 'PAST', label: 'Đã qua hạn chốt' },
+                        ]}
+                      />
+                    </AdminFilterField>
+                  </AdminFilterBar>
+
+                  <div className="overflow-x-auto">
+                    <Table
+                      rowKey="id"
+                      scroll={{ x: 1020 }}
+                      loading={isMonitoringLoading}
+                      dataSource={monitoringData?.items || []}
+                      columns={[
+                        ...columns.slice(0, 4),
+                        {
+                          title: 'Hạn chốt tuyển sinh',
+                          key: 'enrollmentEnd',
+                          render: (_: any, record: ClassModel) => (
+                            <div className="text-xs">
+                              <div className="font-medium text-slate-700">
+                                {record.enrollmentEnd
+                                  ? new Date(record.enrollmentEnd).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })
+                                  : 'Chưa thiết lập'}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap gap-1">
+                                {record.isReadyToStart && record.minimumEnrollment != null ? (
+                                  <Tag color="success" className="!m-0 text-[10px]">Đủ ĐK khai giảng</Tag>
+                                ) : record.minimumEnrollment != null && record.status === 'OPEN' ? (
+                                  <Tag color={record.isAtRisk ? 'error' : 'warning'} className="!m-0 text-[10px]">
+                                    {record.isAtRisk ? 'Nguy cơ thiếu sĩ số' : 'Chưa đủ sĩ số'}
+                                  </Tag>
+                                ) : null}
+                                {record.isClosingSoon && <Tag color="cyan" className="!m-0 text-[10px]">Sắp chốt</Tag>}
+                                {record.cutoffPassed && record.status === 'OPEN' && (
+                                  <Tag color="default" className="!m-0 text-[10px]">Quá hạn chốt</Tag>
+                                )}
+                              </div>
+                            </div>
+                          ),
+                        },
+                        ...columns.slice(4),
+                      ]}
+                      pagination={{
+                        current: monitorPage,
+                        pageSize: monitoringData?.pageSize || 10,
+                        total: monitoringData?.total || 0,
+                        onChange: (page) => setMonitorPage(page),
+                        showTotal: (total) => `Tổng số ${total} lớp đang theo dõi`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ),
+            },
             {
               key: 'pending',
               label: (

@@ -22,7 +22,10 @@ export function adaptNotification(api: ApiNotification): NotificationItem {
     isRead: Boolean(api.isRead),
     readAt: api.readAt || null,
     sessionId: api.sessionId || null,
-    data: api.data || null,
+    data: api.targetId || api.classId || api.sessionId ? { ...api.data,
+      ...(api.targetId && { targetId: api.targetId }), ...(api.classId && { classId: api.classId }),
+      ...(api.sessionId && { sessionId: api.sessionId }),
+    } : api.data || null,
     createdAt: api.createdAt,
   };
 }
@@ -32,6 +35,7 @@ export function adaptConversation(api: ApiConversation): ConversationItem {
     id: api.id,
     classId: api.classId || null,
     className: api.className || null,
+    studentName: api.studentName || null,
     participant: api.participant
       ? {
           id: api.participant.id,
@@ -43,6 +47,7 @@ export function adaptConversation(api: ApiConversation): ConversationItem {
       : null,
     lastMessagePreview: api.lastMessagePreview || null,
     lastMessageAt: api.lastMessageAt || null,
+    unreadCount: api.unreadCount || 0,
     createdAt: api.createdAt,
   };
 }
@@ -70,6 +75,8 @@ export function adaptReview(api: ApiReview): ReviewItem {
       fullName: api.student?.fullName || "Học viên ẩn danh",
       avatarUrl: api.student?.avatarUrl || null,
     },
+    reviewerRole: api.reviewerRole || "STUDENT",
+    ratingDetails: api.ratingDetails,
     createdAt: api.createdAt,
   };
 }

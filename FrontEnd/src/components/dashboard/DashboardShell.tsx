@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Layout, Menu, Input, Avatar, Button, Flex, Typography, Dropdown, App as AntdApp } from "antd";
+import { Layout, Menu, Input, Avatar, Button, Flex, Typography, Dropdown, App as AntdApp, Badge } from "antd";
 import { 
   SearchOutlined, 
   MessageOutlined,
@@ -11,8 +11,9 @@ import {
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
-import { LOGO_URL } from "../../data/homeData";
+import BrandLogo from "../branding/BrandLogo";
 import { NotificationPopover } from "../../features/notifications/components/NotificationPopover";
+import { useMessageRealtime } from "../../features/messages/MessageRealtimeContext";
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -20,7 +21,7 @@ const { Text } = Typography;
 interface DashboardShellProps {
   children: React.ReactNode;
   menuItems: any[];
-  role: "TEACHER" | "ADMIN" | "SPONSOR";
+  role: "TEACHER" | "ADMIN" | "SPONSOR" | "PARENT";
   userName?: string;
   userRole?: string;
 }
@@ -32,6 +33,7 @@ export default function DashboardShell({ children, menuItems, role, userName, us
   const navigate = useNavigate();
   const { notification } = AntdApp.useApp();
   const { user, isAuthenticated } = useAuthStore();
+  const { unreadTotal } = useMessageRealtime();
 
   useEffect(() => {
     const handleResize = () => {
@@ -86,6 +88,7 @@ export default function DashboardShell({ children, menuItems, role, userName, us
       onClick: () => {
         if (role === "TEACHER") navigate(ROUTES.TEACHER.PROFILE);
         else if (role === "SPONSOR") navigate("/sponsor/profile");
+        else if (role === "PARENT") navigate(ROUTES.PARENT.HOME);
       },
     },
     {
@@ -119,16 +122,11 @@ export default function DashboardShell({ children, menuItems, role, userName, us
         <div className="flex flex-col h-full bg-white">
           {/* Same logo block as the Student sidebar */}
           <div className="h-16 flex items-center px-4 mb-2 mt-2 border-b border-slate-100">
-            <Link to={ROUTES.HOME} className={`flex items-center gap-3 ${collapsed ? "mx-auto" : ""}`}>
-              <img src={LOGO_URL} alt="Edunity" className="h-8 w-auto object-contain" />
-              {!collapsed && (
-                <div className="flex flex-col">
-                  <span className="text-lg font-black tracking-tight text-teal-900 leading-none">Edunity</span>
-                  <span className="text-[8px] font-bold text-teal-600 tracking-wider uppercase mt-1">
-                    Học Trực Tuyến Live
-                  </span>
-                </div>
-              )}
+            <Link to={ROUTES.HOME} className={`flex items-center ${collapsed ? "mx-auto" : ""}`}>
+              <BrandLogo
+                variant={collapsed ? "icon" : "full"}
+                className={collapsed ? "h-9 w-9 object-contain" : "w-36 h-auto object-contain"}
+              />
             </Link>
           </div>
           
@@ -179,7 +177,13 @@ export default function DashboardShell({ children, menuItems, role, userName, us
               title="Đóng / mở thanh điều hướng"
             />
             <span className="text-sm font-bold text-[#163B40] leading-none whitespace-nowrap">
-              {role === "TEACHER" ? "Không gian giảng dạy" : role === "SPONSOR" ? "Không gian tài trợ" : "Không gian học tập"}
+              {role === "TEACHER"
+                ? "Không gian giảng dạy"
+                : role === "SPONSOR"
+                  ? "Không gian tài trợ"
+                  : role === "PARENT"
+                    ? "Cổng phụ huynh"
+                    : "Không gian học tập"}
             </span>
           </div>
           
@@ -201,9 +205,17 @@ export default function DashboardShell({ children, menuItems, role, userName, us
               <Button
                 type="text"
                 shape="circle"
-                icon={<MessageOutlined className="text-[16px] text-gray-600" />}
+                icon={<Badge count={unreadTotal} overflowCount={99}><MessageOutlined className="text-[16px] text-gray-600" /></Badge>}
                 className="bg-gray-50 hover:bg-gray-100 h-9 w-9"
-                onClick={() => navigate(role === "TEACHER" ? ROUTES.TEACHER.MESSAGES : ROUTES.MESSAGES)}
+                onClick={() =>
+                  navigate(
+                    role === "TEACHER"
+                      ? ROUTES.TEACHER.MESSAGES
+                      : role === "PARENT"
+                        ? ROUTES.PARENT.MESSAGES
+                        : ROUTES.MESSAGES
+                  )
+                }
                 title="Tin nhắn"
               />
               <NotificationPopover />
@@ -227,7 +239,9 @@ export default function DashboardShell({ children, menuItems, role, userName, us
                     ? "Nhà tài trợ"
                     : (userRole || role) === "ADMIN"
                       ? "Quản trị viên"
-                      : userRole || role}
+                      : (userRole || role) === "PARENT"
+                        ? "Phụ huynh"
+                        : userRole || role}
               </Text>
                 </div>
               </Flex>

@@ -3,7 +3,14 @@ const { Class, Course, CurriculumUnit, Session, Enrollment, User } = require("..
 const { AppError, FORBIDDEN, CLASS_NOT_FOUND } = require("../utils/errors");
 const { paged, validationError, parseDate, isBlank, parseImageUrl } = require("../utils/http");
 const { toNum, toDec, parseAmount } = require("../utils/money");
-const { computePlannedOccurrences, parseDateTimeInZone, validateTimeZone } = require("../utils/timezone");
+const {
+  addCalendarDays,
+  compareCalendarDay,
+  computePlannedOccurrences,
+  getZonedParts,
+  parseDateTimeInZone,
+  validateTimeZone,
+} = require("../utils/timezone");
 const catalog = require("./courseCatalogService");
 const {
   assertVerificationCurrent,
@@ -22,13 +29,51 @@ const auditService = require("./auditService");
 const { notifyAdmins } = require("./notificationService");
 const { withoutReviewer } = require("../utils/publicView");
 const { assertSupportedGradeLevel, isForeignLanguageCategory } = require("../utils/gradeLevel");
-const { DEFAULT_MINIMUM_ENROLLMENT, hasEnrollmentPolicy, classEnrollmentWindow, firstSessionStart } = require("../utils/classEnrollmentPolicy");
+const {
+  DEFAULT_MINIMUM_ENROLLMENT,
+  V4_MINIMUM_ENROLLMENT,
+  hasEnrollmentPolicy,
+  classEnrollmentWindow,
+  firstSessionStart,
+  isV4EnrollmentPolicyEnabled,
+  isV4Class,
+  shouldEnforceV4OnClass,
+  validateV4ClassConstraints,
+  assertV4ClassConstraints,
+  buildTeacherPolicyConfig,
+  getBatchSeatMetrics,
+} = require("../utils/classEnrollmentPolicy");
+const { getSetting } = require("../utils/settings");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const EDITABLE_STATUSES = ["DRAFT", "NEED_CHANGES"]; // BE-01: REJECTED is final terminal status
 const DATE_FIELDS = ["enrollmentStart", "enrollmentEnd", "startDate", "endDate"];
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ENROLLMENT_START_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
+const assertEnrollmentStartsTomorrowOrLater = (enrollmentStart, now = new Date()) => {
+  if (!enrollmentStart) return;
+  const earliestDay = addCalendarDays(getZonedParts(now, ENROLLMENT_START_TIME_ZONE), 1);
+  const selectedDay = getZonedParts(enrollmentStart, ENROLLMENT_START_TIME_ZONE);
+  if (compareCalendarDay(selectedDay, earliestDay) < 0) {
+    throw new AppError(
+      "Ngày mở tuyển sinh sớm nhất là ngày mai theo giờ Việt Nam.",
+      "CLASS_ENROLLMENT_START_TOO_SOON",
+      400
+    );
+  }
+};
+
+/** Prevent non-admin callers from spoofing internal flags (isDemo, enrollmentPolicyVersion). */
+const assertNoProtectedPolicyFields = (body = {}) => {
+  if (body.isDemo !== undefined) {
+    throw FORBIDDEN("Không được phép tự gán thuộc tính lớp trình diễn.");
+  }
+  if (body.enrollmentPolicyVersion !== undefined) {
+    throw FORBIDDEN("Không được phép tự chỉ định phiên bản chính sách tuyển sinh.");
+  }
+};
 
 // BR-01: only an ACTIVE, VERIFIED Teacher may create a Class or submit it for approval
 const getVerifiedTeacher = async (teacherId) => {
@@ -157,19 +202,60 @@ const applyClassInput = (cls, body) => {
     cls.capacity = capacity;
   }
 
+  const v4Gated = shouldEnforceV4OnClass(cls);
   if (body.minimumEnrollment !== undefined) {
     const minimum = parseStrictInteger(body.minimumEnrollment);
     if (!Number.isInteger(minimum) || minimum < 1) throw validationError("minimumEnrollment must be an integer >= 1");
+    if (v4Gated || isV4Class(cls)) {
+      assertV4ClassConstraints({
+        classType: cls.classType,
+        capacity: cls.capacity,
+        minimumEnrollment: minimum,
+        isDemo: cls.isDemo,
+      });
+    } else if (cls.isNew && minimum !== V4_MINIMUM_ENROLLMENT) {
+      throw new AppError(
+        "Sĩ số tối thiểu của lớp mới được cố định là 5 học sinh.",
+        "FIXED_MINIMUM_ENROLLMENT",
+        400
+      );
+    } else if (!cls.isNew && minimum !== cls.minimumEnrollment) {
+      throw new AppError(
+        "Không thể thay đổi sĩ số tối thiểu đã áp dụng cho lớp này.",
+        "MINIMUM_ENROLLMENT_IMMUTABLE",
+        400
+      );
+    }
     cls.minimumEnrollment = minimum;
   }
-  if (hasEnrollmentPolicy(cls) && cls.minimumEnrollment > cls.capacity) {
+  if (cls.isNew || v4Gated || isV4Class(cls)) cls.minimumEnrollment = V4_MINIMUM_ENROLLMENT;
+  if (cls.isNew && !cls.isDemo && !v4Gated && cls.capacity < V4_MINIMUM_ENROLLMENT) {
+    throw new AppError(
+      "Sĩ số tối đa của lớp mới phải từ 5 học sinh trở lên.",
+      "CLASS_CAPACITY_BELOW_MINIMUM",
+      400
+    );
+  }
+  if (v4Gated) {
+    // Run V4 bounds first when policy is active or class is V4 so invalid capacity/min surfaces exact V4 codes.
+    assertV4ClassConstraints({
+      classType: cls.classType,
+      capacity: cls.capacity,
+      minimumEnrollment: body.minimumEnrollment !== undefined || isV4Class(cls) ? cls.minimumEnrollment : V4_MINIMUM_ENROLLMENT,
+      isDemo: cls.isDemo,
+    });
+  } else if (hasEnrollmentPolicy(cls) && cls.minimumEnrollment > cls.capacity) {
     throw validationError("Sĩ số tối thiểu không được vượt sĩ số tối đa.");
   }
 
   const timeZone = validateTimeZone(body.timezone);
   for (const field of DATE_FIELDS) {
     if (field === "enrollmentEnd" && hasEnrollmentPolicy(cls)) continue;
-    if (body[field] !== undefined) cls[field] = parseDateTimeInZone(body[field], field, timeZone);
+    if (body[field] !== undefined) {
+      const fieldTimeZone = field === "enrollmentStart" ? ENROLLMENT_START_TIME_ZONE : timeZone;
+      cls[field] = parseDateTimeInZone(body[field], field, fieldTimeZone);
+      if (field === "enrollmentStart") assertEnrollmentStartsTomorrowOrLater(cls[field]);
+    }
   }
   if (body.schedule !== undefined) cls.schedule = parseSchedule(body.schedule);
 
@@ -212,6 +298,7 @@ const createClass = async (teacherId, body = {}, options = {}) => {
   assertVerificationCurrent({ teacher });
   // A teacher opens classes only under a signed, current contract
   await assertTeacherContractGate({ teacher, contractVerifier: options.contractVerifier });
+  assertNoProtectedPolicyFields(body);
   if (!body.courseId) throw validationError("courseId is required");
   // An operator object such as { $ne: null } would otherwise reach the query and pick any ACTIVE course
   if (!mongoose.isObjectIdOrHexString(body.courseId)) throw new AppError("Course not found", "COURSE_NOT_FOUND", 404);
@@ -262,15 +349,20 @@ const createClass = async (teacherId, body = {}, options = {}) => {
         throw new AppError("Course not found", "COURSE_NOT_FOUND", 404);
       }
 
+      const v4Enabled = isV4EnrollmentPolicyEnabled();
       const cls = new Class({
         teacherId: teacher._id,
         teacherName: teacher.teacherProfile.fullName,
         status: "DRAFT", // BR-47
-        minimumEnrollment: DEFAULT_MINIMUM_ENROLLMENT,
+        minimumEnrollment: v4Enabled ? V4_MINIMUM_ENROLLMENT : DEFAULT_MINIMUM_ENROLLMENT,
+        enrollmentPolicyVersion: v4Enabled ? "V4" : "V3",
         updatedBy: teacher._id,
       });
       applyCourse(cls, course);
       applyClassInput(cls, body);
+      if (v4Enabled) {
+        assertV4ClassConstraints(cls);
+      }
 
       const { category } = await assertCourseAlignment({ course, cls, body });
       assertOfferedCourse(course, category);
@@ -297,6 +389,7 @@ const updateClass = async (teacherId, classId, body = {}) => {
   const cls = await getOwnClass(teacherId, classId);
   if (!EDITABLE_STATUSES.includes(cls.status)) throw classNotEditable();
   assertVerificationCurrent({ teacher });
+  assertNoProtectedPolicyFields(body);
 
   const switchingCourse = body.courseId !== undefined && String(body.courseId) !== String(cls.courseId);
   // Sessions are rebuilt only when what they come from changes, so a renamed session keeps its name
@@ -309,6 +402,31 @@ const updateClass = async (teacherId, classId, body = {}) => {
     applyCourse(cls, course);
   }
   applyClassInput(cls, body);
+
+  if (isV4Class(cls)) {
+    assertV4ClassConstraints(cls);
+  } else if (shouldEnforceV4OnClass(cls)) {
+    // Legacy V3 drafts are not silently rewritten, but any modified policy field must satisfy V4.
+    if (body.minimumEnrollment !== undefined && cls.minimumEnrollment !== V4_MINIMUM_ENROLLMENT) {
+      throw new AppError(
+        `Sĩ số tối thiểu của lớp học là cố định ${V4_MINIMUM_ENROLLMENT} học sinh.`,
+        "V4_MINIMUM_LOCKED",
+        400,
+        { expected: V4_MINIMUM_ENROLLMENT }
+      );
+    }
+    if (body.capacity !== undefined || body.classType !== undefined) {
+      assertV4ClassConstraints({
+        classType: cls.classType,
+        capacity: cls.capacity,
+        minimumEnrollment: V4_MINIMUM_ENROLLMENT,
+        isDemo: cls.isDemo,
+      });
+    }
+    if (validateV4ClassConstraints(cls).valid) {
+      cls.enrollmentPolicyVersion = "V4";
+    }
+  }
 
   const { category } = await assertCourseAlignment({ course, cls, body });
   if (switchingCourse) {
@@ -418,6 +536,7 @@ const evaluateClass = async (cls, options = {}) => {
       },
     ],
     ["CLASS_INFORMATION", true, async () => assertClassInformation(cls, now)],
+    ["ENROLLMENT_START_DATE", true, () => assertEnrollmentStartsTomorrowOrLater(cls.enrollmentStart, now)],
     ["SCHEDULE_SESSIONS", true, async () => {
       assertScheduleAndSessions({ cls, sessions });
       const standard = hasEnrollmentPolicy(cls) && await standardSessionCount(cls.courseId, course?.publishedSyllabusVersionId);
@@ -438,6 +557,9 @@ const evaluateClass = async (cls, options = {}) => {
         }),
     ],
     ["CLASS_PRICE_RANGE", true, () => assertClassPrice(cls.classType, toNum(cls.price))],
+    ...(shouldEnforceV4OnClass(cls)
+      ? [["CLASS_ENROLLMENT_POLICY", true, () => assertV4ClassConstraints(cls)]]
+      : []),
     [
       "TEACHER_CONTRACT",
       false,
@@ -479,12 +601,25 @@ const submitClass = async (teacherId, classId, options = {}) => {
 
   const approvalWarnings = checks.filter((check) => check.error).map(presentCheck);
   const snapshots = await captureClassSnapshots({ course });
+  const upgradeToV4 = !cls.isDemo && (isV4Class(cls) || isV4EnrollmentPolicyEnabled());
 
   const updated = await runInTransaction(async (session) => {
     const doc = await Class.findOneAndUpdate(
       // updatedAt: what was validated above is exactly what gets submitted
       { _id: cls._id, status: { $in: EDITABLE_STATUSES }, updatedAt: cls.updatedAt },
-      { $set: { status: "PENDING_APPROVAL", level, updatedBy: teacherId, ...snapshots, ...(enrollmentEnd && { enrollmentEnd }) } },
+      {
+        $set: {
+          status: "PENDING_APPROVAL",
+          level,
+          updatedBy: teacherId,
+          ...snapshots,
+          ...(enrollmentEnd && { enrollmentEnd }),
+          ...(upgradeToV4 && {
+            enrollmentPolicyVersion: "V4",
+            minimumEnrollment: V4_MINIMUM_ENROLLMENT,
+          }),
+        },
+      },
       { session, returnDocument: "after" }
     ).lean();
     if (!doc) throw new AppError("Only DRAFT or NEED_CHANGES classes can be submitted", "CLASS_NOT_SUBMITTABLE", 409);
@@ -526,7 +661,12 @@ const listMyClasses = async (teacherId, query, paging) => {
     Class.find(filter).sort({ createdAt: -1 }).skip(paging.skip).limit(paging.pageSize).lean(),
     Class.countDocuments(filter),
   ]);
-  return paged(items.map(withoutReviewer), total, paging);
+  const seatMetricsMap = await getBatchSeatMetrics(Enrollment, items);
+  const enriched = items.map((item) => {
+    const metrics = seatMetricsMap.get(String(item._id));
+    return withoutReviewer(metrics ? { ...item, ...metrics } : item);
+  });
+  return paged(enriched, total, paging);
 };
 
 const getMyClass = async (teacherId, classId) => {
@@ -534,9 +674,26 @@ const getMyClass = async (teacherId, classId) => {
   const sessions = await Session.find({ classId: cls._id }).sort({ startDatetime: 1 }).lean();
   const enrollmentPolicy = await require("./classEnrollmentService").describeEnrollmentPolicy(cls, sessions);
   return {
-    ...withoutReviewer(cls.toObject()), sessions, enrollmentPolicy,
+    ...withoutReviewer(cls.toObject()),
+    ...(enrollmentPolicy?.firstSessionAt && { startDate: enrollmentPolicy.firstSessionAt }),
+    ...(enrollmentPolicy?.lastSessionAt && { endDate: enrollmentPolicy.lastSessionAt }),
+    ...(enrollmentPolicy?.cutoff && { enrollmentEnd: enrollmentPolicy.cutoff }),
+    ...(enrollmentPolicy && {
+      confirmedCount: enrollmentPolicy.confirmedCount,
+      reservedCount: enrollmentPolicy.reservedCount,
+      occupiedCount: enrollmentPolicy.occupiedCount,
+      availableCount: enrollmentPolicy.availableCount,
+      enrollmentPolicyVersion: enrollmentPolicy.enrollmentPolicyVersion,
+    }),
+    sessions,
+    enrollmentPolicy,
     standardSessionCount: hasEnrollmentPolicy(cls) ? await standardSessionCount(cls.courseId, cls.syllabusVersionId) || null : null,
   };
+};
+
+const getTeacherEnrollmentPolicyConfig = async () => {
+  const holdMinutes = getSetting("SEAT_HOLD_MINUTES");
+  return buildTeacherPolicyConfig(holdMinutes);
 };
 
 // FR-TEA-13 / FR-TEA-14
@@ -562,6 +719,9 @@ const getClassStudents = async (teacherId, classId, query) => {
       enrollmentStatus: enrollment.enrollmentStatus,
       paymentSource: enrollment.paymentSource,
       enrolledAt: enrollment.enrolledAt,
+      cancellationChoiceStatus: enrollment.cancellationChoiceStatus || "NONE",
+      cancellationChoiceDeadlineAt: enrollment.cancellationChoiceDeadlineAt || null,
+      cancellationChosenAt: enrollment.cancellationChosenAt || null,
     };
   });
 };
@@ -595,6 +755,7 @@ module.exports = {
   submitClass,
   listMyClasses,
   getMyClass,
+  getTeacherEnrollmentPolicyConfig,
   getClassStudents,
   getPlannedSessions,
 };

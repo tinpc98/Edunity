@@ -30,6 +30,7 @@ router.get("/admin/verification-batches/:batchId", admin, controller.getBatchDet
 router.post("/admin/verification-batch-items/:itemId/accept", admin, controller.acceptBatchItem);
 router.post("/admin/verification-batch-items/:itemId/request-revision", admin, controller.requestRevisionItem);
 router.post("/admin/verification-batches/:batchId/bulk-accept", admin, controller.bulkAcceptBatch);
+router.post("/admin/verification-batches/:batchId/nomination-review", admin, controller.reviewNominationBatch);
 router.post("/admin/verification-results/:id/reopen", admin, controller.reopenVerificationResult);
 router.get("/admin/campaigns/:campaignId/verification-readiness", admin, controller.getVerificationReadiness);
 

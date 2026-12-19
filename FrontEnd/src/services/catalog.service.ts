@@ -8,8 +8,14 @@ export interface PublicTeacherListItem {
   avatarUrl: string | null;
   biography: string | null;
   qualificationSummary: string | null;
+  isVerified: boolean;
+  experienceYears: number | null;
+  subjects: string[];
+  gradeLevels: string[];
+  completedClassCount?: number | null;
   ratingAverage: number;
   ratingCount: number;
+  ratingAvailable?: boolean;
 }
 
 export interface PublicTeacherDetail extends PublicTeacherListItem {

@@ -12,6 +12,7 @@ import {
   Skeleton,
   Empty,
   Pagination,
+  Alert,
 } from "antd";
 import {
   UserOutlined,
@@ -49,6 +50,7 @@ export default function TeacherDetailPage() {
   const {
     data: reviewsData,
     isLoading: isLoadingReviews,
+    isError: isErrorReviews,
   } = useQuery({
     queryKey: reviewKeys.byTeacher(teacherId!, { page: reviewPage, pageSize: reviewPageSize }),
     queryFn: () =>
@@ -88,7 +90,8 @@ export default function TeacherDetailPage() {
 
   const classes: ApiClass[] = teacher.classes || [];
   const reviews = reviewsData?.items || [];
-  const totalReviews = reviewsData?.total || 0;
+  const totalReviews = reviewsData?.ratingCount ?? reviewsData?.total ?? 0;
+  const ratingUnavailable = teacher.ratingAvailable === false;
 
   return (
     <div className="site-container py-6 sm:py-10 max-w-[1100px] mx-auto px-4 min-h-[70vh]">
@@ -127,10 +130,10 @@ export default function TeacherDetailPage() {
                 <div className="flex items-center gap-1.5 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
                   <StarFilled className="text-amber-400 text-xs" />
                   <span className="text-xs font-bold text-[#163B40]">
-                    {teacher.ratingAverage ? teacher.ratingAverage.toFixed(1) : "0.0"}
+                    {ratingUnavailable ? "—" : teacher.ratingCount > 0 ? teacher.ratingAverage.toFixed(1) : "Chưa có đánh giá"}
                   </span>
                   <span className="text-xs text-slate-400">
-                    · {teacher.ratingCount > 0 ? `${teacher.ratingCount} đánh giá` : "Chưa có đánh giá"}
+                    · {ratingUnavailable ? "Đánh giá tạm thời không khả dụng" : teacher.ratingCount > 0 ? `${teacher.ratingCount} đánh giá` : "Chưa có đánh giá"}
                   </span>
                 </div>
               </div>
@@ -271,19 +274,17 @@ export default function TeacherDetailPage() {
                   <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 pb-6 mb-6 border-b border-slate-100">
                     <div className="text-center sm:text-left">
                       <div className="text-4xl font-extrabold text-slate-900">
-                        {teacher.ratingAverage ? teacher.ratingAverage.toFixed(1) : "0.0"}
+                        {isErrorReviews ? "Đánh giá tạm thời không khả dụng" : teacher.ratingCount > 0 ? teacher.ratingAverage.toFixed(1) : "Chưa có đánh giá"}
                       </div>
                       <div className="my-1">
                         <Rate
                           disabled
                           allowHalf
-                          value={teacher.ratingAverage || 0}
+                          value={isErrorReviews || teacher.ratingCount === 0 ? 0 : teacher.ratingAverage}
                           className="text-amber-400 text-sm"
                         />
                       </div>
-                      <div className="text-xs text-slate-400">
-                        {totalReviews} lượt đánh giá tổng thể
-                      </div>
+                      <div className="text-xs text-slate-400">{isErrorReviews ? "Không thể tải số liệu đánh giá lúc này." : `${totalReviews} lượt đánh giá tổng thể`}</div>
                     </div>
                   </div>
 
@@ -292,6 +293,8 @@ export default function TeacherDetailPage() {
                     <div className="py-8">
                       <Skeleton active avatar paragraph={{ rows: 2 }} />
                     </div>
+                  ) : isErrorReviews ? (
+                    <Alert type="warning" showIcon message="Không thể tải đánh giá giáo viên lúc này." />
                   ) : reviews.length === 0 ? (
                     <Empty
                       image={Empty.PRESENTED_IMAGE_SIMPLE}

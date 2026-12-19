@@ -1147,10 +1147,11 @@ const finalizeSessionAttendance = async (sessionId, options = {}) => {
 
   await closeAllOpenIntervalsForSession(session, now, "SESSION_FINALIZED");
 
-  const [enrollments, intervalCount, existingAttendances] = await Promise.all([
+  const [enrollments, intervalCount, existingAttendances, approvedLeaves] = await Promise.all([
     demoAccess.attendanceRoster(session),
     SessionPresenceInterval.countDocuments({ sessionId: session._id }),
     SessionAttendance.find({ sessionId: session._id }).lean(),
+    require("./scheduleRefundService").approvedStudentLeaves(session),
   ]);
 
   const existingMap = new Map(existingAttendances.map((a) => [a.studentId.toString(), a]));
@@ -1166,6 +1167,13 @@ const finalizeSessionAttendance = async (sessionId, options = {}) => {
     const existing = existingMap.get(studentIdStr);
     if (existing?.correctionAppliedAt) {
       results.push(existing);
+      continue;
+    }
+    if (approvedLeaves.has(studentIdStr)) {
+      results.push(await writeAutomaticAttendance({ sessionId: session._id, studentId: enrollment.studentId }, {
+        $set: { classId: session.classId, scheduledDurationSeconds, attendanceStatus: "EXCUSED", evaluationStatus: "EXCUSED",
+          evaluationReason: "Đã duyệt nghỉ theo yêu cầu đổi lịch", finalizedAt: now, isCurrentlyConnected: false },
+      }));
       continue;
     }
 
@@ -2024,6 +2032,8 @@ const getSessionLiveStatus = async (user, sessionId) => {
 
   return {
     sessionId: session._id.toString(),
+    classId: session.classId.toString(),
+    teacherId: session.teacherId.toString(),
     isDemo: session.isDemo,
     title: session.title,
     className: session.className,

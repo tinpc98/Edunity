@@ -20,7 +20,7 @@ const {
 const sessionService = require("../src/services/sessionService");
 const presenceService = require("../src/services/sessionPresenceService");
 const videoProvider = require("../src/services/videoProvider");
-const { runSessionLifecycleJob } = require("../src/jobs/sessionLifecycleJob");
+const { runSessionLifecycleJob, runOverdueSessionCatchup } = require("../src/jobs/sessionLifecycleJob");
 const { classifySession, collectStuckSessionReport } = require("../scripts/sessionRecoveryDryRun");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 
@@ -63,6 +63,7 @@ describe("LiveSession lifecycle fix: heartbeat presence, connection mapping, Liv
       classType: "FREE",
       price: 0,
       capacity: 10,
+      isDemo: true,
       status: "OPEN",
     });
     await Enrollment.create({
@@ -542,6 +543,45 @@ describe("LiveSession lifecycle fix: heartbeat presence, connection mapping, Liv
       expect(classifySession({ session, openIntervals: [], freshIntervalCount: 0, liveKitParticipants: null, now }).category).toBe(
         "NEEDS_REVIEW"
       );
+    });
+  });
+
+  // ---------------------------------------------------------------- Overdue catch-up (FIX 09)
+  describe("Overdue session catch-up (FIX 09)", () => {
+    it("cancels overdue SCHEDULED/WAITING sessions as TEACHER_NO_SHOW, is idempotent, and leaves COMPLETED/CANCELLED untouched", async () => {
+      const daysAgoStart = new Date(Date.now() - 5 * 24 * 60 * MIN);
+      const daysAgoEnd = new Date(daysAgoStart.getTime() + 60 * MIN);
+
+      const overdueScheduled = await Session.create({
+        classId: cls._id,
+        className: "K",
+        teacherId: teacher._id,
+        title: "Overdue Scheduled",
+        status: "SCHEDULED",
+        roomState: "NOT_OPEN",
+        startDatetime: daysAgoStart,
+        endDatetime: daysAgoEnd,
+      });
+      const completed = await mk(-120, { status: "COMPLETED", roomState: "ENDED", endReason: "TEACHER_ENDED" });
+      const cancelled = await mk(-120, { status: "CANCELLED", roomState: "CANCELLED", endReason: "ADMIN_CANCELLED" });
+      const before = await Promise.all([completed, cancelled].map(reload));
+
+      const first = await runOverdueSessionCatchup(new Date());
+      expect(first.checked).toBeGreaterThanOrEqual(1);
+      expect(first.evaluatedCount).toBeGreaterThanOrEqual(1);
+      expect(first.errorCount).toBe(0);
+
+      const updated = await reload(overdueScheduled);
+      expect(updated.status).toBe("CANCELLED");
+      expect(updated.endReason).toBe("TEACHER_NO_SHOW");
+
+      const after = await Promise.all([completed, cancelled].map(reload));
+      expect(after.map((x) => x.updatedAt.getTime())).toEqual(before.map((x) => x.updatedAt.getTime()));
+
+      // Idempotent on re-run
+      const second = await runOverdueSessionCatchup(new Date());
+      expect(second.checked).toBe(0);
+      expect(second.evaluatedCount).toBe(0);
     });
   });
 });

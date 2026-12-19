@@ -49,6 +49,7 @@ export default function ClassroomPage() {
   });
   const [joinData, setJoinData] = useState<JoinSessionResponse | null>(null);
   const [joinError, setJoinError] = useState<any>(null);
+  const [isAssessmentAttemptActive, setIsAssessmentAttemptActive] = useState(false);
 
   const [mediaOptions, setMediaOptions] = useState<{ videoEnabled: boolean; audioEnabled: boolean }>({
     videoEnabled: true,
@@ -277,6 +278,10 @@ export default function ClassroomPage() {
   };
 
   const handleLeaveRoom = async () => {
+    if (!isTeacher && isAssessmentAttemptActive) {
+      message.warning("Hãy nộp bài kiểm tra trước khi rời phòng học.");
+      return;
+    }
     // Leaving only disconnects this user: unmounting LiveKitRoom closes the media connection and the in_room effect
     // cleanup sends the presence "leave" (sending it here as well produced two concurrent leaves). It never ends the
     // Session; closed tabs and dropped networks are covered by the LiveKit webhook / heartbeat on the backend.
@@ -479,7 +484,7 @@ export default function ClassroomPage() {
   }
 
   // 2. ENDED STAGE (Teacher finished session or student was notified)
-  if (stage === "ended" || sessionClosedRemotely) {
+  if (stage === "ended" || (sessionClosedRemotely && !isAssessmentAttemptActive)) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6 text-white">
         <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center shadow-2xl">
@@ -701,6 +706,10 @@ export default function ClassroomPage() {
           token={joinData.accessToken}
           sessionTitle={sessionTitle}
           className={className}
+          sessionId={sessionId || ""}
+          classId={liveStatus?.classId}
+          teacherId={liveStatus?.teacherId}
+          teacherMode={isTeacher}
           role={effectiveRole}
           startDatetime={liveStatus?.startDatetime || currentSession?.startDatetime}
           initialVideoEnabled={mediaOptions.videoEnabled}
@@ -719,6 +728,7 @@ export default function ClassroomPage() {
             }
           }}
           onRoomClosed={() => queryClient.invalidateQueries({ queryKey: sessionKeys.liveStatus(sessionId || "") })}
+          onAssessmentAttemptChange={setIsAssessmentAttemptActive}
         />
       ) : (
         /* Fallback / Local Dev Mode (EDUNITY_DEV) */

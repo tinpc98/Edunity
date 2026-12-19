@@ -1,12 +1,12 @@
 import { useMemo } from "react";
 import HomeClassSection, { type HomeClassFilter } from "./HomeClassSection";
-import { useHomeOpenClasses } from "../hooks/useHomeData";
+import { useHomeDistinctClassSections } from "../hooks/useHomeData";
 import type { BackendGradeLevel } from "../../../types/classDiscovery";
 
 const THPT_GRADES: BackendGradeLevel[] = ["GRADE_10", "GRADE_11", "GRADE_12", "UNIVERSITY_EXAM_PREP"];
 
 export default function THPTSection() {
-  const { data = [], isLoading } = useHomeOpenClasses();
+  const { thpt: data = [], isLoading } = useHomeDistinctClassSections();
 
   const items = useMemo(
     () => data.filter((c) => c.gradeLevel !== null && THPT_GRADES.includes(c.gradeLevel)),

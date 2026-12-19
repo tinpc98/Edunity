@@ -27,6 +27,7 @@ export interface ApiPayment {
   campaignId?: string | any;
   contributionId?: string | any;
   payerUserId?: string | any;
+  paidByParent?: boolean;
   sponsorId?: string | any;
   gateway: string;
   gatewayReference?: string;
@@ -47,6 +48,9 @@ export interface ApiPayment {
   createdAt?: string;
   updatedAt?: string;
   enrollmentStatus?: string | null;
+  cancellationChoiceStatus?: string | null;
+  effectiveEnrollmentStatus?: string | null;
+  transferredToClassName?: string | null;
   paymentSource?: string | null;
   holdExpiresAt?: string | null;
   expiredAt?: string | null;
@@ -98,6 +102,7 @@ export interface Payment {
   campaignId?: string | null;
   contributionId?: string | null;
   payerUserId: string;
+  paidByParent?: boolean;
   studentName?: string;
   studentEmail?: string;
   studentPhone?: string;
@@ -140,6 +145,9 @@ export interface Payment {
   createdAt: string;
   updatedAt?: string;
   enrollmentStatus?: string | null;
+  cancellationChoiceStatus?: string | null;
+  effectiveEnrollmentStatus?: string | null;
+  transferredToClassName?: string | null;
   paymentSource?: string | null;
   holdExpiresAt?: string | null;
   expiredAt?: string | null;
@@ -193,6 +201,9 @@ export interface CreatePaymentResponse {
   paymentStatus: PaymentStatus;
   providerStatus?: string;
   enrollmentStatus?: string | null;
+  cancellationChoiceStatus?: string | null;
+  effectiveEnrollmentStatus?: string | null;
+  transferredToClassName?: string | null;
   paymentSource?: string | null;
   isAnonymous?: boolean;
   donorDisplayName?: string | null;
@@ -276,6 +287,8 @@ export interface TeacherEarningItem {
   classId?: string;
   className?: string;
   enrollmentId: string;
+  transferredFromEnrollmentId?: string | null;
+  sourcePaymentId?: string | null;
   grossAmount: number;
   commissionRate?: number;
   commissionAmount: number;
@@ -289,6 +302,7 @@ export interface TeacherEarningsSummary {
   totalCommission: number;
   totalNet: number;
   pending: number;
+  held?: number;
   available: number;
   paidOut: number;
 }
@@ -705,6 +719,8 @@ export interface TeacherSettlementSummaryResponse {
     totalCommission: number;
     totalNet: number;
     pendingHeld: number;
+    heldSettlement?: number;
+    cancelledAmount?: number;
     pendingMaturing: number;
     pending: number;
     available: number;
@@ -746,6 +762,8 @@ export const formatVND = (amount: number | string | any | undefined | null): str
 // ==========================================
 
 export type RefundStatus =
+  | "WAITING_PARENT"
+  | "WAITING_SOURCE_ACCOUNT"
   | "NEEDS_REVIEW"
   | "IN_REVIEW"
   | "APPROVED"
@@ -758,19 +776,23 @@ export type RefundStatus =
   | "TRANSFER_IN_PROGRESS";
 
 export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
+  WAITING_PARENT: "Chờ phụ huynh xác nhận",
+  WAITING_SOURCE_ACCOUNT: "Chờ đối soát tài khoản chuyển tiền",
   TRANSFER_FAILED: "Chuyển khoản cần xử lý lại",
   TRANSFER_IN_PROGRESS: "Đang thực hiện chuyển khoản",
-  NEEDS_REVIEW: "Chờ xem xét",
+  NEEDS_REVIEW: "Chờ Edunity xét duyệt",
   IN_REVIEW: "Đang xem xét",
   APPROVED: "Chờ chuyển tiền",
   PENDING_BANK_TRANSFER: "Chờ chuyển tiền",
   AWAITING_BANK_VERIFICATION: "Chờ xác minh hoàn tiền",
-  COMPLETED: "Đã hoàn tất",
+  COMPLETED: "Đã hoàn tiền",
   REJECTED: "Từ chối",
   CANCELLED: "Đã hủy",
 };
 
 export const REFUND_STATUS_COLORS: Record<RefundStatus, string> = {
+  WAITING_PARENT: "gold",
+  WAITING_SOURCE_ACCOUNT: "orange",
   TRANSFER_FAILED: "red",
   TRANSFER_IN_PROGRESS: "processing",
   NEEDS_REVIEW: "gold",
@@ -786,6 +808,7 @@ export const REFUND_STATUS_COLORS: Record<RefundStatus, string> = {
 export const REFUND_REASON_LABELS: Record<string, string> = {
   CLASS_CANCELLED_LOW_ENROLLMENT: "Hủy lớp do không đủ sĩ số",
   SCHEDULE_CHANGE_DECLINED: "Học viên từ chối đổi lịch",
+  RESCHEDULE_DECLINED_BY_STUDENT: "Hoàn tiền một buổi đã đổi lịch",
   SCHEDULE_CHANGE_EXPIRED: "Hết hạn xác nhận lịch mới",
   LATE_PAYMENT_AFTER_CANCELLATION: "Thanh toán đến sau khi hủy đăng ký",
   OVERPAYMENT: "Thanh toán trùng",
@@ -803,6 +826,16 @@ export const REFUND_REASON_LABELS: Record<string, string> = {
 };
 
 export interface RefundCaseItem {
+  studentRequested?: boolean;
+  sourceAccountRequired?: boolean;
+  sourceAccountReference?: string;
+  sourceAccountVerifiedAt?: string;
+  sourceAccountVerifiedBy?: string;
+  sourceAccountProvenance?: string;
+  transferAttemptId?: string;
+  sendFailureReference?: string;
+  scheduleScope?: "CLASS" | "SESSION";
+  parentConfirmation?: { parentId: string; at: string };
   _id: string;
   caseNumber: string;
   purpose: "TUITION" | "DONATION";
@@ -814,6 +847,7 @@ export interface RefundCaseItem {
   recipientUserId?: any;
   beneficiaryBankAccount?: {
     bankName: string;
+    bankId?: string;
     accountNumber: string;
     accountHolderName: string;
   };

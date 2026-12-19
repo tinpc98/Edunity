@@ -1,11 +1,16 @@
-export type UserRole = "STUDENT" | "TEACHER" | "SPONSOR" | "ADMIN" | "VERIFIER";
+export type UserRole = "STUDENT" | "TEACHER" | "SPONSOR" | "ADMIN" | "VERIFIER" | "PARENT";
 
 export interface RegisterPayload {
   fullName: string;
   email: string;
   password: string;
-  role: "STUDENT";
+  role: "STUDENT" | "PARENT";
+  dateOfBirth?: string;
+  schoolGrade?: number;
+  parent?: { phone: string; relationship: "FATHER" | "MOTHER" | "GUARDIAN" | "OTHER"; fullName?: string };
 }
+
+export type StudentRegisterPayload = Omit<RegisterPayload, "role"> & { role: "STUDENT" };
 
 export type SponsorType = "INDIVIDUAL" | "ORGANIZATION";
 
@@ -26,6 +31,7 @@ export interface RegisterResponse {
   email: string;
   fullName: string;
   role: UserRole;
+  parentInvitation?: { id: string; status: string; phoneMasked: string };
 }
 
 export interface LoginPayload {
@@ -54,6 +60,10 @@ export interface LoginResponse {
   refreshToken: string;
   expiresIn?: number;
   user: AuthUser;
+}
+
+export interface StudentRegisterResponse extends RegisterResponse {
+  authSession: LoginResponse;
 }
 
 export type TeacherVerificationStatus = "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";

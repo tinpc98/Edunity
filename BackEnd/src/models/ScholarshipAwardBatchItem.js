@@ -31,6 +31,12 @@ const scholarshipAwardBatchItemSchema = new Schema(
       required: true,
       index: true,
     },
+    sourceOrganizationId: {
+      type: Schema.Types.ObjectId,
+      ref: "VerificationOrganization",
+      default: null,
+      index: true,
+    },
     reportId: {
       type: Schema.Types.ObjectId,
       ref: "VerificationReport",

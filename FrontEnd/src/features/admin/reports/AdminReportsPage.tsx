@@ -38,6 +38,8 @@ import AdminPageHero from "../../../components/admin/AdminPageHero";
 import AdminSectionCard from "../../../components/admin/AdminSectionCard";
 import { AdminTableCard } from "../../../components/admin/AdminFilterBar";
 import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
+import { usePermissions } from "../../family/permissions";
+import { AiIncidentReadButton, AiReportTriageButton } from "../../ai-assist/AiAdminTools";
 
 const { TextArea } = Input;
 
@@ -140,6 +142,9 @@ const REFUND_REVIEW_STATUS_CONFIG: Record<
 };
 
 export const AdminReportsPage: React.FC = () => {
+  const { can } = usePermissions();
+  const canReviewSchedule = can("admin.schedule");
+  const canReviewRefund = can("admin.refund");
   const { message } = AntdApp.useApp();
   const queryClient = useQueryClient();
 
@@ -191,7 +196,7 @@ export const AdminReportsPage: React.FC = () => {
 
   const reviewIncidentMutation = useMutation({
     mutationFn: ({ id, decision, note }: { id: string; decision: "APPROVED" | "REJECTED"; note: string }) =>
-      sessionService.reviewIncidentReport(id, { decision, note, approveReschedule: decision === "APPROVED" }),
+      sessionService.reviewIncidentReport(id, { decision, note, approveReschedule: decision === "APPROVED" && canReviewSchedule }),
     onSuccess: () => {
       message.success("Đã cập nhật quyết định xét duyệt báo cáo sự cố giáo viên!");
       queryClient.invalidateQueries({ queryKey: sessionKeys.all });
@@ -428,13 +433,16 @@ export const AdminReportsPage: React.FC = () => {
         crumb="Khiếu nại"
         description="Tiếp nhận phản ánh, xử lý sự cố giảng dạy và theo dõi các yêu cầu liên quan đến lớp học."
         extra={
-          <Button
-            icon={<ReloadOutlined spin={isFetching || isFetchingSmart} />}
-            onClick={() => (mainSection === "SMART_CLASSROOM" ? refetchSmart() : refetch())}
-            className="rounded-xl"
-          >
-            Làm mới
-          </Button>
+          <div className="flex gap-2">
+            <AiReportTriageButton />
+            <Button
+              icon={<ReloadOutlined spin={isFetching || isFetchingSmart} />}
+              onClick={() => (mainSection === "SMART_CLASSROOM" ? refetchSmart() : refetch())}
+              className="rounded-xl"
+            >
+              Làm mới
+            </Button>
+          </div>
         }
       />
 
@@ -543,6 +551,7 @@ export const AdminReportsPage: React.FC = () => {
                   render: (_, r: any) =>
                     r.reviewStatus === "PENDING" ? (
                       <Space size="small">
+                        <AiIncidentReadButton incidentId={r._id} />
                         <Button
                           size="small"
                           type="primary"
@@ -634,7 +643,7 @@ export const AdminReportsPage: React.FC = () => {
                   title: "Thao tác",
                   key: "act",
                   render: (_, r: any) =>
-                    r.status === "PENDING_ADMIN_APPROVAL" ? (
+                    r.status === "PENDING_ADMIN_APPROVAL" && canReviewSchedule ? (
                       <Space size="small">
                         <Button
                           size="small"
@@ -729,7 +738,7 @@ export const AdminReportsPage: React.FC = () => {
                   title: "Thao tác",
                   key: "act",
                   render: (_, r: any) =>
-                    r.status === "NEEDS_FINANCIAL_REVIEW" ? (
+                    r.status === "NEEDS_FINANCIAL_REVIEW" && canReviewRefund ? (
                       <Space size="small">
                         <Button
                           size="small"

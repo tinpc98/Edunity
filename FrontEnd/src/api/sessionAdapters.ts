@@ -107,11 +107,61 @@ export function formatSessionTimeRange(startIso: string, endIso: string): string
 
 /** Same as the Backend (JOIN_WINDOW_BEFORE_MS): the room opens this many minutes before a session starts */
 export const JOIN_EARLY_MINUTES = 10;
+/** Same as the Backend (POST_END_GRACE_PERIOD_MS): overtime grace period for an already-started session */
+export const POST_END_GRACE_MINUTES = 30;
+
+export const isSessionOverdueNotHosted = (
+  session: { status?: string; endDatetime?: string | Date | null },
+  now: number = Date.now()
+): boolean => {
+  if (!session.status || (session.status !== "SCHEDULED" && session.status !== "WAITING")) return false;
+  if (!session.endDatetime) return false;
+  const endMs = new Date(session.endDatetime).getTime();
+  return !Number.isFinite(endMs) || now > endMs;
+};
+
+export interface TeacherRoomGate {
+  canEnter: boolean;
+  expired: boolean;
+  opensAt: Date | null;
+}
+
+export const getTeacherRoomGate = (
+  session: { status?: string; roomState?: string; startDatetime?: string; endDatetime?: string },
+  now: number = Date.now()
+): TeacherRoomGate => {
+  const status = session.status || "";
+  if (status === "COMPLETED" || status === "CANCELLED") {
+    return { canEnter: false, expired: false, opensAt: null };
+  }
+  if (status === "INTERRUPTED" && session.roomState === "ENDED") {
+    return { canEnter: false, expired: true, opensAt: null };
+  }
+  const startMs = session.startDatetime ? new Date(session.startDatetime).getTime() : NaN;
+  const endMs = session.endDatetime ? new Date(session.endDatetime).getTime() : NaN;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+    return { canEnter: false, expired: true, opensAt: null };
+  }
+  if (status === "SCHEDULED" || status === "WAITING") {
+    if (now > endMs) return { canEnter: false, expired: true, opensAt: null };
+    const opensAtMs = startMs - JOIN_EARLY_MINUTES * 60_000;
+    if (now < opensAtMs) return { canEnter: false, expired: false, opensAt: new Date(opensAtMs) };
+    return { canEnter: true, expired: false, opensAt: null };
+  }
+  if (status === "IN_PROGRESS" || status === "INTERRUPTED") {
+    const graceEndMs = endMs + POST_END_GRACE_MINUTES * 60_000;
+    if (now > graceEndMs) return { canEnter: false, expired: true, opensAt: null };
+    return { canEnter: true, expired: false, opensAt: null };
+  }
+  return { canEnter: false, expired: false, opensAt: null };
+};
 
 /** When a scheduled or waiting room can be entered, or null if the opening time has passed. */
 export const roomOpensLater = (session: { status: string; startDatetime: string }, now: number): Date | null => {
   if (session.status !== "SCHEDULED" && session.status !== "WAITING") return null;
-  const opensAt = new Date(new Date(session.startDatetime).getTime() - JOIN_EARLY_MINUTES * 60_000);
+  const startMs = new Date(session.startDatetime).getTime();
+  if (!Number.isFinite(startMs)) return null;
+  const opensAt = new Date(startMs - JOIN_EARLY_MINUTES * 60_000);
   return now < opensAt.getTime() ? opensAt : null;
 };
 

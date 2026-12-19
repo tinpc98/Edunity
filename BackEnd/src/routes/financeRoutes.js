@@ -1,19 +1,23 @@
 const express = require("express");
 const financeController = require("../controllers/financeController");
+const enrollmentController = require("../controllers/enrollmentController");
 const authMiddleware = require("../middlewares/authMiddleware");
 const requireRole = require("../middlewares/requireRole");
-const { handle, parsePaging } = require("../utils/http");
+const { handle } = require("../utils/http");
 const refundPortal = require("../services/refundPortalService");
+const tuitionRefund = require("../services/studentTuitionRefundService");
+const { requirePermission } = require("../services/rolePermissionService");
+const { FORBIDDEN } = require("../utils/errors");
 const router = express.Router();
 
 const teacher = [authMiddleware, requireRole("TEACHER")];
 const admin = [authMiddleware, requireRole("ADMIN")];
-const student = [authMiddleware, requireRole("STUDENT")];
+const refundAdmin = [...admin, requirePermission("admin.refund")];
 
-router.get("/student/refunds", student, handle((req) => refundPortal.listForStudent(req.user.id, req.query, parsePaging(req.query))));
-router.get("/student/refunds/:id", student, handle((req) => refundPortal.detailForStudent(req.user.id, req.params.id)));
-router.put("/student/refunds/:id/beneficiary", student, handle((req) => refundPortal.supplyBeneficiary(req.user.id, req.params.id, req.body || {})));
-router.post("/admin/refunds/:id/request-beneficiary", admin, handle((req) => refundPortal.requestBeneficiary(req.user.id, req.params.id)));
+router.use(["/admin/refunds", "/admin/finance/refunds", "/finance/admin/refunds"], refundAdmin);
+const parentOnlyTuition = ["/student/refunds", "/student/refunds/:id", "/student/payments/:id/refund-request"];
+router.all(parentOnlyTuition, authMiddleware, handle(() => { throw FORBIDDEN("Phụ huynh quản lý hoàn học phí."); }));
+router.post("/admin/refunds/:id/source-account", refundAdmin, handle((req) => tuitionRefund.reconcile(req.user.id, req.params.id)));
 router.post("/admin/refunds/:id/transfer-action", admin, handle((req) => refundPortal.transferAction(req.user.id, req.params.id, req.body || {})));
 router.get("/teacher/tuition-refunds", teacher, handle((req) => refundPortal.tuitionForTeacher(req.user.id, req.query.classId)));
 
@@ -106,6 +110,7 @@ router.post("/finance/admin/payouts/:id/verify", admin, financeController.verify
 router.get("/admin/refunds", admin, financeController.listRefundCases);
 router.get("/admin/finance/refunds", admin, financeController.listRefundCases);
 router.get("/finance/admin/refunds", admin, financeController.listRefundCases);
+router.get("/admin/enrollment-transfers", refundAdmin, enrollmentController.getAdminEnrollmentTransfers);
 
 router.get("/admin/refunds/:id", admin, financeController.getRefundCaseById);
 router.get("/admin/finance/refunds/:id", admin, financeController.getRefundCaseById);

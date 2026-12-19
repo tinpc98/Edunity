@@ -45,7 +45,7 @@ export default function HomeClassSection({
 
   const visible = useMemo(() => {
     const filter = filters.find((f) => f.label === activeFilter);
-    return filter ? items.filter(filter.match) : items;
+    return (filter ? items.filter(filter.match) : items).slice(0, 4);
   }, [items, filters, activeFilter]);
 
   const [featured, ...rest] = visible;
@@ -69,7 +69,7 @@ export default function HomeClassSection({
             <Skeleton active paragraph={{ rows: 4 }} className="mt-3" />
           </div>
           <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {Array.from({ length: 6 }, (_, i) => (
+            {Array.from({ length: 3 }, (_, i) => (
               <div key={i} className="bg-white rounded-xl border border-slate-100 p-3">
                 <Skeleton active paragraph={{ rows: 3 }} />
               </div>
@@ -101,13 +101,14 @@ export default function HomeClassSection({
               bgImage={featured.coverImage}
               sessionsBadge={`Tối đa ${featured.capacity} HS`}
               startDate={featured.startDate}
+              enrollmentStart={featured.enrollmentStart}
               schedule={featured.scheduleText}
               seatsLeft={featured.seatsLeft}
               capacity={featured.capacity}
             />
           </div>
           <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 content-start">
-            {rest.slice(0, 6).map((cls) => (
+            {rest.slice(0, 3).map((cls) => (
               <ClassCard key={cls.id} classItem={toHomeClassItem(cls)} compact />
             ))}
           </div>

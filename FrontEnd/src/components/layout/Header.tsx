@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Input, Button, Dropdown, Avatar, Drawer } from "antd";
+import { Input, Button, Dropdown, Avatar, Drawer, Badge } from "antd";
 import type { MenuProps } from "antd";
 import {
   SearchOutlined,
@@ -10,12 +10,14 @@ import {
   LogoutOutlined,
   MenuOutlined,
   CloseOutlined,
+  MessageOutlined,
 } from "@ant-design/icons";
-import { LOGO_URL } from "../../data/homeData";
+import BrandLogo from "../branding/BrandLogo";
 import { useHomeStore } from "../../stores/useHomeStore";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
 import { NotificationPopover } from "../../features/notifications/components/NotificationPopover";
+import { useMessageRealtime } from "../../features/messages/MessageRealtimeContext";
 
 export default function Header() {
   const location = useLocation();
@@ -25,6 +27,8 @@ export default function Header() {
   const setSearchKeyword = useHomeStore((state) => state.setSearchKeyword);
 
   const { user, isAuthenticated, logout } = useAuthStore();
+  const { unreadTotal } = useMessageRealtime();
+  const canMessage = ["ADMIN", "TEACHER", "STUDENT", "PARENT", "VERIFIER"].includes(user?.role || "");
 
   const handleLogout = async () => {
     try {
@@ -97,12 +101,16 @@ export default function Header() {
     ...(user?.role === "SPONSOR"
       ? [
           {
-            key: "sponsor-portal",
+            key: "public-campaigns",
             icon: <BookOutlined className="text-xs text-[#0D9488]" />,
-            label: <span className="text-xs font-semibold text-[#163B40]">Kênh Nhà tài trợ</span>,
-            onClick: () => navigate(ROUTES.SPONSOR.HOME),
+            label: <span className="text-xs font-semibold text-[#163B40]">Chiến dịch học bổng</span>,
+            onClick: () => navigate(ROUTES.CAMPAIGNS),
           },
-        ]
+                  ]
+      : user?.role === "PARENT"
+      ? [{ key: "parent-portal", icon: <BookOutlined className="text-xs text-[#0D9488]" />,
+          label: <span className="text-xs font-semibold text-[#163B40]">Thông tin của con</span>,
+          onClick: () => navigate(ROUTES.PARENT.HOME) }]
       : user?.role === "TEACHER"
       ? [
           {
@@ -131,8 +139,8 @@ export default function Header() {
           {
             key: "my-scholarships",
             icon: <BookOutlined className="text-xs text-[#0D9488]" />,
-            label: <span className="text-xs font-semibold text-[#163B40]">Học bổng & hồ sơ của tôi</span>,
-            onClick: () => navigate(ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS),
+            label: <span className="text-xs font-semibold text-[#163B40]">Học bổng của tôi</span>,
+            onClick: () => navigate(ROUTES.STUDENT.SCHOLARSHIPS),
           },
         ]),
     {
@@ -153,11 +161,7 @@ export default function Header() {
         {/* Brand Logo */}
         <div className="flex items-center gap-3 shrink-0">
           <Link to={ROUTES.HOME} className="flex items-center gap-2.5 group">
-            <img src={LOGO_URL} alt="Edunity" className="h-9 w-auto object-contain transition-transform group-hover:scale-105" />
-            <div className="flex flex-col">
-              <span className="text-xl font-black tracking-tight text-[#163B40] leading-none">Edunity</span>
-              <span className="text-[9px] font-bold text-[#0D9488] tracking-wider uppercase mt-1">Học Trực Tuyến Live</span>
-            </div>
+            <BrandLogo className="w-40 h-auto object-contain transition-transform group-hover:scale-105" />
           </Link>
         </div>
 
@@ -208,6 +212,15 @@ export default function Header() {
 
           {isAuthenticated && user ? (
             <div className="flex items-center gap-2 pl-3 border-l border-[#D6E5E2]">
+              {canMessage && (
+                <Button
+                  type="text"
+                  aria-label="Hộp thư"
+                  onClick={() => navigate(ROUTES.MESSAGES)}
+                  className="text-[#334155] hover:text-[#0D9488]"
+                  icon={<Badge count={unreadTotal} overflowCount={99} showZero={false}><MessageOutlined /></Badge>}
+                />
+              )}
               <NotificationPopover />
               <Dropdown menu={{ items: userMenuItems }} trigger={["hover", "click"]} placement="bottomRight">
                 <button
@@ -252,6 +265,15 @@ export default function Header() {
         <div className="flex lg:hidden items-center gap-2">
           {isAuthenticated && user ? (
             <>
+              {canMessage && (
+                <Button
+                  type="text"
+                  aria-label="Hộp thư"
+                  onClick={() => navigate(ROUTES.MESSAGES)}
+                  className="text-[#334155] hover:text-[#0D9488]"
+                  icon={<Badge count={unreadTotal} overflowCount={99} showZero={false}><MessageOutlined /></Badge>}
+                />
+              )}
               <NotificationPopover />
               <Dropdown menu={{ items: userMenuItems }} trigger={["click"]} placement="bottomRight">
                 <button
@@ -293,8 +315,7 @@ export default function Header() {
         title={
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <img src={LOGO_URL} alt="Edunity" className="h-7 w-auto" />
-              <span className="font-extrabold text-[#163B40]">Edunity</span>
+              <BrandLogo className="w-32 h-auto" />
             </div>
           </div>
         }

@@ -37,7 +37,10 @@ const upload = async (purpose, revision) => {
 const documentsForSubmit = (view, replacements = {}) =>
   view.documents.filter((doc) => doc.verificationRevision === view.verificationRevision).map(({ documentType, files }) => ({
     documentType,
-    files: replacements[documentType] ?? files.map(({ side, storageKey, mimeType }) => ({ side, storageKey, mimeType })),
+    files: (replacements[documentType] ?? files.map(({ side, storageKey, mimeType, qualificationEvidenceType }) => ({ side, storageKey, mimeType, qualificationEvidenceType })))
+      .map((file) => documentType === "QUALIFICATION" && !file.qualificationEvidenceType
+        ? { ...file, qualificationEvidenceType: "GRADUATION_DIPLOMA" }
+        : file),
   }));
 const submit = async (teachingProfile) =>
   request(app)
@@ -46,7 +49,7 @@ const submit = async (teachingProfile) =>
     .send({
       documents: [
         { documentType: "IDENTITY", files: [{ side: "FRONT", storageKey: await upload("IDENTITY") }, { side: "BACK", storageKey: await upload("IDENTITY") }] },
-        { documentType: "QUALIFICATION", files: [{ storageKey: await upload("QUALIFICATION") }] },
+        { documentType: "QUALIFICATION", files: [{ storageKey: await upload("QUALIFICATION"), qualificationEvidenceType: "GRADUATION_DIPLOMA" }] },
       ],
       identity,
       ...(teachingProfile === undefined ? {} : { teachingProfile }),
@@ -96,6 +99,26 @@ test.each([
 ])("refuses %s and leaves the teacher unverified", async (_label, overrides) => {
   const res = await submit(profile(overrides));
   expect(res.status).toBe(400);
+  expect((await User.findById(teacher._id).lean()).teacherProfile.verificationStatus).toBe("UNVERIFIED");
+});
+
+test("requires an explicitly classified graduation diploma and rejects student-card evidence", async () => {
+  const payload = {
+    identity,
+    documents: [
+      { documentType: "IDENTITY", files: [{ side: "FRONT", storageKey: await upload("IDENTITY") }, { side: "BACK", storageKey: await upload("IDENTITY") }] },
+      { documentType: "QUALIFICATION", files: [{ storageKey: await upload("QUALIFICATION"), qualificationEvidenceType: "PROFESSIONAL_CERTIFICATE" }] },
+    ],
+  };
+  const missingDiploma = await request(app).post("/api/teacher/verification").set(as(teacher)).send(payload);
+  expect(missingDiploma.status).toBe(400);
+  expect(missingDiploma.body.message).toMatch(/graduation diploma is required/i);
+  expect((await User.findById(teacher._id).lean()).teacherProfile.verificationStatus).toBe("UNVERIFIED");
+
+  payload.documents[1].files[0].qualificationEvidenceType = "STUDENT_CARD";
+  const studentCard = await request(app).post("/api/teacher/verification").set(as(teacher)).send(payload);
+  expect(studentCard.status).toBe(400);
+  expect(studentCard.body.message).toMatch(/GRADUATION_DIPLOMA or PROFESSIONAL_CERTIFICATE/i);
   expect((await User.findById(teacher._id).lean()).teacherProfile.verificationStatus).toBe("UNVERIFIED");
 });
 

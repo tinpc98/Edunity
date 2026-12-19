@@ -40,7 +40,6 @@ import {
   StopOutlined,
   SendOutlined,
   ReloadOutlined,
-  EditOutlined,
   DeleteOutlined,
   SafetyCertificateOutlined,
   UserOutlined,
@@ -221,16 +220,23 @@ export default function VerificationOrganizationDetailPage() {
     onError: (err: any) => message.error(err?.message || "Lỗi xác nhận tư cách"),
   });
 
-  // Member mutations
   const inviteMemberMutation = useMutation({
-    mutationFn: (values: any) => verificationOrganizationService.inviteMember(orgId, values),
+    mutationFn: (values: any) => {
+      const hasCurrentManager = (membersData?.items || []).some(
+        (m: any) => m.memberRole === "MANAGER" && ["ACTIVE", "INVITED", "SUSPENDED"].includes(m.status)
+      );
+      if (hasCurrentManager) {
+        return verificationOrganizationService.replaceManager(orgId, values);
+      }
+      return verificationOrganizationService.inviteMember(orgId, { ...values, memberRole: "MANAGER" });
+    },
     onSuccess: (res: any) => {
       if (res.directProvisioned) {
         message.success(
-          `Đã cấp tài khoản trực tiếp cho ${res.member.email}. Nhân sự có thể đăng nhập ngay tại /login và đổi mật khẩu ở lần đăng nhập đầu tiên!`
+          `Đã cấp tài khoản MANAGER trực tiếp cho ${res.member.email}. Người quản lý có thể đăng nhập ngay tại /login và đổi mật khẩu ở lần đăng nhập đầu tiên!`
         );
       } else {
-        message.success(`Đã tạo lời mời tài khoản cho ${res.member.email}!`);
+        message.success(`Đã tạo lời mời tài khoản MANAGER cho ${res.member.email}!`);
         if (res.invitationToken) {
           setResendResult({
             token: res.invitationToken,
@@ -244,7 +250,7 @@ export default function VerificationOrganizationDetailPage() {
       inviteForm.resetFields();
       invalidateAll();
     },
-    onError: (err: any) => message.error(err?.message || "Lỗi cấp tài khoản nhân sự"),
+    onError: (err: any) => message.error(err?.message || "Lỗi cấp tài khoản MANAGER"),
   });
 
   const resendInviteMutation = useMutation({
@@ -259,16 +265,6 @@ export default function VerificationOrganizationDetailPage() {
       invalidateAll();
     },
     onError: (err: any) => message.error(err?.message || "Lỗi gửi lại lời mời"),
-  });
-
-  const updateRoleMutation = useMutation({
-    mutationFn: ({ memberId, role }: { memberId: string; role: VerificationMemberRole }) =>
-      verificationOrganizationService.updateMemberRole(orgId, memberId, role),
-    onSuccess: () => {
-      message.success("Cập nhật vai trò thành công!");
-      invalidateAll();
-    },
-    onError: (err: any) => message.error(err?.message || "Lỗi cập nhật vai trò"),
   });
 
   const suspendMemberMutation = useMutation({
@@ -453,31 +449,19 @@ export default function VerificationOrganizationDetailPage() {
             </Tooltip>
           )}
 
-          {r.status === "ACTIVE" && (
-            <>
-              <Tooltip title={r.memberRole === "MANAGER" ? "Chuyển thành Chuyên viên" : "Thăng cấp Trưởng nhóm"}>
-                <Popconfirm
-                  title={`Đổi vai trò thành ${r.memberRole === "MANAGER" ? "Chuyên viên xác minh" : "Trưởng nhóm"}?`}
-                  onConfirm={() =>
-                    updateRoleMutation.mutate({
-                      memberId: r.id,
-                      role: r.memberRole === "MANAGER" ? "STAFF" : "MANAGER",
-                    })
-                  }
-                >
-                  <Button type="text" size="small" icon={<EditOutlined />} />
-                </Popconfirm>
-              </Tooltip>
+          {r.status === "ACTIVE" && r.memberRole === "MANAGER" && (
+            <Tooltip title="Khóa tạm thời quyền truy cập">
+              <Popconfirm
+                title="Khóa tạm thời quyền truy cập của MANAGER này?"
+                onConfirm={() => suspendMemberMutation.mutate(r.id)}
+              >
+                <Button type="text" size="small" danger icon={<PauseCircleOutlined />} />
+              </Popconfirm>
+            </Tooltip>
+          )}
 
-              <Tooltip title="Tạm đình chỉ">
-                <Popconfirm
-                  title="Tạm đình chỉ thành viên này?"
-                  onConfirm={() => suspendMemberMutation.mutate(r.id)}
-                >
-                  <Button type="text" size="small" danger icon={<PauseCircleOutlined />} />
-                </Popconfirm>
-              </Tooltip>
-            </>
+          {r.memberRole === "STAFF" && (
+            <Tag color="default">Đã ngừng quyền (lịch sử)</Tag>
           )}
 
           {r.status === "SUSPENDED" && (
@@ -903,14 +887,14 @@ export default function VerificationOrganizationDetailPage() {
       label: (
         <span className="font-medium">
           <TeamOutlined className="mr-1.5" />
-          Nhân sự ({org.memberStats?.activeMembers || 0})
+          Quản lý đơn vị (MANAGER)
         </span>
       ),
       children: (
         <div className="space-y-4 pt-2">
           <div className="flex flex-wrap justify-between items-center gap-3">
             <span className="text-xs sm:text-sm text-slate-600">
-              Cán bộ được cấp quyền đăng nhập Cổng đối tác để tiếp nhận và thẩm định hồ sơ học bổng.
+              Mỗi nhà trường chỉ có một tài khoản MANAGER đang hoạt động. Khi thay thế MANAGER, tài khoản cũ được thu hồi quyền và giữ nguyên toàn bộ lịch sử.
             </span>
             <Button
               type="primary"
@@ -918,7 +902,11 @@ export default function VerificationOrganizationDetailPage() {
               onClick={() => setInviteModalOpen(true)}
               className="bg-[#0D9488] hover:!bg-[#0F766E] border-none rounded-lg"
             >
-              Cấp / Mời tài khoản nhân sự
+              {(membersData?.items || []).some(
+                (m: any) => m.memberRole === "MANAGER" && ["ACTIVE", "INVITED", "SUSPENDED"].includes(m.status)
+              )
+                ? "Thay thế MANAGER"
+                : "Cấp tài khoản MANAGER"}
             </Button>
           </div>
 
@@ -1133,9 +1121,15 @@ export default function VerificationOrganizationDetailPage() {
         <Tabs defaultActiveKey="overview" items={items} />
       </Card>
 
-      {/* Direct Provision / Invite Member Modal */}
+      {/* Direct Provision / Replace MANAGER Modal */}
       <Modal
-        title="Cấp tài khoản nhân sự xác minh"
+        title={
+          (membersData?.items || []).some(
+            (m: any) => m.memberRole === "MANAGER" && ["ACTIVE", "INVITED", "SUSPENDED"].includes(m.status)
+          )
+            ? "Thay thế người quản lý (MANAGER)"
+            : "Cấp tài khoản người quản lý (MANAGER)"
+        }
         open={inviteModalOpen}
         onCancel={() => setInviteModalOpen(false)}
         footer={null}
@@ -1144,15 +1138,15 @@ export default function VerificationOrganizationDetailPage() {
         <Form
           form={inviteForm}
           layout="vertical"
-          initialValues={{ memberRole: "STAFF" }}
+          initialValues={{ memberRole: "MANAGER" }}
           onFinish={(values) => inviteMemberMutation.mutate(values)}
         >
           <Form.Item
-            label="Họ và tên"
+            label="Họ và tên người phụ trách"
             name="fullName"
             rules={[{ required: true, message: "Nhập họ tên" }]}
           >
-            <Input placeholder="VD: Nguyễn Văn Cán Bộ" />
+            <Input placeholder="VD: Nguyễn Văn Quản Lý" />
           </Form.Item>
 
           <Form.Item
@@ -1163,7 +1157,7 @@ export default function VerificationOrganizationDetailPage() {
               { type: "email", message: "Email không hợp lệ" },
             ]}
           >
-            <Input placeholder="canbo@donvi.gov.vn" />
+            <Input placeholder="quanly@truonghoc.edu.vn" />
           </Form.Item>
 
           <Form.Item
@@ -1177,25 +1171,22 @@ export default function VerificationOrganizationDetailPage() {
                 },
               },
             ]}
-            extra="Nhập mật khẩu tạm thời để cấp tài khoản dùng ngay tại trang đăng nhập (nhân sự sẽ đổi mật khẩu lần đầu). Để trống nếu chỉ muốn tạo liên kết mời."
+            extra="Nhập mật khẩu tạm thời để cấp tài khoản dùng ngay tại trang đăng nhập (người quản lý sẽ đổi mật khẩu lần đầu). Để trống nếu muốn tạo liên kết mời."
           >
-            <Input.Password placeholder="Tối thiểu 8 ký tự (VD: Ed@Staff123)" />
-          </Form.Item>
-
-          <Form.Item
-            label="Vai trò trong đơn vị"
-            name="memberRole"
-            rules={[{ required: true }]}
-          >
-            <Select>
-              <Option value="STAFF">Chuyên viên xác minh</Option>
-              <Option value="MANAGER">Người phụ trách / Trưởng nhóm</Option>
-            </Select>
+            <Input.Password placeholder="Tối thiểu 8 ký tự (VD: Ed@Manager123)" />
           </Form.Item>
 
           <Form.Item label="Số điện thoại (không bắt buộc)" name="phone">
             <Input placeholder="090.xxx.xxxx" />
           </Form.Item>
+
+          {(membersData?.items || []).some(
+            (m: any) => m.memberRole === "MANAGER" && ["ACTIVE", "INVITED", "SUSPENDED"].includes(m.status)
+          ) && (
+            <Form.Item label="Lý do thay thế (không bắt buộc)" name="reason">
+              <Input placeholder="VD: Thay đổi cán bộ phụ trách học bổng của nhà trường" />
+            </Form.Item>
+          )}
 
           <div className="flex justify-end gap-2 mt-4">
             <Button onClick={() => setInviteModalOpen(false)}>Hủy</Button>
@@ -1205,7 +1196,11 @@ export default function VerificationOrganizationDetailPage() {
               loading={inviteMemberMutation.isPending}
               className="bg-[#0D9488]"
             >
-              Cấp tài khoản
+              {(membersData?.items || []).some(
+                (m: any) => m.memberRole === "MANAGER" && ["ACTIVE", "INVITED", "SUSPENDED"].includes(m.status)
+              )
+                ? "Xác nhận thay thế MANAGER"
+                : "Cấp tài khoản MANAGER"}
             </Button>
           </div>
         </Form>

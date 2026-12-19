@@ -44,6 +44,10 @@ export interface ScholarshipPriorityCriterion {
 }
 
 export interface ApiScholarshipCampaign {
+  targetAudience?: string;
+  coverImagePath?: string | null;
+  entitlementValidityDays?: number;
+  coverImageUrl?: string | null;
   _id: string;
   verificationWorkflow?: "LEGACY_DIRECT" | "ORGANIZATION_BASED";
   dossierPolicy?: import("./scholarship").ScholarshipDossierPolicy;
@@ -117,6 +121,10 @@ export interface ScholarshipCampaignChecklist {
 }
 
 export interface ScholarshipCampaign {
+  targetAudience?: string;
+  coverImagePath?: string | null;
+  entitlementValidityDays?: number;
+  coverImageUrl?: string | null;
   id: string;
   verificationWorkflow?: "LEGACY_DIRECT" | "ORGANIZATION_BASED";
   dossierPolicy?: import("./scholarship").ScholarshipDossierPolicy;
@@ -187,6 +195,9 @@ export interface ScholarshipCampaign {
 }
 
 export interface CreateCampaignPayload {
+  targetAudience?: string;
+  coverImagePath?: string | null;
+  entitlementValidityDays?: number;
   title: string;
   description?: string;
   eligibilityCriteria?: string;
@@ -205,6 +216,9 @@ export interface CreateCampaignPayload {
 }
 
 export interface UpdateCampaignPayload {
+  targetAudience?: string;
+  coverImagePath?: string | null;
+  entitlementValidityDays?: number;
   title?: string;
   description?: string;
   eligibilityCriteria?: string;

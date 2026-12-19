@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import { createBrowserRouter, RouterProvider, Navigate } from "react-router-dom";
+import { lazy, Suspense, type ReactNode } from "react";
+import { Skeleton } from "antd";
+import { createBrowserRouter, RouterProvider, Navigate, Outlet, useNavigate } from "react-router-dom";
 import { ConfigProvider } from "antd";
 import { publicThemeConfig } from "../components/layout/publicTheme";
 import PublicLayout from "../components/layout/PublicLayout";
@@ -9,6 +10,18 @@ import CheckoutPage from "../features/enrollment/CheckoutPage";
 import PaymentSuccessPage from "../features/enrollment/PaymentSuccessPage";
 import EnrollmentPage from "../features/enrollment/EnrollmentPage";
 import StudentLayout from "../components/layout/StudentLayout";
+import StudentFamilyPage from "../features/family/StudentFamilyPage";
+import { ParentLayout, ParentRefundCasePage, ParentRefundPage } from "../features/family/ParentPortal";
+import ParentPaymentsPage from "../features/family/ParentPaymentsPage";
+import ParentClassDetailPage from "../features/family/ParentClassDetailPage";
+import ParentOverviewPage from "../features/family/ParentOverviewPage";
+import ParentClassesPage from "../features/family/ParentClassesPage";
+import ParentAccountPage from "../features/family/ParentAccountPage";
+import { ParentChildrenPage, ParentChildProgressPage, ParentChildSchedulePage, ParentRefundHistoryPage, ParentSchedulePage } from "../features/family/ParentChildrenPage";
+import ParentRefundVerificationPage from "../features/family/ParentRefundVerificationPage";
+import AdminFamilyPage, { AdminFamilyDetailPage } from "../features/family/AdminFamilyPage";
+import AdminPermissionsPage from "../features/family/AdminPermissionsPage";
+import PermissionGate from "../features/family/PermissionGate";
 
 // Jade/teal Ant Design tokens (same as Admin/Public) for the Student learning + classroom screens.
 // Student pages get it from StudentLayout; used here for screens outside that layout.
@@ -17,14 +30,14 @@ const Jade = ({ children }: { children: ReactNode }) => (
 );
 import StudentHomePage from "../features/student/home/StudentHomePage";
 import StudentClassSessionsPage from "../features/student/classes/StudentClassSessionsPage";
+import StudentSessionDetailPage from "../features/student/classes/StudentSessionDetailPage";
+import StudentAssessmentsPage from "../features/learning/StudentAssessmentsPage";
 import StudentSchedulePage from "../features/student/schedule/StudentSchedulePage";
 import StudentProfilePage from "../features/student/profile/StudentProfilePage";
 import StudentPaymentHistoryPage from "../features/student/payment/StudentPaymentHistoryPage";
 import StudentEnrollmentsPage from "../features/student/enrollments/StudentEnrollmentsPage";
 import StudentScholarshipsPage from "../features/student/scholarships/StudentScholarshipsPage";
 import StudentScholarshipApplicationsPage from "../features/student/scholarships/StudentScholarshipApplicationsPage";
-import StudentScholarshipExplorePage from "../features/student/scholarships/StudentScholarshipExplorePage";
-import StudentScholarshipDetailPage from "../features/student/scholarships/StudentScholarshipDetailPage";
 import TeacherDiscoveryPage from "../features/teacher/discovery/TeacherDiscoveryPage";
 import TeacherDetailPage from "../features/teacher/discovery/TeacherDetailPage";
 import TeacherLayout from "../components/layout/TeacherLayout";
@@ -33,6 +46,10 @@ import TeacherHomePage from "../features/teacher/home/TeacherHomePage";
 import TeacherClassesPage from "../features/teacher/classes/TeacherClassesPage";
 import CreateTeacherClassPage from "../features/teacher/classes/create/CreateTeacherClassPage";
 import TeacherClassDetailPage from "../features/teacher/classes/detail/TeacherClassDetailPage";
+import TeacherSessionDetailPage from "../features/teacher/classes/detail/TeacherSessionDetailPage";
+import TeacherFinalReviewPage from "../features/learning/TeacherFinalReviewPage";
+import TeacherQuestionBankPage from "../features/learning/TeacherQuestionBankPage";
+import StudentAssignmentsPage from "../features/learning/StudentAssignmentsPage";
 import TeacherCourseProposalsPage from "../features/teacher/courses/TeacherCourseProposalsPage";
 import TeacherSchedulePage from "../features/teacher/schedule/TeacherSchedulePage";
 import TeacherProfilePage from "../features/teacher/profile/TeacherProfilePage";
@@ -46,6 +63,8 @@ import TeacherVerificationDetailPage from "../features/admin/teachers/verificati
 import AdminCampaignsPage from "../features/admin/campaigns/AdminCampaignsPage";
 import CreateCampaignPage from "../features/admin/campaigns/CreateCampaignPage";
 import CampaignDetailPage from "../features/admin/campaigns/CampaignDetailPage";
+import AdminSchoolNominationListPage from "../features/admin/campaigns/AdminSchoolNominationListPage";
+import AdminNomineeDossierDetailPage from "../features/admin/campaigns/AdminNomineeDossierDetailPage";
 import ScholarshipApplicationsPage from "../features/admin/scholarships/ScholarshipApplicationsPage";
 import ScholarshipApplicationReviewPage from "../features/admin/scholarships/ScholarshipApplicationReviewPage";
 import PaperDossierIntakePage from "../features/admin/scholarships/PaperDossierIntakePage";
@@ -67,15 +86,18 @@ import AdminReconciliationsPage from "../features/admin/finance/AdminReconciliat
 import { AdminReportsPage } from "../features/admin/reports/AdminReportsPage";
 import AdminAttendanceCorrectionsPage from "../features/admin/attendance/AdminAttendanceCorrectionsPage";
 import AdminReviewsPage from "../features/admin/reviews/AdminReviewsPage";
+import AdminAiPage from "../features/ai-assist/AdminAiPage";
 import AdminTrashPage from "../features/admin/trash/AdminTrashPage";
 import AdminNotificationsPage from "../features/admin/notifications/AdminNotificationsPage";
 import LoginPage from "../features/auth/LoginPage";
 import PasswordRecoveryPage from "../features/auth/PasswordRecoveryPage";
 import RegisterPage from "../features/auth/RegisterPage";
+import { ParentConfirmLinkPage, ParentPhoneLoginPage } from "../features/auth/ParentPhoneAccessPage";
 import TeacherRegisterPage from "../features/auth/TeacherRegisterPage";
 import TeacherQualificationPage from "../features/auth/TeacherQualificationPage";
 import TeacherPendingPage from "../features/auth/TeacherPendingPage";
 import { ROUTES } from "../routes/routePaths";
+import ParentSessionDetailPage from "../features/family/ParentSessionDetailPage";
 import ClassDetailPage from "../features/class/ClassDetailPage";
 import CoursesPage from "../features/course/CoursesPage";
 import CourseDetailPage from "../features/course/CourseDetailPage";
@@ -95,17 +117,32 @@ import VerificationOrganizationDetailPage from "../features/admin/verificationOr
 import VerifierLayout from "../components/layout/VerifierLayout";
 import VerifierDashboardPage from "../features/verifier/VerifierDashboardPage";
 import VerifierOrganizationPage from "../features/verifier/VerifierOrganizationPage";
-import VerifierMembersPage from "../features/verifier/VerifierMembersPage";
 import VerifierProfilePage from "../features/verifier/VerifierProfilePage";
 import AcceptVerifierInvitationPage from "../features/auth/AcceptVerifierInvitationPage";
-import VerifierScholarshipApplicationsPage from "../features/verifier/VerifierScholarshipApplicationsPage";
-import VerifierDossierDetailPage from "../features/verifier/VerifierDossierDetailPage";
-import VerifierReviewDetailPage from "../features/verifier/VerifierReviewDetailPage";
 import VerifierBatchDetailPage from "../features/verifier/VerifierBatchDetailPage";
+import VerifierNominationsPage from "../features/verifier/VerifierNominationsPage";
+import VerifierCampaignsPage, { VerifierAwardResultsPage } from "../features/verifier/VerifierCampaignsPage";
 import AdminCampaignVerificationResultsPage from "../features/admin/campaigns/AdminCampaignVerificationResultsPage";
 import AdminCampaignAwardPage from "../features/admin/campaigns/AdminCampaignAwardPage";
+import { MessageRealtimeProvider } from "../features/messages/MessageRealtimeProvider";
+import { useAuthStore } from "../stores/auth.store";
+
+const LearningProgressDashboard = lazy(() => import("../features/learning/LearningProgressDashboard"));
+
+function MessageRealtimeRouteRoot() {
+  const navigate = useNavigate();
+  const userId = useAuthStore((state) => state.user?.userId || (state.user as any)?.id || null);
+  return (
+    <MessageRealtimeProvider key={userId || "anonymous"} navigate={(path) => navigate(path)}>
+      <Outlet />
+    </MessageRealtimeProvider>
+  );
+}
 
 const router = createBrowserRouter([
+  {
+    element: <MessageRealtimeRouteRoot />,
+    children: [
   {
     element: <PublicLayout />,
     errorElement: <RouteErrorBoundary />,
@@ -178,6 +215,9 @@ const router = createBrowserRouter([
         path: ROUTES.AUTH.REGISTER,
         element: <RegisterPage />,
       },
+      { path: ROUTES.AUTH.PARENT_REGISTER, element: <Navigate to="/login/parent" replace /> },
+      { path: "/login/parent", element: <ParentPhoneLoginPage /> },
+      { path: "/parent/confirm-link", element: <ParentConfirmLinkPage /> },
       {
         path: ROUTES.AUTH.LOGIN,
         element: <LoginPage />,
@@ -190,6 +230,7 @@ const router = createBrowserRouter([
         path: ROUTES.AUTH.RESET_PASSWORD,
         element: <PasswordRecoveryPage reset />,
       },
+      { path: "/activate-student-account", element: <PasswordRecoveryPage activation /> },
       {
         path: ROUTES.AUTH.TEACHER_REGISTER,
         element: <TeacherRegisterPage />,
@@ -254,6 +295,22 @@ const router = createBrowserRouter([
         element: <StudentClassSessionsPage />,
       },
       {
+        path: "classes/:classId/sessions/:sessionId",
+        element: <StudentSessionDetailPage />,
+      },
+      {
+        path: "learning",
+        element: <PermissionGate permission="student.learning"><Suspense fallback={<Skeleton active />}><LearningProgressDashboard /></Suspense></PermissionGate>,
+      },
+      {
+        path: "assignments",
+        element: <StudentAssignmentsPage />,
+      },
+      {
+        path: "assessments",
+        element: <StudentAssessmentsPage />,
+      },
+      {
         path: "schedule",
         element: <StudentSchedulePage />,
       },
@@ -269,6 +326,7 @@ const router = createBrowserRouter([
         path: "enrollments",
         element: <StudentEnrollmentsPage />,
       },
+      { path: "parents", element: <StudentFamilyPage /> },
       {
         path: "profile",
         element: <StudentProfilePage />,
@@ -287,11 +345,11 @@ const router = createBrowserRouter([
       },
       {
         path: "scholarships/explore",
-        element: <StudentScholarshipExplorePage />,
+        element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
       },
       {
         path: "scholarships/explore/:campaignId",
-        element: <StudentScholarshipDetailPage />,
+        element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
       },
     ],
   },
@@ -317,6 +375,14 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: ROUTES.TEACHER.QUESTION_BANK,
+        element: (
+          <RequireVerifiedTeacher>
+            <TeacherQuestionBankPage />
+          </RequireVerifiedTeacher>
+        ),
+      },
+      {
         path: "classes/create",
         element: (
           <RequireVerifiedTeacher>
@@ -329,6 +395,22 @@ const router = createBrowserRouter([
         element: (
           <RequireVerifiedTeacher>
             <TeacherClassDetailPage />
+          </RequireVerifiedTeacher>
+        ),
+      },
+      {
+        path: "classes/:classId/students/:studentId/final-review",
+        element: (
+          <RequireVerifiedTeacher>
+            <TeacherFinalReviewPage />
+          </RequireVerifiedTeacher>
+        ),
+      },
+      {
+        path: "classes/:classId/sessions/:sessionId",
+        element: (
+          <RequireVerifiedTeacher>
+            <TeacherSessionDetailPage />
           </RequireVerifiedTeacher>
         ),
       },
@@ -429,6 +511,14 @@ const router = createBrowserRouter([
         element: <CampaignDetailPage />,
       },
       {
+        path: "campaigns/:campaignId/nomination-schools/:organizationId",
+        element: <AdminSchoolNominationListPage />,
+      },
+      {
+        path: "campaigns/:campaignId/nomination-schools/:organizationId/nominees/:applicationId",
+        element: <AdminNomineeDossierDetailPage />,
+      },
+      {
         path: "campaigns/:campaignId/verification-results",
         element: <AdminCampaignVerificationResultsPage />,
       },
@@ -490,8 +580,11 @@ const router = createBrowserRouter([
       },
       {
         path: "refunds",
-        element: <AdminRefundsPage />,
+        element: <PermissionGate permission="admin.refund"><AdminRefundsPage /></PermissionGate>,
       },
+      { path: "permissions", element: <PermissionGate permission="admin.permissions"><AdminPermissionsPage /></PermissionGate> },
+      { path: "family/:linkId", element: <PermissionGate permission="admin.family"><AdminFamilyDetailPage /></PermissionGate> },
+      { path: "family", element: <PermissionGate permission="admin.family"><AdminFamilyPage /></PermissionGate> },
       {
         path: "reports",
         element: <AdminReportsPage />,
@@ -505,6 +598,10 @@ const router = createBrowserRouter([
         element: <AdminReviewsPage />,
       },
       {
+        path: "ai",
+        element: <AdminAiPage />,
+      },
+      {
         path: "trash",
         element: <AdminTrashPage />,
       },
@@ -512,18 +609,31 @@ const router = createBrowserRouter([
         path: "notifications",
         element: <AdminNotificationsPage />,
       },
+      { path: "messages", element: <MessagesPage /> },
     ],
   },
-  {
-    path: "sponsor/*",
-    element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
-    errorElement: <RouteErrorBoundary />,
-  },
-  {
-    path: ROUTES.SPONSOR.HOME,
-    element: <Navigate to={ROUTES.CAMPAIGNS} replace />,
-    errorElement: <RouteErrorBoundary />,
-  },
+  { path: ROUTES.PARENT.HOME, element: <Jade><ParentLayout /></Jade>, errorElement: <RouteErrorBoundary />, children: [
+    { index: true, element: <ParentOverviewPage /> },
+    { path: "children", element: <ParentChildrenPage /> },
+    { path: "classes", element: <PermissionGate permission="parent.children"><ParentClassesPage /></PermissionGate> },
+    { path: "schedule", element: <PermissionGate permission="parent.children"><ParentSchedulePage /></PermissionGate> },
+    { path: "account", element: <ParentAccountPage /> },
+    { path: "children/:studentId", element: <PermissionGate permission="parent.children"><ParentChildrenPage /></PermissionGate> },
+    { path: "children/:studentId/classes/:classId", element: <PermissionGate permission="parent.children"><ParentClassDetailPage /></PermissionGate> },
+    { path: "children/:studentId/classes/:classId/sessions/:sessionId", element: <PermissionGate permission="parent.children"><ParentSessionDetailPage /></PermissionGate> },
+    { path: "children/:studentId/schedule", element: <PermissionGate permission="parent.children"><ParentChildSchedulePage /></PermissionGate> },
+    { path: "children/:studentId/progress", element: <PermissionGate permission="parent.children"><ParentChildProgressPage /></PermissionGate> },
+    { path: "children/:studentId/payments", element: <PermissionGate permission="parent.payment"><ParentPaymentsPage /></PermissionGate> },
+    { path: "children/:studentId/refund-history", element: <PermissionGate permission="parent.children"><ParentRefundHistoryPage /></PermissionGate> },
+    { path: "children/:studentId/refund-verification", element: <PermissionGate permission="parent.children"><ParentRefundVerificationPage /></PermissionGate> },
+    { path: "refunds/:requestId", element: <PermissionGate permission="parent.children"><ParentRefundPage /></PermissionGate> },
+    { path: "refund-cases/:refundId", element: <PermissionGate permission="parent.refund"><ParentRefundCasePage /></PermissionGate> },
+    { path: "notifications", element: <NotificationsPage /> },
+    { path: "messages", element: <PermissionGate permission="parent.messaging"><MessagesPage /></PermissionGate> },
+    { path: "payments", element: <PermissionGate permission="parent.payment"><ParentPaymentsPage /></PermissionGate> },
+    { path: "checkout/:enrollmentId", element: <PermissionGate permission="parent.payment"><CheckoutPage /></PermissionGate> },
+  ] },
+  { path: "/sponsor/*", element: <Navigate to={ROUTES.CAMPAIGNS} replace /> },
   {
     path: ROUTES.VERIFIER.ACCEPT_INVITATION,
     element: <Jade><AcceptVerifierInvitationPage /></Jade>,
@@ -553,35 +663,43 @@ const router = createBrowserRouter([
       },
       {
         path: "members",
-        element: <VerifierMembersPage />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "scholarship-applications",
-        element: <VerifierScholarshipApplicationsPage />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
+      },
+      { path: "allocated-campaigns", element: <PermissionGate permission="verifier.dossiers"><VerifierCampaignsPage /></PermissionGate> },
+      { path: "award-results", element: <PermissionGate permission="verifier.dossiers"><VerifierAwardResultsPage /></PermissionGate> },
+      { path: "messages", element: <MessagesPage /> },
+      { path: "notifications", element: <NotificationsPage /> },
+      {
+        path: "nominations",
+        element: <PermissionGate permission="verifier.dossiers"><VerifierNominationsPage /></PermissionGate>,
       },
       {
         path: "reviews",
-        element: <Navigate to="/verifier/scholarship-applications?tab=reviews" replace />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "reviews/:reportId",
-        element: <VerifierReviewDetailPage />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "verification-batches",
-        element: <Navigate to="/verifier/scholarship-applications?tab=handover" replace />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "verification-batches/:batchId",
-        element: <VerifierBatchDetailPage />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "scholarship-applications/:assignmentId",
-        element: <VerifierDossierDetailPage />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "applications/:assignmentId",
-        element: <VerifierDossierDetailPage />,
+        element: <Navigate to={ROUTES.VERIFIER.NOMINATIONS} replace />,
       },
       {
         path: "profile",
@@ -597,6 +715,8 @@ const router = createBrowserRouter([
   {
     path: "*",
     element: <NotFoundPage />,
+  },
+    ],
   },
 ]);
 

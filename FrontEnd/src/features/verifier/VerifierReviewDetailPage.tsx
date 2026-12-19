@@ -128,7 +128,7 @@ export default function VerifierReviewDetailPage() {
         <Result
           status="403"
           title="Không có quyền truy cập"
-          subTitle="Chỉ Trưởng nhóm xác minh mới có quyền kiểm duyệt và phê duyệt kết quả của chuyên viên."
+          subTitle="Chỉ Người phụ trách nhà trường mới có quyền kiểm duyệt và phê duyệt kết quả của chuyên viên."
           extra={
             <Button
               type="primary"

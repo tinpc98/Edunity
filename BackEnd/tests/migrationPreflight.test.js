@@ -17,11 +17,18 @@ describe("TASK G0-03: Migration Plan, Preflight Auditing & Safe Halt Circuit Bre
   // 1. Unique Index Specification Integrity
   // =========================================================================
   describe("1. Unique Index Specification Matrix", () => {
-    test("G0-03.SPEC.1: All 35 model-synced unique/partial index specifications are defined", () => {
-      expect(UNIQUE_INDEX_SPECS.length).toBe(35);
+    test("G0-03.SPEC.1: The core, V4 and AI unique index specifications are defined", () => {
+      expect(UNIQUE_INDEX_SPECS.length).toBe(46);
 
       const collections = UNIQUE_INDEX_SPECS.map((s) => s.collection);
       expect(collections).toContain("users");
+      expect(collections).toContain("assignmentsubmissions");
+      expect(collections).toContain("assessmentquestions");
+      expect(collections).toContain("assessmentattempts");
+      expect(collections).toContain("enrollmenttransferrequests");
+      expect(UNIQUE_INDEX_SPECS.find(({ collection }) => collection === "aiflags")).toMatchObject({
+        indexName: "sourceType_1_sourceId_1", keys: { sourceType: 1, sourceId: 1 }, unique: true,
+      });
       expect(collections).toContain("refreshtokens");
       expect(collections).toContain("categories");
       expect(collections).toContain("subjects");

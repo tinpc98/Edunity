@@ -11,8 +11,13 @@ const Enrollment = require("../models/Enrollment");
 const Class = require("../models/Class");
 const SponsorContribution = require("../models/SponsorContribution");
 const ScholarshipCampaign = require("../models/ScholarshipCampaign");
+const AuditLog = require("../models/AuditLog");
 const { getFinancialOutboxWorkerStatus } = require("../jobs/financialOutboxWorker");
 const { serializeDecimal128 } = require("../utils/serialize");
+const { toNum, toDec } = require("../utils/money");
+const { getCampaignPendingDonationRefunds, calculateCampaignBudget, refreshCampaignFundingSlots } = require("./campaignBudgetService");
+const { escapeRegex } = require("../utils/http");
+const { getParentDisplayName } = require("../utils/userProfile");
 const { AppError } = require("../utils/errors");
 
 function getUserDisplayName(user) {
@@ -21,6 +26,7 @@ function getUserDisplayName(user) {
   if (user.teacherProfile?.fullName) return user.teacherProfile.fullName;
   if (user.sponsorProfile?.representativeName) return user.sponsorProfile.representativeName;
   if (user.sponsorProfile?.organizationName) return user.sponsorProfile.organizationName;
+  if (user.parentProfile) return getParentDisplayName(user) || user.email || "";
   return user.email || "";
 }
 
@@ -59,6 +65,7 @@ exports.getTeacherEarnings = async (teacherId) => {
   let totalCommission = 0;
   let totalNet = 0;
   let pending = 0;
+  let held = 0;
   let available = 0;
   let paidOut = 0;
 
@@ -67,11 +74,14 @@ exports.getTeacherEarnings = async (teacherId) => {
     const comm = parseFloat(e.commissionAmount.toString());
     const net = parseFloat(e.netAmount.toString());
 
-    totalGross += gross;
-    totalCommission += comm;
-    totalNet += net;
+    if (!["CANCELLED", "HELD"].includes(e.status)) {
+      totalGross += gross;
+      totalCommission += comm;
+      totalNet += net;
+    }
 
     if (e.status === "PENDING") pending += net;
+    if (e.status === "HELD") held += net;
     if (e.status === "AVAILABLE") available += net;
     if (e.status === "PAID_OUT") paidOut += net;
 
@@ -80,6 +90,8 @@ exports.getTeacherEarnings = async (teacherId) => {
       classId: e.classId?._id?.toString() || e.classId?.toString(),
       className: e.classId?.className,
       enrollmentId: e.enrollmentId.toString(),
+      transferredFromEnrollmentId: e.transferredFromEnrollmentId ? e.transferredFromEnrollmentId.toString() : null,
+      sourcePaymentId: e.sourcePaymentId ? e.sourcePaymentId.toString() : null,
       grossAmount: e.grossAmount.toString(),
       commissionRate: e.commissionRate,
       commissionAmount: e.commissionAmount.toString(),
@@ -96,6 +108,7 @@ exports.getTeacherEarnings = async (teacherId) => {
       totalCommission: totalCommission.toString(),
       totalNet: totalNet.toString(),
       pending: pending.toString(),
+      held: held.toString(),
       available: available.toString(),
       paidOut: paidOut.toString(),
     },
@@ -162,6 +175,7 @@ exports.getAdminPayments = async function (pageOrParams = 1, limitArg = 20, stat
   // Search filter
   if (search && typeof search === "string" && search.trim()) {
     const term = search.trim();
+    const match = { $regex: escapeRegex(term), $options: "i" };
     const orConditions = [];
 
     const num = Number(term);
@@ -169,36 +183,30 @@ exports.getAdminPayments = async function (pageOrParams = 1, limitArg = 20, stat
       orConditions.push({ orderCode: num });
     }
 
-    orConditions.push({ gatewayReference: { $regex: term, $options: "i" } });
+    orConditions.push({ gatewayReference: match });
 
     const matchedUsers = await User.find({
       $or: [
-        { email: { $regex: term, $options: "i" } },
-        { "studentProfile.fullName": { $regex: term, $options: "i" } },
-        { fullName: { $regex: term, $options: "i" } },
+        { email: match }, { "studentProfile.fullName": match }, { "parentProfile.fullName": match },
+        { "parentProfile.displayName": match }, { fullName: match },
       ],
     })
       .select("_id")
       .limit(100)
       .lean();
 
-    if (matchedUsers.length > 0) {
-      const userIds = matchedUsers.map((u) => u._id);
-      orConditions.push({ payerUserId: { $in: userIds } });
-    }
-
     const matchedClasses = await Class.find({
-      className: { $regex: term, $options: "i" },
+      className: match,
     })
       .select("_id")
       .limit(50)
       .lean();
 
-    if (matchedClasses.length > 0) {
-      const classIds = matchedClasses.map((c) => c._id);
-      const matchedEnrollments = await Enrollment.find({
-        classId: { $in: classIds },
-      })
+    const userIds = matchedUsers.map((user) => user._id);
+    if (userIds.length) orConditions.push({ payerUserId: { $in: userIds } });
+    if (matchedClasses.length || userIds.length) {
+      const matchedEnrollments = await Enrollment.find({ $or: [{ classId: { $in: matchedClasses.map((cls) => cls._id) } },
+        { studentId: { $in: userIds } }] })
         .select("_id")
         .limit(100)
         .lean();
@@ -219,7 +227,7 @@ exports.getAdminPayments = async function (pageOrParams = 1, limitArg = 20, stat
     .sort({ createdAt: -1 })
     .skip(skip)
     .limit(limit)
-    .populate("payerUserId", "email studentProfile teacherProfile sponsorProfile fullName")
+    .populate("payerUserId", "email studentProfile teacherProfile sponsorProfile parentProfile.fullName parentProfile.displayName fullName")
     .populate({
       path: "enrollmentId",
       populate: [
@@ -1683,201 +1691,503 @@ exports.resolveReconciliation = async (id, adminUser, body = {}) => {
   }
   const adminName = getUserDisplayName(adminObj) || adminObj?.email || "Admin";
   const now = new Date();
+  const sourceAccount = require("./refundSourceAccount");
 
-  if (outcome === "RESOLVED_APPROVED") {
-    // Safety guard 1: Cannot approve unmatched transaction without linked payment or contribution
-    if (!recon.paymentId && !recon.contributionId) {
-      throw new AppError(
-        "Không thể duyệt hợp lệ giao dịch chưa xác định được đơn thanh toán hoặc khoản tài trợ trên hệ thống",
-        "CANNOT_APPROVE_UNMATCHED_PAYMENT",
-        400
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      // Atomic CAS lock on PaymentReconciliation so duplicate Admin submissions or races cannot resolve twice
+      const lockedRecon = await PaymentReconciliation.findOneAndUpdate(
+        { _id: id, status: { $in: ["NEEDS_REVIEW", "IN_REVIEW"] } },
+        { $set: { updatedAt: now } },
+        { session, returnDocument: "after" }
       );
-    }
-
-    // Safety guard 2: Cannot approve reference collision
-    if (recon.reason === "REFERENCE_COLLISION") {
-      throw new AppError(
-        "Không thể duyệt hợp lệ giao dịch đang bị cảnh báo trùng lặp mã tham chiếu ngân hàng",
-        "CANNOT_APPROVE_COLLISION",
-        400
-      );
-    }
-
-    // Update Payment and Enrollment if present
-    if (recon.paymentId) {
-      const payment = await Payment.findById(recon.paymentId);
-      if (payment) {
-        payment.paymentStatus = "COMPLETED";
-        payment.providerStatus = "PAID";
-        payment.paidAt = payment.paidAt || now;
-        await payment.save();
-      }
-
-      const enrollmentId = recon.enrollmentId || payment?.enrollmentId;
-      if (enrollmentId) {
-        const enrollment = await Enrollment.findById(enrollmentId);
-        if (enrollment && enrollment.enrollmentStatus !== "CONFIRMED") {
-          enrollment.enrollmentStatus = "CONFIRMED";
-          enrollment.amountPaidViaPayment = payment ? payment.amount : recon.receivedAmount;
-          await enrollment.save();
-
-          if (enrollment.classId) {
-            await Class.findByIdAndUpdate(enrollment.classId, { $inc: { enrolledCount: 1 } });
-          }
+      if (!lockedRecon) {
+        const current = await PaymentReconciliation.findById(id).session(session).lean();
+        if (!current) {
+          throw new AppError("Payment reconciliation record not found", "NOT_FOUND", 404);
         }
-      }
-    }
-
-    // Update SponsorContribution and Campaign if present
-    const contributionId =
-      recon.contributionId ||
-      (recon.purpose === "DONATION" ? recon.relatedContributionId : null);
-    if (contributionId) {
-      const contrib = await SponsorContribution.findById(contributionId);
-      if (contrib && contrib.contributionStatus !== "COMPLETED") {
-        contrib.contributionStatus = "COMPLETED";
-        contrib.providerStatus = "PAID";
-        contrib.contributedAt = contrib.contributedAt || now;
-        await contrib.save();
-
-        if (contrib.campaignId) {
-          await ScholarshipCampaign.findByIdAndUpdate(contrib.campaignId, {
-            $inc: { fundedAmount: contrib.amount },
-          });
-        }
-
-        const existingTx = await Transaction.findOne({
-          relatedContributionId: contrib._id,
-          transactionType: "SPONSOR_CONTRIBUTION",
-        });
-        if (!existingTx) {
-          await Transaction.create({
-            transactionType: "SPONSOR_CONTRIBUTION",
-            sourceUserId: contrib.sponsorId,
-            destinationUserId: null,
-            relatedContributionId: contrib._id,
-            relatedBankEventId: recon.eventId,
-            amount: contrib.amount,
-            status: "COMPLETED",
-          });
-        }
-      }
-    }
-
-    // Update BankTransferEvent if present
-    if (recon.eventId) {
-      const bte = await BankTransferEvent.findById(recon.eventId);
-      if (bte) {
-        bte.dispatchStatus = "DISPATCHED";
-        bte.eventStatus = "DISPATCHED";
-        await bte.save();
-      }
-    }
-
-    recon.status = "RESOLVED_APPROVED";
-    recon.auditReferences.push({
-      action: "RECONCILIATION_RESOLVED",
-      note: `[Duyệt hợp lệ] ${note} (Xác nhận bởi ${adminName})`,
-      timestamp: now,
-    });
-  } else if (outcome === "RESOLVED_REFUNDED") {
-    // Check if RefundCase already exists
-    let refundCase = await RefundCase.findOne({ relatedReconciliationId: recon._id });
-    if (!refundCase && recon.paymentId) {
-      refundCase = await RefundCase.findOne({ sourcePaymentId: recon.paymentId });
-    }
-
-    if (!refundCase) {
-      let recipientUserId = null;
-      let payment = null;
-      if (recon.paymentId) {
-        payment = await Payment.findById(recon.paymentId);
-        recipientUserId = payment?.payerUserId;
-      }
-      if (!recipientUserId && recon.enrollmentId) {
-        const enrollment = await Enrollment.findById(recon.enrollmentId);
-        recipientUserId = enrollment?.studentId;
-      }
-      if (!recipientUserId && body.recipientUserId && mongoose.Types.ObjectId.isValid(body.recipientUserId)) {
-        recipientUserId = body.recipientUserId;
-      }
-
-      if (!recipientUserId) {
         throw new AppError(
-          "Không thể lập hồ sơ hoàn tiền tự động do thiếu thông tin định danh học viên. Vui lòng xác minh người nộp tiền trước.",
-          "RECIPIENT_USER_REQUIRED",
-          400
+          "Hồ sơ đối soát đã được giải quyết trước đó, không thể thay đổi kết quả",
+          "RECONCILIATION_ALREADY_RESOLVED",
+          409
         );
       }
 
-      let bankInfo = body.beneficiaryBankAccount;
-      if (!bankInfo || !bankInfo.bankName || !bankInfo.accountNumber || !bankInfo.accountHolderName) {
-        const event = recon.eventId ? await BankTransferEvent.findById(recon.eventId) : null;
-        if (event?.metadata?.counterAccountNumber) {
-          bankInfo = {
-            bankName: event.metadata.counterAccountBankId || "Ngân hàng thụ hưởng",
-            accountNumber: event.metadata.counterAccountNumber,
-            accountHolderName: event.metadata.counterAccountName || "Chủ tài khoản",
-          };
-        } else {
-          bankInfo = {
-            bankName: "Ngân hàng thụ hưởng",
-            accountNumber: "Chờ học viên cung cấp",
-            accountHolderName: "Chờ xác nhận",
-          };
-        }
+      const existingPolicyRefund = await RefundCase.findOne({
+        relatedReconciliationId: lockedRecon._id,
+        originKey: { $exists: true },
+      })
+        .select("_id")
+        .session(session)
+        .lean();
+      if (existingPolicyRefund) {
+        throw new AppError(
+          "Khoản thu này được xử lý trong hồ sơ hoàn tiền đã liên kết.",
+          "REFUND_CASE_REQUIRED",
+          409,
+          { refundId: existingPolicyRefund._id }
+        );
       }
 
-      const caseNumber = `REF-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-      refundCase = await RefundCase.create({
-        caseNumber,
-        purpose: recon.purpose || "TUITION",
-        channelKey: recon.channelKey || "TUITION",
-        sourcePaymentId: recon.paymentId || null,
-        relatedBankEventId: recon.eventId || null,
-        relatedReconciliationId: recon._id,
-        relatedEnrollmentId: recon.enrollmentId || (payment ? payment.enrollmentId : null),
-        recipientUserId,
-        beneficiaryBankAccount: bankInfo,
-        originalAmount: recon.receivedAmount,
-        eligibleAmount: recon.receivedAmount,
-        approvedAmount: null,
-        currency: recon.currency || "VND",
-        reason: "OVERPAYMENT",
-        reasonDetails: note,
-        status: "NEEDS_REVIEW",
-        refundMethod: "MANUAL_BANK_TRANSFER",
-        auditLogs: [
-          {
-            action: "CREATED",
-            actorId: adminId,
-            actorRole: "ADMIN",
-            note: `Tạo hồ sơ hoàn tiền từ kết quả đối soát. ${note}`,
-            timestamp: now,
-          },
-        ],
-      });
-    }
+      if (outcome === "RESOLVED_APPROVED") {
+        if (!lockedRecon.paymentId && !lockedRecon.contributionId) {
+          throw new AppError(
+            "Không thể duyệt hợp lệ giao dịch chưa xác định được đơn thanh toán hoặc khoản tài trợ trên hệ thống",
+            "CANNOT_APPROVE_UNMATCHED_PAYMENT",
+            400
+          );
+        }
+        if (lockedRecon.reason === "REFERENCE_COLLISION") {
+          throw new AppError(
+            "Không thể duyệt hợp lệ giao dịch đang bị cảnh báo trùng lặp mã tham chiếu ngân hàng",
+            "CANNOT_APPROVE_COLLISION",
+            400
+          );
+        }
 
-    recon.status = "RESOLVED_REFUNDED";
-    recon.auditReferences.push({
-      action: "REFUND_REQUIRED",
-      note: `[Chuyển xử lý hoàn tiền] ${note} (Chuyển tiếp bởi ${adminName})`,
-      timestamp: now,
+        // Update Payment and Enrollment if present (TUITION)
+        if (lockedRecon.paymentId) {
+          const payment = await Payment.findById(lockedRecon.paymentId).session(session);
+          if (payment) {
+            payment.paymentStatus = "COMPLETED";
+            payment.providerStatus = "PAID";
+            payment.paidAt = payment.paidAt || now;
+            await payment.save({ session });
+          }
+
+          const enrollmentId = lockedRecon.enrollmentId || payment?.enrollmentId;
+          if (enrollmentId) {
+            const enrollment = await Enrollment.findById(enrollmentId).session(session);
+            if (enrollment && enrollment.enrollmentStatus !== "CONFIRMED") {
+              enrollment.enrollmentStatus = "CONFIRMED";
+              enrollment.amountPaidViaPayment = payment ? payment.amount : lockedRecon.receivedAmount;
+              await enrollment.save({ session });
+
+              if (enrollment.classId) {
+                await Class.findByIdAndUpdate(
+                  enrollment.classId,
+                  { $inc: { enrolledCount: 1 } },
+                  { session }
+                );
+              }
+            }
+          }
+        }
+
+        // Update SponsorContribution and ScholarshipCampaign atomically (DONATION)
+        let donationTransaction;
+        const contributionId =
+          lockedRecon.contributionId ||
+          (lockedRecon.purpose === "DONATION" ? lockedRecon.relatedContributionId : null);
+        if (contributionId) {
+          const contrib = await SponsorContribution.findById(contributionId).session(session);
+          if (!contrib) {
+            throw new AppError("Không tìm thấy khoản tài trợ liên kết để duyệt đối soát", "CONTRIBUTION_NOT_FOUND", 404);
+          }
+
+          const bteForAmount = lockedRecon.eventId
+            ? await BankTransferEvent.findById(lockedRecon.eventId).session(session).lean()
+            : null;
+          const verifiedReceivedNum = toNum(bteForAmount?.amount);
+          if (!bteForAmount || bteForAmount.purpose !== "DONATION" || bteForAmount.channelKey !== "DONATION" ||
+              bteForAmount.providerEventCode !== "00" || bteForAmount.currency !== lockedRecon.currency ||
+              verifiedReceivedNum !== toNum(lockedRecon.receivedAmount) || verifiedReceivedNum <= 0 ||
+              (bteForAmount.orderCode != null && contrib.orderCode != null && bteForAmount.orderCode !== contrib.orderCode)) {
+            throw new AppError("Số tiền thực nhận của khoản đóng góp không hợp lệ", "INVALID_DONATION_AMOUNT", 400);
+          }
+          const verifiedAmountDec = toDec(verifiedReceivedNum);
+
+          const existingTx = await Transaction.findOne({
+            transactionType: "SPONSOR_CONTRIBUTION",
+            $or: [{ relatedContributionId: contrib._id }, { relatedBankEventId: lockedRecon.eventId }],
+          }).session(session);
+          if (existingTx && (String(existingTx.relatedContributionId) !== String(contrib._id) ||
+              String(existingTx.relatedBankEventId) !== String(lockedRecon.eventId))) {
+            throw new AppError("Khoản tài trợ đã được ghi nhận bằng giao dịch nguồn khác.", "DONATION_ALREADY_CREDITED", 409);
+          }
+          donationTransaction = existingTx;
+
+          // CAS update on SponsorContribution prevents double-counting if PayOS webhook/outbox completed concurrently
+          const claimedContrib = await SponsorContribution.findOneAndUpdate(
+            {
+              _id: contrib._id,
+              contributionStatus: { $nin: ["COMPLETED", "PARTIALLY_REFUNDED", "REFUNDED"] },
+            },
+            {
+              $set: {
+                contributionStatus: "COMPLETED",
+                providerStatus: "PAID",
+                amount: verifiedAmountDec,
+                contributedAt: contrib.contributedAt || now,
+                completedAt: now,
+              },
+            },
+            { session, returnDocument: "after" }
+          );
+
+          if (claimedContrib && !existingTx) {
+            [donationTransaction] = await Transaction.create(
+              [
+                {
+                  transactionType: "SPONSOR_CONTRIBUTION",
+                  sourceUserId: claimedContrib.contributorUserId || claimedContrib.sponsorId || null,
+                  destinationUserId: null,
+                  relatedContributionId: claimedContrib._id,
+                  relatedBankEventId: lockedRecon.eventId || null,
+                  amount: verifiedAmountDec,
+                  status: "COMPLETED",
+                },
+              ],
+              { session }
+            );
+
+            const targetCampId = claimedContrib.campaignId || lockedRecon.campaignId;
+            if (targetCampId) {
+              const updatedCamp = await ScholarshipCampaign.findOneAndUpdate(
+                { _id: targetCampId, isDeleted: { $ne: true } },
+                { $inc: { fundedAmount: verifiedAmountDec } },
+                { session, returnDocument: "after" }
+              );
+              if (!updatedCamp) {
+                throw new AppError("Không tìm thấy chiến dịch học bổng để ghi nhận tiền quyên góp", "CAMPAIGN_NOT_FOUND", 404);
+              }
+
+              const beforeBudgetState = {
+                fundedAmount: toNum(updatedCamp.fundedAmount) - verifiedReceivedNum,
+                officialSlotCount: updatedCamp.officialSlotCount ?? null,
+                officialEligibleFunding: updatedCamp.officialEligibleFunding
+                  ? toNum(updatedCamp.officialEligibleFunding)
+                  : null,
+              };
+
+              // Recalculate officialSlotCount & funding eligibility state consistently
+              const budget = await refreshCampaignFundingSlots(updatedCamp, session);
+
+              await AuditLog.create(
+                [
+                  {
+                    actorAdminId: adminId || null,
+                    actorType: "ADMIN",
+                    action: "DONATION_RECONCILIATION_APPROVED",
+                    targetType: "ScholarshipCampaign",
+                    targetId: updatedCamp._id,
+                    beforeState: beforeBudgetState,
+                    afterState: {
+                      reconciliationId: lockedRecon._id,
+                      contributionId: claimedContrib._id,
+                      addedAmount: verifiedReceivedNum,
+                      fundedAmount: budget.fundedAmount,
+                      netEligibleFund: budget.netEligibleFund,
+                      officialSlotCount: updatedCamp.officialSlotCount,
+                    },
+                  },
+                ],
+                { session }
+              );
+            }
+          }
+          if (!donationTransaction) {
+            throw new AppError("Thiếu bút toán gốc của khoản tài trợ đã ghi nhận.", "DONATION_RECEIPT_NOT_FOUND", 409);
+          }
+          if (existingTx) {
+            await AuditLog.create([{
+              actorAdminId: adminId || null,
+              actorType: "ADMIN",
+              action: "DONATION_RECONCILIATION_CONFIRMED_EXISTING_RECEIPT",
+              targetType: "SponsorContribution",
+              targetId: contrib._id,
+              afterState: { reconciliationId: lockedRecon._id, transactionId: existingTx._id },
+            }], { session });
+          }
+        }
+
+        if (lockedRecon.eventId) {
+          const bte = await BankTransferEvent.findById(lockedRecon.eventId).session(session);
+          if (bte) {
+            bte.dispatchStatus = "DISPATCHED";
+            bte.eventStatus = "DISPATCHED";
+            if (donationTransaction) {
+              bte.linkedTransactionIds.addToSet(donationTransaction._id);
+              bte.dispatchedAt ||= now;
+              bte.processedAt ||= now;
+              bte.dispatchLeaseOwner = null;
+              bte.dispatchLeaseUntil = null;
+            }
+            await bte.save({ session });
+          }
+        }
+
+        lockedRecon.status = "RESOLVED_APPROVED";
+        lockedRecon.auditReferences.push({
+          action: "RECONCILIATION_RESOLVED",
+          note: `[Duyệt hợp lệ] ${note} (Xác nhận bởi ${adminName})`,
+          timestamp: now,
+        });
+      } else if (outcome === "RESOLVED_REFUNDED") {
+        let refundCase = await RefundCase.findOne({ relatedReconciliationId: lockedRecon._id }).session(session);
+        if (!refundCase && lockedRecon.paymentId && lockedRecon.eventId) {
+          refundCase = await RefundCase.findOne({
+            sourcePaymentId: lockedRecon.paymentId,
+            relatedBankEventId: lockedRecon.eventId,
+          }).session(session);
+        }
+        if (!refundCase && lockedRecon.contributionId && lockedRecon.eventId) {
+          refundCase = await RefundCase.findOne({
+            relatedContributionId: lockedRecon.contributionId,
+            relatedBankEventId: lockedRecon.eventId,
+          }).session(session);
+        }
+
+        if (!refundCase) {
+          const isDonation = (lockedRecon.purpose || "TUITION") === "DONATION";
+          let recipientUserId = null;
+          let payment = null;
+          let contrib = null;
+
+          if (lockedRecon.paymentId) {
+            payment = await Payment.findById(lockedRecon.paymentId).session(session);
+            recipientUserId = payment?.payerUserId || null;
+          }
+          if (lockedRecon.contributionId) {
+            contrib = await SponsorContribution.findById(lockedRecon.contributionId).session(session);
+            recipientUserId = recipientUserId || contrib?.contributorUserId || contrib?.sponsorId || null;
+          }
+          if (!recipientUserId && lockedRecon.enrollmentId) {
+            const enrollment = await Enrollment.findById(lockedRecon.enrollmentId).session(session);
+            recipientUserId = enrollment?.studentId || null;
+          }
+          if (!recipientUserId && body.recipientUserId && mongoose.Types.ObjectId.isValid(body.recipientUserId)) {
+            recipientUserId = body.recipientUserId;
+          }
+
+          if (!isDonation && !recipientUserId) {
+            throw new AppError(
+              "Không thể lập hồ sơ hoàn tiền tự động do thiếu thông tin định danh học viên. Vui lòng xác minh người nộp tiền trước.",
+              "RECIPIENT_USER_REQUIRED",
+              400
+            );
+          }
+
+          const caseNumber = `REF-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+
+          if (!isDonation) {
+            const evidence = await sourceAccount.resolve(
+              {
+                sourcePaymentId: lockedRecon.paymentId,
+                relatedBankEventId: lockedRecon.eventId,
+                originalAmount: lockedRecon.receivedAmount,
+              },
+              { session }
+            );
+
+            [refundCase] = await RefundCase.create(
+              [
+                {
+                  caseNumber,
+                  purpose: "TUITION",
+                  channelKey: lockedRecon.channelKey || "TUITION",
+                  sourcePaymentId: lockedRecon.paymentId || null,
+                  relatedBankEventId: lockedRecon.eventId || null,
+                  relatedReconciliationId: lockedRecon._id,
+                  relatedEnrollmentId: lockedRecon.enrollmentId || (payment ? payment.enrollmentId : null),
+                  recipientUserId,
+                  originKey: `tuition-reconciliation:${lockedRecon._id}`,
+                  sourceAccountRequired: true,
+                  unappliedReceipt: true,
+                  ...sourceAccount.snapshot(evidence, now, adminId),
+                  originalAmount: lockedRecon.receivedAmount,
+                  eligibleAmount: lockedRecon.receivedAmount,
+                  approvedAmount: null,
+                  currency: lockedRecon.currency || "VND",
+                  reason: "OVERPAYMENT",
+                  reasonDetails: note,
+                  status: evidence ? "NEEDS_REVIEW" : "WAITING_SOURCE_ACCOUNT",
+                  refundMethod: "MANUAL_BANK_TRANSFER",
+                  auditLogs: [
+                    {
+                      action: "CREATED",
+                      actorId: adminId,
+                      actorRole: "ADMIN",
+                      note: `Tạo hồ sơ hoàn tiền từ kết quả đối soát. ${note}`,
+                      timestamp: now,
+                    },
+                  ],
+                },
+              ],
+              { session }
+            );
+          } else {
+            const event = await BankTransferEvent.findOne({
+              _id: lockedRecon.eventId,
+              purpose: "DONATION",
+              channelKey: "DONATION",
+              providerEventCode: "00",
+            }).session(session);
+            if (!event || !event.providerReference || event.currency !== lockedRecon.currency ||
+                toNum(event.amount) <= 0 || toNum(event.amount) !== toNum(lockedRecon.receivedAmount) ||
+                lockedRecon.reason === "REFERENCE_COLLISION") {
+              throw new AppError("Thiếu giao dịch quyên góp đã xác nhận để lập hồ sơ hoàn.", "DONATION_REFUND_RECEIPT_REQUIRED", 409);
+            }
+            if (await RefundCase.exists({
+              relatedBankEventId: event._id,
+              purpose: "DONATION",
+              status: { $ne: "REJECTED" },
+            }).session(session)) {
+              throw new AppError("Giao dịch đã có hồ sơ hoàn tiền.", "REFUND_CASE_REQUIRED", 409);
+            }
+            const receipt = await Transaction.findOne({
+              relatedBankEventId: event._id,
+              relatedContributionId: { $ne: null },
+              transactionType: "SPONSOR_CONTRIBUTION",
+              status: "COMPLETED",
+            }).session(session);
+            if (receipt && (!contrib || String(receipt.relatedContributionId) !== String(contrib._id) ||
+                toNum(receipt.amount) !== toNum(event.amount))) {
+              throw new AppError("Bút toán và khoản quyên góp nguồn không khớp.", "DONATION_REFUND_RECEIPT_REQUIRED", 409);
+            }
+            if (!receipt) {
+              event.dispatchStatus = "RECONCILIATION_REQUIRED";
+              event.dispatchLeaseOwner = null;
+              event.dispatchLeaseUntil = null;
+              await event.save({ session });
+            }
+            const evidence = await sourceAccount.resolveDonation(
+              {
+                relatedContributionId: contrib?._id || lockedRecon.contributionId || null,
+                relatedBankEventId: lockedRecon.eventId,
+                originalAmount: lockedRecon.receivedAmount,
+              },
+              { session }
+            );
+
+            let fundingConflictWarning = false;
+            let fundingConflictNote = null;
+            const targetCampId = contrib?.campaignId || lockedRecon.campaignId;
+            if (targetCampId && receipt) {
+              const camp = await ScholarshipCampaign.findById(targetCampId).session(session);
+              if (camp) {
+                const pendingRefs = await getCampaignPendingDonationRefunds(camp._id, session);
+                const budget = calculateCampaignBudget(camp, pendingRefs);
+                const refundAmtNum = toNum(lockedRecon.receivedAmount);
+                if (budget.netEligibleFund - refundAmtNum < budget.allocatedAmount) {
+                  fundingConflictWarning = true;
+                  fundingConflictNote =
+                    "Cảnh báo ngoại lệ ngân sách: Hoàn tiền khoản quyên góp này có nguy cơ làm quỹ ròng thấp hơn ngân sách học bổng đã cam kết cấp cho học sinh. Cần Admin xem xét ngoại lệ, không tự động hủy học bổng học sinh.";
+                }
+              }
+            }
+
+            const guestDonorInfo = !recipientUserId
+              ? {
+                  donorName: contrib?.donorDisplayName || contrib?.donorName || "Nhà tài trợ vãng lai",
+                  donorEmail: contrib?.donorEmail || null,
+                  donorPhone: contrib?.donorPhone || null,
+                }
+              : null;
+
+            [refundCase] = await RefundCase.create(
+              [
+                {
+                  caseNumber,
+                  purpose: "DONATION",
+                  channelKey: lockedRecon.channelKey || "DONATION",
+                  sourcePaymentId: null,
+                  relatedContributionId: contrib?._id || lockedRecon.contributionId || null,
+                  relatedBankEventId: lockedRecon.eventId || null,
+                  relatedReconciliationId: lockedRecon._id,
+                  recipientUserId: recipientUserId || null,
+                  guestDonorInfo,
+                  fundingConflictWarning,
+                  fundingConflictNote,
+                  originKey: `donation-reconciliation:${lockedRecon._id}`,
+                  sourceAccountRequired: true,
+                  unappliedReceipt: !receipt,
+                  sourceReceiptId: receipt?._id,
+                  ...sourceAccount.snapshot(evidence, now, adminId),
+                  originalAmount: lockedRecon.receivedAmount,
+                  eligibleAmount: lockedRecon.receivedAmount,
+                  approvedAmount: null,
+                  currency: lockedRecon.currency || "VND",
+                  reason: "OVERPAYMENT",
+                  reasonDetails: fundingConflictNote ? `${note} | ${fundingConflictNote}` : note,
+                  status: evidence ? "NEEDS_REVIEW" : "WAITING_SOURCE_ACCOUNT",
+                  refundMethod: "MANUAL_BANK_TRANSFER",
+                  auditLogs: [
+                    {
+                      action: "CREATED",
+                      actorId: adminId,
+                      actorRole: "ADMIN",
+                      note: `Tạo hồ sơ hoàn tiền nhà tài trợ từ kết quả đối soát. ${note}`,
+                      timestamp: now,
+                    },
+                    ...(fundingConflictWarning
+                      ? [
+                          {
+                            action: "FUNDING_CONFLICT_EXCEPTION_FLAGGED",
+                            actorId: adminId,
+                            actorRole: "ADMIN",
+                            note: fundingConflictNote,
+                            timestamp: now,
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              ],
+              { session }
+            );
+
+            await AuditLog.create(
+              [
+                {
+                  actorAdminId: adminId || null,
+                  actorType: "ADMIN",
+                  action: fundingConflictWarning
+                    ? "DONATION_REFUND_BUDGET_CONFLICT_FLAGGED"
+                    : "DONATION_REFUND_CASE_CREATED",
+                  targetType: "RefundCase",
+                  targetId: refundCase._id,
+                  afterState: {
+                    caseNumber: refundCase.caseNumber,
+                    reconciliationId: lockedRecon._id,
+                    contributionId: contrib?._id || lockedRecon.contributionId || null,
+                    guestDonor: !recipientUserId,
+                    status: refundCase.status,
+                    fundingConflictWarning,
+                  },
+                },
+              ],
+              { session }
+            );
+          }
+        }
+
+        lockedRecon.status = refundCase.status === "COMPLETED" ? "RESOLVED_REFUNDED" : "IN_REVIEW";
+        lockedRecon.auditReferences.push({
+          action: "REFUND_REQUIRED",
+          note: `[Chuyển xử lý hoàn tiền] ${note} (Chuyển tiếp bởi ${adminName})`,
+          timestamp: now,
+        });
+      } else if (outcome === "RESOLVED_IGNORED") {
+        lockedRecon.status = "RESOLVED_IGNORED";
+        lockedRecon.auditReferences.push({
+          action: "RECONCILIATION_RESOLVED",
+          note: `[Bỏ qua / Không hợp lệ] ${note} (Đóng bởi ${adminName})`,
+          timestamp: now,
+        });
+      }
+
+      if (lockedRecon.status !== "IN_REVIEW") {
+        lockedRecon.resolvedBy = adminId;
+        lockedRecon.resolvedAt = now;
+      }
+      lockedRecon.resolutionNote = note;
+      await lockedRecon.save({ session });
     });
-  } else if (outcome === "RESOLVED_IGNORED") {
-    recon.status = "RESOLVED_IGNORED";
-    recon.auditReferences.push({
-      action: "RECONCILIATION_RESOLVED",
-      note: `[Bỏ qua / Không hợp lệ] ${note} (Đóng bởi ${adminName})`,
-      timestamp: now,
-    });
+  } finally {
+    await session.endSession();
   }
-
-  recon.resolvedBy = adminId;
-  recon.resolvedAt = now;
-  recon.resolutionNote = note;
-  await recon.save();
 
   return exports.getAdminReconciliationById(id);
 };

@@ -6,7 +6,7 @@ process.env.ENABLE_PAYMENT_SANDBOX = "true"; // payments go through the determin
 
 const request = require("supertest");
 const mongoose = require("mongoose");
-const app = require("../src/app");
+const app = require("./helpers/selfApplyApp"); // student self-apply routes are test-only now
 const {
   User, Category, Subject, Course, Class, Session, Enrollment, Payment, Notification, Report, Conversation, Message,
   ScholarshipCampaign, ScholarshipApplication, Scholarship, SponsorContribution, CourseProposal,
@@ -26,14 +26,31 @@ const declaredRoutes = () =>
     const router = require(path.join(ROUTES_DIR, file));
     return router.stack
       .filter((layer) => layer.route)
-      .flatMap((layer) =>
-        Object.keys(layer.route.methods).map((method) => ({ method, path: `${MOUNTS[file] || "/api"}${layer.route.path}` }))
-      );
+      .flatMap((layer) => {
+        const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
+        return paths.flatMap((routePath) =>
+          Object.keys(layer.route.methods)
+            .flatMap((method) => (method === "_all" ? ["get", "post"] : [method]))
+            .map((method) => ({ method, path: `${MOUNTS[file] || "/api"}${routePath}` }))
+        );
+      });
   });
 
 // Deliberately reachable without a token. Anything else must answer 401, so adding to this list is a conscious decision.
 const PUBLIC_ROUTES = new Set([
   "post /api/auth/register",
+  "post /api/auth/register/student",
+  "post /api/auth/parent/request-otp",
+  "post /api/auth/parent/verify-otp",
+  "post /api/auth/parent/login",
+  "post /api/auth/parent/forgot-password",
+  "post /api/auth/parent/verify-reset",
+  "post /api/auth/parent/reset-password",
+  "post /api/parent-links/invitation/preview",
+  "post /api/parent-links/invitation/request-otp",
+  "post /api/parent-links/invitation/verify-otp",
+  "post /api/parent-links/invitation/accept",
+  "post /api/parent-links/invitation/reject",
   "post /api/auth/login",
   "post /api/auth/forgot-password", // the user does not have a current session
   "post /api/auth/reset-password", // the single-use reset token is the credential
@@ -254,7 +271,7 @@ describe("Another student's data", () => {
     expect((await call(OTHER, "get", `/api/enrollments/${id}`)).statusCode).toBe(404);
     expect((await call(OTHER, "post", `/api/enrollments/${data.pendingA._id}/cancel`)).statusCode).toBe(404);
     expect((await Enrollment.findById(data.pendingA._id)).enrollmentStatus).toBe("PENDING_PAYMENT");
-    expect((await call(OTHER, "get", `/api/enrollments/${id}/payments`)).statusCode).toBe(404);
+    expect((await call(OTHER, "get", `/api/enrollments/${id}/payments`)).statusCode).toBe(403);
     expect((await call(OTHER, "post", `/api/enrollments/${data.pendingA._id}/payments`)).statusCode).toBe(404);
     expect((await call(OTHER, "post", `/api/enrollments/${data.pendingA._id}/scholarship-payment`).send({})).statusCode).toBe(404);
   });
@@ -363,7 +380,9 @@ describe("Another sponsor's data", () => {
   it("impact and contributions", async () => {
     expect((await call("sponsorB", "get", `/api/sponsor/campaigns/${data.campaign._id}/impact`)).statusCode).toBe(403);
     expect((await call("sponsorA", "get", `/api/sponsor/campaigns/${data.campaign._id}/impact`)).statusCode).toBe(403);
-    expect((await call("sponsorB", "get", "/api/sponsor/contributions")).statusCode).toBe(403);
+    const history = await call("sponsorB", "get", `/api/sponsor/contributions?sponsorId=${users.sponsorA.id}`);
+    expect(history.statusCode).toBe(200);
+    expect(history.body.data.items.every((row) => row.sponsorId === users.sponsorB.id)).toBe(true);
   });
 });
 
@@ -517,7 +536,6 @@ describe("Responses do not leak", () => {
     ["studentA", "/api/me/enrollments?include=class"],
     ["studentA", `/api/enrollments/${data.enrollmentA._id}`],
     ["studentA", "/api/me/sessions"],
-    ["studentA", "/api/me/payments"],
     ["studentA", `/api/payments/${data.payment._id}`],
     ["studentA", "/api/me/scholarship-applications"],
     ["studentA", "/api/me/scholarships"],

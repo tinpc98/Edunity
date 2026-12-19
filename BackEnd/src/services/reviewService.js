@@ -1,5 +1,5 @@
 const mongoose = require("mongoose");
-const { Review, SessionAttendance, Enrollment, Class, Session, User, Report, AuditLog } = require("../models");
+const { Review, Enrollment, Class, Session, User, Report, AuditLog } = require("../models");
 const { AppError, FORBIDDEN, CLASS_NOT_FOUND } = require("../utils/errors");
 const { assertId, paged, validationError, escapeRegex } = require("../utils/http");
 const { notify } = require("./notificationService");
@@ -8,7 +8,7 @@ const { audit } = require("./auditService");
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const NOT_HIDDEN = { isHidden: { $ne: true } };
 const PUBLIC_VISIBLE = { isDeleted: { $ne: true }, isHidden: { $ne: true } };
-const PRESENT_STATUSES = ["PRESENT", "LATE", "EXCUSED"];
+const RATING_CRITERIA = ["teachingQuality", "teachingMethod", "attitudeSupport", "overallSatisfaction"];
 
 const recalculateRating = async (match, session) => {
   const query = { ...match, ...PUBLIC_VISIBLE };
@@ -67,14 +67,26 @@ const formatActor = (user) => {
 /**
  * FR-STU-21 / BR-30 + LMS-10 (Class-level Review):
  * Keeps backwards compatibility with single-review-per-enrollment (`Review` model without `sessionId`),
- * while also verifying real session attendance whenever the class tracks/finalizes SessionAttendance.
+ * Reviews are available after the class program is complete, without requiring individual attendance records.
  */
-const createReview = async (studentId, classId, body = {}) => {
+const createReview = async (reviewerId, classId, body = {}, reviewerRole = "STUDENT") => {
   if (!mongoose.isValidObjectId(classId)) throw CLASS_NOT_FOUND();
   const preCls = await Class.findOne({ _id: classId, ...NOT_DELETED });
   if (!preCls) throw CLASS_NOT_FOUND();
 
-  const rating = parseIntRating(body.rating, "rating", { required: true });
+  if (reviewerRole !== "STUDENT") {
+    throw new AppError("Chá»‰ há»c sinh Ä‘Ã£ hoÃ n thÃ nh khÃ³a há»c má»›i Ä‘Æ°á»£c Ä‘Ã¡nh giÃ¡ giÃ¡o viÃªn.", "REVIEW_NOT_ALLOWED", 403);
+  }
+  const studentId = reviewerId;
+  if (!mongoose.isValidObjectId(studentId)) throw FORBIDDEN("A valid student account is required to submit a review.");
+  const ratingDetails = {};
+  const hasRatingDetails = RATING_CRITERIA.some((key) => body[key] !== undefined);
+  if (hasRatingDetails) {
+    for (const key of RATING_CRITERIA) ratingDetails[key] = parseIntRating(body[key], key, { required: true });
+  }
+  const rating = hasRatingDetails
+    ? ratingDetails.overallSatisfaction
+    : parseIntRating(body.rating, "rating", { required: true });
   if (body.comment !== undefined && body.comment !== null && typeof body.comment !== "string") {
     throw validationError("comment must be a string");
   }
@@ -94,41 +106,27 @@ const createReview = async (studentId, classId, body = {}) => {
       teacherIdForNotify = cls.teacherId;
       classNameForNotify = cls.className;
 
+      if (cls.status !== "COMPLETED") {
+        throw new AppError("You can review this class after the full program is completed", "REVIEW_NOT_ALLOWED", 403);
+      }
+      const [completedSession, unfinishedSession] = await Promise.all([
+        Session.exists({ classId: cls._id, status: "COMPLETED" }).session(session),
+        Session.exists({ classId: cls._id, status: { $nin: ["COMPLETED", "CANCELLED"] } }).session(session),
+      ]);
+      if (!completedSession || unfinishedSession) {
+        throw new AppError("You can review this class after the full program is completed", "REVIEW_NOT_ALLOWED", 403);
+      }
+
       const enrollment = await Enrollment.findOne({
         studentId,
         classId: cls._id,
-        enrollmentStatus: { $in: ["CONFIRMED", "COMPLETED"] },
+        enrollmentStatus: "COMPLETED",
       }).session(session);
-      if (!enrollment) throw new AppError("Only enrolled students can review this class", "REVIEW_NOT_ALLOWED", 403);
+      if (!enrollment) throw new AppError("Chá»‰ há»c sinh Ä‘Ã£ hoÃ n thÃ nh khÃ³a há»c má»›i Ä‘Æ°á»£c Ä‘Ã¡nh giÃ¡.", "REVIEW_NOT_ALLOWED", 403);
 
-      const hasStartedLearning =
-        enrollment.enrollmentStatus === "COMPLETED" ||
-        ["IN_PROGRESS", "COMPLETED"].includes(cls.status) ||
-        (await Session.exists({ classId: cls._id, status: "COMPLETED" }).session(session));
-      if (!hasStartedLearning) {
-        throw new AppError("You can review this class after attending it", "REVIEW_NOT_ALLOWED", 403);
-      }
-
-      // Real attendance check (LMS-10) when class has tracked/finalized attendance records
-      const hasAnyAttendance = await SessionAttendance.exists({ classId: cls._id }).session(session);
-      const hasFinalizedSession = await Session.exists({
-        classId: cls._id,
-        status: "COMPLETED",
-        attendanceFinalizedAt: { $ne: null },
-      }).session(session);
-
-      if (hasAnyAttendance || hasFinalizedSession) {
-        const attended = await SessionAttendance.exists({
-          classId: cls._id,
-          studentId,
-          $or: [{ attendanceStatus: { $in: PRESENT_STATUSES } }, { hasVerifiedConnection: true }],
-        }).session(session);
-        if (!attended) {
-          throw new AppError("You can review this class only after attending at least one session", "REVIEW_NOT_ALLOWED", 403);
-        }
-      }
-
-      if (await Review.exists({ enrollmentId: enrollment._id }).session(session)) {
+      const duplicateFilter = { classId: cls._id, studentId,
+        $or: [{ reviewerId }, { reviewerId: { $exists: false } }, { reviewerId: null }] };
+      if (await Review.exists(duplicateFilter).session(session)) {
         throw new AppError("You have already reviewed this class", "DUPLICATE_REVIEW", 409);
       }
 
@@ -137,9 +135,12 @@ const createReview = async (studentId, classId, body = {}) => {
           {
             enrollmentId: enrollment._id,
             studentId,
+            reviewerId,
+            reviewerRole,
             teacherId: cls.teacherId,
             classId: cls._id,
             rating,
+            ...(hasRatingDetails && { ratingDetails }),
             comment: trimmedComment || undefined,
             isHidden: false,
           },
@@ -171,7 +172,7 @@ const createReview = async (studentId, classId, body = {}) => {
   await notify(
     teacherIdForNotify,
     "Đánh giá mới",
-    `Lớp "${classNameForNotify}" vừa nhận được đánh giá ${rating} sao.`,
+    `Lớp "${classNameForNotify}" vừa nhận được đánh giá ${rating} sao từ ${reviewerRole === "PARENT" ? "phụ huynh" : "học sinh"}.`,
     "REVIEW_CREATED"
   );
   return review.toObject();
@@ -194,13 +195,14 @@ const listReviews = async (filter, paging) => {
   ]);
 
   return paged(
-    items.map(({ studentId: student, classId: cls, enrollmentId, ...item }) => {
-      const profile = (student && student.studentProfile) || {};
+    items.map((review) => {
+      const { studentId: _student, reviewerId: _reviewer, enrollmentId: _enrollment, classId: cls, ...item } = review;
       return {
         ...item,
         classId: cls ? cls._id : null,
         className: cls ? cls.className : null,
-        student: { id: student ? student._id.toString() : null, fullName: profile.fullName || null, avatarUrl: profile.avatarUrl || null },
+        reviewerRole: item.reviewerRole || "STUDENT",
+        student: { id: null, fullName: null, avatarUrl: null },
       };
     }),
     total,
@@ -217,20 +219,70 @@ const getClassReviews = async (classId, paging) => {
 };
 
 // FR-TEA-19 / FR-STU-09
-const getTeacherReviews = async (teacherId, paging) => {
+const getTeacherReviews = async (teacherId, paging, filters = {}) => {
   const notFound = () => new AppError("Teacher not found", "TEACHER_NOT_FOUND", 404);
   if (!mongoose.isValidObjectId(teacherId)) throw notFound();
   const teacher = await User.findOne({ _id: teacherId, role: "TEACHER", ...NOT_DELETED }).select("teacherProfile").lean();
   if (!teacher) throw notFound();
 
   const profile = teacher.teacherProfile || {};
-  const reviews = await listReviews({ teacherId: teacher._id }, paging);
-  return { ...reviews, ratingAverage: profile.ratingAverage || 0, ratingCount: profile.ratingCount || 0 };
+  const filter = { teacherId: teacher._id };
+  if (filters.classId && mongoose.isValidObjectId(filters.classId)) filter.classId = filters.classId;
+  if (filters.rating !== undefined && filters.rating !== "") {
+    const rating = Number(filters.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw validationError("rating must be an integer from 1 to 5");
+    filter.rating = rating;
+  }
+  const [reviews, aggregates] = await Promise.all([
+    listReviews(filter, paging),
+    Review.aggregate([
+      { $match: { teacherId: teacher._id, ...PUBLIC_VISIBLE } },
+      { $group: {
+        _id: null,
+        count: { $sum: 1 },
+        average: { $avg: "$rating" },
+        rating1: { $sum: { $cond: [{ $eq: ["$rating", 1] }, 1, 0] } },
+        rating2: { $sum: { $cond: [{ $eq: ["$rating", 2] }, 1, 0] } },
+        rating3: { $sum: { $cond: [{ $eq: ["$rating", 3] }, 1, 0] } },
+        rating4: { $sum: { $cond: [{ $eq: ["$rating", 4] }, 1, 0] } },
+        rating5: { $sum: { $cond: [{ $eq: ["$rating", 5] }, 1, 0] } },
+        studentCount: { $sum: { $cond: [{ $eq: [{ $ifNull: ["$reviewerRole", "STUDENT"] }, "STUDENT"] }, 1, 0] } },
+        parentCount: { $sum: { $cond: [{ $eq: ["$reviewerRole", "PARENT"] }, 1, 0] } },
+        teachingQuality: { $avg: "$ratingDetails.teachingQuality" },
+        teachingMethod: { $avg: "$ratingDetails.teachingMethod" },
+        attitudeSupport: { $avg: "$ratingDetails.attitudeSupport" },
+        overallSatisfaction: { $avg: "$ratingDetails.overallSatisfaction" },
+      } },
+    ]),
+  ]);
+  const stats = aggregates[0] || {};
+  const round = (value) => value ? Math.round(value * 100) / 100 : 0;
+  return {
+    ...reviews,
+    ratingAverage: round(stats.average ?? profile.ratingAverage ?? 0),
+    ratingCount: stats.count ?? profile.ratingCount ?? 0,
+    ratingDistribution: { 1: stats.rating1 || 0, 2: stats.rating2 || 0, 3: stats.rating3 || 0, 4: stats.rating4 || 0, 5: stats.rating5 || 0 },
+    reviewerCounts: { STUDENT: stats.studentCount || 0, PARENT: stats.parentCount || 0 },
+    criterionAverages: {
+      teachingQuality: round(stats.teachingQuality),
+      teachingMethod: round(stats.teachingMethod),
+      attitudeSupport: round(stats.attitudeSupport),
+      overallSatisfaction: round(stats.overallSatisfaction),
+    },
+  };
 };
 
-const getMyReviews = async (studentId, paging) => {
-  const classReviews = await Review.find({ studentId, ...NOT_DELETED })
+const getMyReviews = async (reviewerId, paging, reviewerRole = "STUDENT") => {
+  const reviewerFilter = reviewerRole === "PARENT"
+    ? { reviewerId, reviewerRole: "PARENT" }
+    : { $or: [
+      { reviewerId, reviewerRole: "STUDENT" },
+      { studentId: reviewerId, reviewerId: { $exists: false } },
+      { studentId: reviewerId, reviewerId: null },
+    ] };
+  const classReviews = await Review.find({ ...reviewerFilter, ...NOT_DELETED })
     .sort({ createdAt: -1 })
+    .skip(paging.skip)
     .limit(paging.pageSize)
     .populate("classId", "className")
     .lean();
@@ -239,6 +291,7 @@ const getMyReviews = async (studentId, paging) => {
     classReviews: classReviews.map(({ deletedBy, deletedAt, isDeleted, ...r }) => ({
       ...r,
       id: r._id.toString(),
+      reviewerRole: r.reviewerRole || "STUDENT",
       className: r.classId ? r.classId.className : null,
       classId: r.classId && r.classId._id ? r.classId._id.toString() : String(r.classId),
     })),

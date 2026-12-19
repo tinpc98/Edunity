@@ -203,7 +203,7 @@ export default function StudentScholarshipExplorePage() {
                       type={phase === "OPEN" && !myApp ? "primary" : "default"}
                       className={`h-10 rounded-xl text-xs font-bold ${phase === "OPEN" && !myApp ? "bg-teal-600" : ""}`}
                     >
-                      {phase === "OPEN" && !myApp ? "Xem chi tiết & nộp hồ sơ" : "Xem chi tiết"}
+                      Xem chi tiết
                     </Button>
                   </Link>
                 </div>

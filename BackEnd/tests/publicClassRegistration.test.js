@@ -43,6 +43,7 @@ describe("EDUNITY-PUBLIC-CLASS-REGISTRATION-V1: Public Class Listing & Registrat
       email: "student@edunity.com",
       passwordHash,
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       studentProfile: { fullName: "Em Hoàng Long" },
     });
     otherUser = await User.create({

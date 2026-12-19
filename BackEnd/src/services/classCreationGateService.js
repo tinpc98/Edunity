@@ -181,6 +181,7 @@ const assertVerificationCurrent = ({ teacher, now = new Date() }) => {
 };
 
 const CHECK_LABELS = {
+  ENROLLMENT_START_DATE: "NgÃ y má»Ÿ tuyá»ƒn sinh",
   TEACHER_VERIFICATION: "Xác minh giáo viên",
   COURSE: "Khóa học chuẩn",
   CLASS_INFORMATION: "Thông tin và ngày học",
@@ -188,6 +189,7 @@ const CHECK_LABELS = {
   TEACHING_AUTHORIZATION: "Quyền giảng dạy",
   TEACHER_CONTRACT: "Hợp đồng giảng dạy",
   CLASS_PRICE_RANGE: "Học phí",
+  CLASS_ENROLLMENT_POLICY: "Quy định sĩ số lớp học",
 };
 
 const FIELD_LABELS = {
@@ -237,6 +239,11 @@ const FAILURE_MESSAGES = {
     classType === "FREE"
       ? "Lớp miễn phí phải có học phí 0 VNĐ"
       : `Học phí phải là số nguyên từ ${formatVnd(minPrice)} đến ${formatVnd(maxPrice)} VNĐ/học viên`,
+  V4_MINIMUM_LOCKED: ({ expected = 5 }) =>
+    `Lớp học phải có sĩ số tối thiểu cố định ${expected} học sinh trước khi gửi duyệt`,
+  V4_CAPACITY_OUT_OF_RANGE: ({ errors = [], min, max }) =>
+    (errors[0] && errors[0].message) ||
+    `Sĩ số tối đa của lớp học phải nằm trong khoảng từ ${min || 5} đến ${max || 20} học sinh`,
 };
 
 const describeFailure = (key, err) => {

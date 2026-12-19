@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const {
   ScholarshipCampaign,
+  VerificationBatch,
   ScholarshipFundingReconciliation,
   CampaignTransparencyReport,
   Scholarship,
@@ -21,6 +22,8 @@ const { paged, validationError, parseDate, isBlank } = require("../utils/http");
 const { toNum, toDec, parseAmount } = require("../utils/money");
 const { audit } = require("./auditService");
 const { toPublic } = require("../utils/publicView");
+const storage = require("./storageService");
+const { calculateCampaignBudget, getCampaignPendingDonationRefunds, isCampaignFundingEnded } = require("./campaignBudgetService");
 const {
   parseChecklistDefinition,
   parseDossierPolicy,
@@ -30,12 +33,15 @@ const {
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const PUBLIC_STATUSES = ["OPEN_FOR_FUNDING", "CLOSED"];
 const DATE_FIELDS = ["fundingStart", "fundingEnd", "applicationStart", "applicationEnd", "resultPublicationDate"];
-const TEXT_FIELDS = ["description", "eligibilityCriteria"];
+const TEXT_FIELDS = ["description", "eligibilityCriteria", "targetAudience"];
+const LEGACY_POLICY_FIELDS = ["priorityCriteria", "documentChecklist", "dossierPolicy", "paperDeliveryGraceDays"];
 // Once published, the money rules, checklist and the scope Sponsors/Students relied on can no longer change
 const LOCKED_AFTER_PUBLISH = [
   "targetBudget",
   "expectedSlots",
   "awardAmountPerStudent",
+  "targetAudience",
+  "coverImagePath",
   "allowSlotExpansion",
   "paperDeliveryGraceDays",
   "entitlementValidityDays",
@@ -47,6 +53,7 @@ const LOCKED_AFTER_PUBLISH = [
   "fundingEnd",
   "applicationStart",
   "applicationEnd",
+  "timelineMode",
 ];
 const SCOPE_MODELS = { categoryIds: Category, subjectIds: Subject, courseIds: Course };
 const PRIORITY_SOURCE_FIELDS = [
@@ -85,7 +92,7 @@ const getVietnamDateKey = (date) => {
   }).format(d);
 };
 
-const validateCampaignSchedule = (campaign) => {
+const validateCampaignSchedule = (campaign, enforceNominationSequence = false) => {
   if (campaign.fundingStart && campaign.fundingEnd) {
     if (campaign.fundingStart.getTime() >= campaign.fundingEnd.getTime()) {
       throw validationError("Thời gian bắt đầu gây quỹ phải trước thời gian kết thúc gây quỹ (fundingStart must be before fundingEnd)");
@@ -97,7 +104,7 @@ const validateCampaignSchedule = (campaign) => {
     }
   }
   if (
-    campaign.timelineMode === "SEQUENTIAL" &&
+    (campaign.timelineMode === "SEQUENTIAL" || enforceNominationSequence) &&
     campaign.fundingEnd &&
     campaign.applicationStart
   ) {
@@ -111,6 +118,9 @@ const validateCampaignSchedule = (campaign) => {
         "Ngày mở nhận hồ sơ phải sau ngày kết thúc gây quỹ theo múi giờ Việt Nam (phải từ ngày hôm sau trở đi, không được mở cùng ngày kể cả khác giờ)"
       );
     }
+  }
+  if ((campaign.isNew || campaign.status === "DRAFT") && campaign.fundingStart && campaign.fundingStart.getTime() < Date.now()) {
+    throw validationError("Thời điểm bắt đầu gây quỹ không được ở trong quá khứ (fundingStart must not be in the past)");
   }
 };
 
@@ -131,6 +141,7 @@ const getApplicationStatus = (campaign, now = new Date()) => {
   if (campaign.isApplicationPaused) return "PAUSED";
   if (campaign.applicationStart && campaign.applicationStart > now) return "NOT_STARTED";
   if (campaign.applicationEnd && campaign.applicationEnd < now) return "CLOSED";
+  if (campaign.verificationWorkflow !== "LEGACY_DIRECT" && !isCampaignFundingEnded(campaign, now)) return "NOT_STARTED";
   return "OPEN";
 };
 
@@ -138,6 +149,7 @@ const getApplicationStatus = (campaign, now = new Date()) => {
 const isAcceptingFunding = (campaign, now = new Date()) => {
   if (campaign.status !== "OPEN_FOR_FUNDING") return false;
   if (campaign.fundingClosed || campaign.isFundingPaused) return false;
+  if (campaign.verificationWorkflow !== "LEGACY_DIRECT" && isCampaignFundingEnded(campaign, now)) return false;
   return isWithin(campaign.fundingStart, campaign.fundingEnd, now);
 };
 
@@ -145,7 +157,30 @@ const isAcceptingFunding = (campaign, now = new Date()) => {
 const isAcceptingApplications = (campaign, now = new Date()) => {
   if (campaign.status !== "OPEN_FOR_FUNDING" && campaign.status !== "CLOSED") return false;
   if (campaign.applicationClosed || campaign.isApplicationPaused) return false;
+  if (campaign.verificationWorkflow !== "LEGACY_DIRECT" && !isCampaignFundingEnded(campaign, now)) return false;
   return isWithin(campaign.applicationStart, campaign.applicationEnd, now);
+};
+
+const guardSchoolFundingReopen = async (campaign) => {
+  if (campaign.verificationWorkflow === "LEGACY_DIRECT") return;
+  if (campaign.nominationQuotas.some((row) => row.quota > 0 || row.reclaimedSlots > 0) ||
+      await VerificationBatch.exists({
+        campaignId: campaign._id, "confirmationDocument.storageKey": { $exists: true },
+        status: { $nin: ["DRAFT", "CANCELLED"] },
+      })) {
+    throw new AppError("Chiến dịch đã phân bổ hoặc tiếp nhận đề cử nên không thể mở lại gây quỹ.",
+      "NOMINATION_FUNDING_LOCKED", 409);
+  }
+  campaign.increment();
+};
+
+const saveFundingLifecycle = async (campaign) => {
+  try {
+    await campaign.save();
+  } catch (err) {
+    if (err.name !== "VersionError") throw err;
+    throw new AppError("Chiến dịch vừa được cập nhật. Vui lòng tải lại.", "CAMPAIGN_CHANGED", 409);
+  }
 };
 
 const present = (campaign) => {
@@ -153,49 +188,24 @@ const present = (campaign) => {
   const campaignData = { ...source };
   delete campaignData.priorityPolicyHistory;
   delete campaignData.fundingReconciledBy;
-  const funded = toNum(campaign.fundedAmount);
-  const refunded = toNum(campaign.refundedAmount || 0);
-  const approvedPendingRefund = toNum(campaign.approvedPendingRefund || 0);
-  const allocated = toNum(campaign.allocatedAmount);
-  const used = toNum(campaign.usedAmount || 0);
-  const target = toNum(campaign.targetBudget);
-  const pending = toNum(campaign.pendingFund || 0);
-  const awardAmountPerStudent = toNum(campaign.awardAmountPerStudent);
-
-  // Pillar 1: netEligibleFund = confirmed - refunded - approvedPendingRefund
-  // availableFund = netEligibleFund - allocatedAmount (used is a subset of allocated)
-  const netEligibleFund = Math.max(0, funded - refunded - approvedPendingRefund);
-  const availableFund = Math.max(0, netEligibleFund - allocated);
-  const standardSlotValue = awardAmountPerStudent;
-  const standardSlotsAvailable = standardSlotValue > 0 ? Math.floor(availableFund / standardSlotValue) : 0;
-  const calculatedSlots = standardSlotValue > 0 ? Math.floor(netEligibleFund / standardSlotValue) : 0;
-  const projectedSlots = campaign.allowSlotExpansion
-    ? calculatedSlots
-    : Math.min(calculatedSlots, campaign.expectedSlots || calculatedSlots);
-  const unallocatedRemainder = Math.max(0, netEligibleFund - ((campaign.officialSlotCount ?? projectedSlots) * standardSlotValue));
-  const subslotRemainder = standardSlotValue > 0 ? netEligibleFund % standardSlotValue : 0;
+  const budget = calculateCampaignBudget(campaign);
+  const funded = budget.fundedAmount;
+  const target = budget.targetBudget;
+  const decimals = budget.toDecimals();
 
   return {
     ...campaignData,
+    coverImageUrl: storage.getCampaignCoverUrl(campaign.coverImagePath),
     verificationWorkflow:
       campaign.verificationWorkflow === "LEGACY_DIRECT"
         ? "LEGACY_DIRECT"
         : "ORGANIZATION_BASED",
-    receivedFund: toDec(funded),
-    confirmedFund: toDec(funded),
-    pendingFund: toDec(pending),
-    refundedFund: toDec(refunded),
-    approvedPendingRefund: toDec(approvedPendingRefund),
-    netEligibleFund: toDec(netEligibleFund),
-    allocatedAmount: toDec(allocated),
-    usedAmount: toDec(used),
-    availableFund: toDec(availableFund), // quỹ còn có thể cấp học bổng mới
-    standardSlotValue,
-    standardSlotsAvailable,
-    projectedSlots,
-    unallocatedRemainder: toDec(unallocatedRemainder),
-    subslotRemainder: toDec(subslotRemainder),
+    ...decimals,
+    standardSlotValue: budget.awardAmountPerStudent,
+    standardSlotsAvailable: budget.maxSlotsByAvailableFund,
+    projectedSlots: budget.policyCappedSlots,
     officialSlotCount: campaign.officialSlotCount ?? null,
+    effectiveOfficialSlots: budget.effectiveOfficialSlots,
     officialEligibleFunding: campaign.officialEligibleFunding ?? null,
     fundingReconciledAt: campaign.fundingReconciledAt ?? null,
     allowSlotExpansion: campaign.allowSlotExpansion ?? false,
@@ -216,9 +226,9 @@ const present = (campaign) => {
   };
 };
 
-const getCampaignOrThrow = async (campaignId) => {
+const getCampaignOrThrow = async (campaignId, session = null) => {
   if (!mongoose.isValidObjectId(campaignId)) throw campaignNotFound();
-  const campaign = await ScholarshipCampaign.findOne({ _id: campaignId, ...NOT_DELETED });
+  const campaign = await ScholarshipCampaign.findOne({ _id: campaignId, ...NOT_DELETED }).session(session);
   if (!campaign) throw campaignNotFound();
   return campaign;
 };
@@ -304,10 +314,24 @@ const parsePriorityCriteria = (raw) => {
 
 const applyInput = async (campaign, body, actorId = null) => {
   if (body.verificationWorkflow !== undefined) {
-    if (!["LEGACY_DIRECT", "ORGANIZATION_BASED"].includes(body.verificationWorkflow)) {
-      throw validationError("verificationWorkflow must be LEGACY_DIRECT or ORGANIZATION_BASED");
+    if (body.verificationWorkflow !== campaign.verificationWorkflow) {
+      throw new AppError("Quy trình của chiến dịch đã được xác định và không thể chuyển đổi.", "CAMPAIGN_WORKFLOW_LOCKED", 409);
     }
-    campaign.verificationWorkflow = body.verificationWorkflow;
+  }
+  const nominationWorkflow = campaign.verificationWorkflow !== "LEGACY_DIRECT";
+  const scheduleChanged = DATE_FIELDS.some((field) => field !== "resultPublicationDate" && body[field] !== undefined);
+  if (nominationWorkflow && (campaign.isNew || scheduleChanged || body.timelineMode !== undefined)) {
+    if (body.timelineMode !== undefined && body.timelineMode !== "SEQUENTIAL") {
+      throw validationError("Chiến dịch nhà trường đề cử phải gây quỹ xong trước khi nhận đề cử.");
+    }
+    campaign.timelineMode = "SEQUENTIAL";
+  }
+  if (nominationWorkflow && LEGACY_POLICY_FIELDS.some((field) => body[field] !== undefined)) {
+    throw new AppError("Chiến dịch nhà trường đề cử không sử dụng cấu hình xét hồ sơ V3.", "CAMPAIGN_LEGACY_POLICY_DISABLED", 409);
+  }
+  if (body.coverImagePath !== undefined) {
+    if (body.coverImagePath !== null) await storage.assertCampaignCover(body.coverImagePath);
+    campaign.coverImagePath = body.coverImagePath;
   }
   if (body.title !== undefined) {
     if (isBlank(body.title)) throw validationError("title must not be empty");
@@ -320,9 +344,15 @@ const applyInput = async (campaign, body, actorId = null) => {
   if (body.awardAmountPerStudent !== undefined) {
     campaign.awardAmountPerStudent = toDec(parseAmount(body.awardAmountPerStudent, "awardAmountPerStudent"));
   }
-  if (body.expectedSlots !== undefined) {
-    const slots = Number(body.expectedSlots);
-    if (!Number.isInteger(slots) || slots < 1) throw validationError("expectedSlots must be an integer >= 1");
+  // Planned slots are derived from the campaign goal and award value. Never trust
+  // the client supplied value, and preserve published/historical campaign plans.
+  if (campaign.isNew || campaign.status === "DRAFT") {
+    const budget = toNum(campaign.targetBudget);
+    const award = toNum(campaign.awardAmountPerStudent);
+    if (!Number.isSafeInteger(budget) || budget <= 0) throw validationError("targetBudget must be a positive integer");
+    if (!Number.isSafeInteger(award) || award <= 0) throw validationError("awardAmountPerStudent must be a positive integer");
+    const slots = Math.floor(budget / award);
+    if (slots < 1) throw validationError("targetBudget must be sufficient for at least one scholarship slot");
     campaign.expectedSlots = slots;
   }
   if (body.allowSlotExpansion !== undefined) {
@@ -389,10 +419,11 @@ const applyInput = async (campaign, body, actorId = null) => {
     (field) => campaign[field] === undefined || campaign[field] === null
   );
   if (missing.length) throw validationError("Missing required fields", { missing });
-  if (toNum(campaign.awardAmountPerStudent) * campaign.expectedSlots > toNum(campaign.targetBudget)) {
-    throw validationError("awardAmountPerStudent x expectedSlots must not exceed targetBudget");
+  if (!Number.isInteger(campaign.expectedSlots) || campaign.expectedSlots < 1 ||
+      campaign.expectedSlots !== Math.floor(toNum(campaign.targetBudget) / toNum(campaign.awardAmountPerStudent))) {
+    throw validationError("expectedSlots must equal floor(targetBudget / awardAmountPerStudent)");
   }
-  validateCampaignSchedule(campaign);
+  validateCampaignSchedule(campaign, nominationWorkflow);
 };
 
 // ---------- Public ----------
@@ -436,7 +467,7 @@ const withDetail = async (campaign) => {
     contributions,
     pendingContributions,
     unverifiedContributions,
-    approvedPendingRefundCases,
+    donationRefunds,
     publishedReport,
   ] = await Promise.all([
     Category.find({ _id: { $in: scope.categoryIds || [] } }).select("name").lean(),
@@ -463,25 +494,7 @@ const withDetail = async (campaign) => {
       orderCode: null,
       paymentReference: null,
     }),
-    RefundCase.aggregate([
-      {
-        $match: {
-          relatedContributionId: { $ne: null },
-          status: { $in: ["APPROVED", "PENDING_BANK_TRANSFER", "AWAITING_BANK_VERIFICATION"] },
-        },
-      },
-      {
-        $lookup: {
-          from: "sponsorcontributions",
-          localField: "relatedContributionId",
-          foreignField: "_id",
-          as: "contrib",
-        },
-      },
-      { $unwind: "$contrib" },
-      { $match: { "contrib.campaignId": campaign._id } },
-      { $group: { _id: null, total: { $sum: { $ifNull: ["$approvedAmount", "$eligibleAmount"] } } } },
-    ]),
+    getCampaignPendingDonationRefunds(campaign._id),
     CampaignTransparencyReport.exists({
       campaignId: campaign._id,
       status: "PUBLISHED",
@@ -489,9 +502,8 @@ const withDetail = async (campaign) => {
     }),
   ]);
   const pendingTotal = pendingContributions[0]?.total ? toNum(pendingContributions[0].total) : 0;
-  const approvedPendingRefundTotal = approvedPendingRefundCases[0]?.total ? toNum(approvedPendingRefundCases[0].total) : 0;
   return {
-    ...present({ ...campaign, pendingFund: pendingTotal, approvedPendingRefund: approvedPendingRefundTotal }),
+    ...present({ ...campaign, pendingFund: pendingTotal, approvedPendingRefund: donationRefunds.approvedPendingRefund }),
     isReportPublished: Boolean(publishedReport),
     scopeDetail: { categories, subjects, courses },
     awardedScholarshipCount: scholarshipCount,
@@ -684,6 +696,8 @@ const createCampaign = async (adminId, body) => {
     createdBy: adminId,
     status: "DRAFT",
     verificationWorkflow: "ORGANIZATION_BASED",
+    timelineMode: "SEQUENTIAL",
+    scope: { categoryIds: [], subjectIds: [], courseIds: [] },
   });
   await applyInput(campaign, body, adminId);
   await campaign.save();
@@ -739,13 +753,12 @@ const changeStatus = async (adminId, campaignId, from, to, action) => {
     for (const f of requiredPublishDates) {
       if (!campaign[f]) missing.push(f);
     }
-    if (!campaign.eligibilityCriteria || String(campaign.eligibilityCriteria).trim().length === 0) {
-      missing.push("eligibilityCriteria");
-    }
     if (missing.length) {
       throw validationError("Cần hoàn thiện đầy đủ các mục cấu hình bắt buộc trước khi kích hoạt chiến dịch", { missing });
     }
-    validateCampaignSchedule(campaign);
+    validateCampaignSchedule(campaign, campaign.verificationWorkflow !== "LEGACY_DIRECT");
+    if (campaign.verificationWorkflow !== "LEGACY_DIRECT") campaign.timelineMode = "SEQUENTIAL";
+    if (campaign.isNew && !campaign.entitlementValidityDays) campaign.entitlementValidityDays = 180;
     if (campaign.resultPublicationDate && campaign.applicationEnd && campaign.resultPublicationDate < campaign.applicationEnd) {
       throw validationError("resultPublicationDate must be on or after applicationEnd");
     }
@@ -985,6 +998,7 @@ const resumeFunding = async (adminId, campaignId, body = {}) => {
     }
     throw new AppError("Chỉ có thể mở lại gây quỹ khi chiến dịch đang hoạt động", "INVALID_CAMPAIGN_STATUS", 409);
   }
+  await guardSchoolFundingReopen(campaign);
   const now = new Date();
   if (body.newFundingEnd) {
     const newEnd = parseDate(body.newFundingEnd, "newFundingEnd");
@@ -994,7 +1008,7 @@ const resumeFunding = async (adminId, campaignId, body = {}) => {
     if (campaign.fundingStart && newEnd <= campaign.fundingStart) {
       throw validationError("Thời hạn gây quỹ mới phải sau ngày bắt đầu gây quỹ");
     }
-    if (campaign.timelineMode === "SEQUENTIAL" && campaign.applicationStart) {
+    if ((campaign.timelineMode === "SEQUENTIAL" || campaign.verificationWorkflow !== "LEGACY_DIRECT") && campaign.applicationStart) {
       if (newEnd.getTime() >= campaign.applicationStart.getTime()) {
         throw validationError("Thời hạn gây quỹ mới phải trước ngày bắt đầu nhận hồ sơ");
       }
@@ -1034,7 +1048,7 @@ const resumeFunding = async (adminId, campaignId, body = {}) => {
     previousState: before,
     newState: { isFundingPaused: false, fundingClosed: false, fundingEnd: campaign.fundingEnd },
   });
-  await campaign.save();
+  await saveFundingLifecycle(campaign);
 
   await audit({
     actorAdminId: adminId,
@@ -1126,6 +1140,9 @@ const resumeApplications = async (adminId, campaignId, body = {}) => {
     throw new AppError("Chỉ có thể mở lại tiếp nhận hồ sơ trên chiến dịch đã phát hành", "INVALID_CAMPAIGN_STATUS", 409);
   }
   const now = new Date();
+  if (campaign.verificationWorkflow !== "LEGACY_DIRECT" && !isCampaignFundingEnded(campaign, now)) {
+    throw new AppError("Chá»‰ Ä‘Æ°á»£c má»Ÿ nháº­n Ä‘á» cá»­ sau khi káº¿t thÃºc gÃ¢y quá»¹.", "FUNDING_NOT_ENDED", 409);
+  }
   if (body.newApplicationEnd) {
     const newEnd = parseDate(body.newApplicationEnd, "newApplicationEnd");
     if (newEnd <= now) {
@@ -1155,6 +1172,7 @@ const resumeApplications = async (adminId, campaignId, body = {}) => {
   campaign.applicationPauseReason = null;
   campaign.applicationClosed = false;
   campaign.applicationClosedAt = null;
+  validateCampaignSchedule(campaign, campaign.verificationWorkflow !== "LEGACY_DIRECT");
   campaign.updatedBy = adminId;
   if (!campaign.lifecycleHistory) campaign.lifecycleHistory = [];
   campaign.lifecycleHistory.push({
@@ -1263,6 +1281,7 @@ const reopenCampaign = async (adminId, campaignId, body = {}) => {
   if (campaign.status !== "CLOSED") {
     throw new AppError("Chỉ có thể khôi phục chiến dịch đang ở trạng thái CLOSED", "INVALID_CAMPAIGN_STATUS", 409);
   }
+  if (body.newFundingEnd || body.reopenFunding) await guardSchoolFundingReopen(campaign);
 
   // Nếu chiến dịch đã hoàn tất đối soát tài chính chính thức, cần xác nhận rõ ràng
   if (campaign.fundingReconciledAt && !body.confirmReopenReconciled) {
@@ -1300,6 +1319,11 @@ const reopenCampaign = async (adminId, campaignId, body = {}) => {
     campaign.fundingClosedAt = null;
   }
 
+  if (campaign.verificationWorkflow !== "LEGACY_DIRECT" &&
+      (body.newApplicationEnd || body.reopenApplications) && !isCampaignFundingEnded(campaign, now)) {
+    throw new AppError("Chỉ được mở nhận đề cử sau khi kết thúc gây quỹ.", "FUNDING_NOT_ENDED", 409);
+  }
+
   // Cập nhật ngày kết thúc nhận hồ sơ nếu được truyền vào
   if (body.newApplicationEnd) {
     const newEnd = parseDate(body.newApplicationEnd, "newApplicationEnd");
@@ -1315,7 +1339,7 @@ const reopenCampaign = async (adminId, campaignId, body = {}) => {
     campaign.applicationClosedAt = null;
   }
 
-  validateCampaignSchedule(campaign);
+  validateCampaignSchedule(campaign, campaign.verificationWorkflow !== "LEGACY_DIRECT");
 
   campaign.status = "OPEN_FOR_FUNDING";
   campaign.updatedBy = adminId;
@@ -1335,7 +1359,7 @@ const reopenCampaign = async (adminId, campaignId, body = {}) => {
     },
   });
 
-  await campaign.save();
+  await saveFundingLifecycle(campaign);
 
   await audit({
     actorAdminId: adminId,
@@ -1363,7 +1387,7 @@ const reconcileCampaignFunding = async (adminId, campaignId, body = {}) => {
   let reconciliation;
   try {
     await session.withTransaction(async () => {
-      const campaign = await getCampaignOrThrow(campaignId);
+      const campaign = await getCampaignOrThrow(campaignId, session);
       if (campaign.status !== "OPEN_FOR_FUNDING" && campaign.status !== "CLOSED") {
         throw new AppError("Only a published campaign can be reconciled", "INVALID_CAMPAIGN_STATUS", 409);
       }
@@ -1436,29 +1460,14 @@ const reconcileCampaignFunding = async (adminId, campaignId, body = {}) => {
         .sort({ reconciledAt: -1 })
         .session(session);
 
-      const approvedPendingRefundCases = await RefundCase.aggregate([
-        {
-          $match: {
-            relatedContributionId: { $ne: null },
-            status: { $in: ["APPROVED", "PENDING_BANK_TRANSFER", "AWAITING_BANK_VERIFICATION"] },
-          },
-        },
-        {
-          $lookup: {
-            from: "sponsorcontributions",
-            localField: "relatedContributionId",
-            foreignField: "_id",
-            as: "contrib",
-          },
-        },
-        { $unwind: "$contrib" },
-        { $match: { "contrib.campaignId": campaign._id } },
-        { $group: { _id: null, total: { $sum: { $ifNull: ["$approvedAmount", "$eligibleAmount"] } } } },
-      ]).session(session);
-
-      const approvedRefundPendingTotal = Math.max(0, toNum(approvedPendingRefundCases[0]?.total || 0));
+      const pendingRefunds = await getCampaignPendingDonationRefunds(campaign._id, session);
       const completedContribNet = Math.max(0, toNum(eligibleRows[0]?.total || 0));
-      const eligible = Math.max(0, completedContribNet - approvedRefundPendingTotal);
+      const fundedAmount = toDec(completedContribNet + toNum(campaign.refundedAmount || 0));
+      const budget = calculateCampaignBudget(
+        { ...campaign.toObject(), fundedAmount, officialSlotCount: null },
+        pendingRefunds
+      );
+      const eligible = budget.netEligibleFund;
       const pending = Math.max(0, toNum(pendingRows[0]?.total || 0));
       if (pending > 0) {
         throw new AppError(
@@ -1467,16 +1476,11 @@ const reconcileCampaignFunding = async (adminId, campaignId, body = {}) => {
           409
         );
       }
-      const perStudent = toNum(campaign.awardAmountPerStudent);
-      if (!(perStudent > 0)) throw validationError("awardAmountPerStudent must be greater than zero");
-      const computedSlots = Math.floor(eligible / perStudent);
-      const officialSlots = campaign.allowSlotExpansion
-        ? computedSlots
-        : Math.min(computedSlots, campaign.expectedSlots);
+      if (!(budget.awardAmountPerStudent > 0)) throw validationError("awardAmountPerStudent must be greater than zero");
+      const officialSlots = budget.policyCappedSlots;
       if (officialSlots < issuedCount) {
         throw new AppError("Reconciled funding does not cover scholarships already issued", "RECONCILIATION_BELOW_ISSUED_AWARDS", 409);
       }
-      const remainder = Math.max(0, eligible - officialSlots * perStudent);
       const now = new Date();
       [reconciliation] = await ScholarshipFundingReconciliation.create(
         [{
@@ -1484,10 +1488,10 @@ const reconcileCampaignFunding = async (adminId, campaignId, body = {}) => {
           reconciledBy: adminId,
           eligibleFunding: toDec(eligible),
           refundedFunding: toDec(Math.max(0, toNum(campaign.refundedAmount || 0))),
-          approvedRefundFunding: toDec(approvedRefundPendingTotal),
+          approvedRefundFunding: toDec(budget.approvedPendingRefund),
           pendingFunding: toDec(pending),
           officialSlots,
-          unusedRemainder: toDec(remainder),
+          unusedRemainder: toDec(budget.unallocatedRemainder),
           eligibleContributionCount: eligibleCount,
           reason,
           supersedesId: previous?._id || null,
@@ -1505,7 +1509,7 @@ const reconcileCampaignFunding = async (adminId, campaignId, body = {}) => {
       campaign.officialSlotCount = officialSlots;
       campaign.fundingReconciledAt = now;
       campaign.fundingReconciledBy = adminId;
-      campaign.fundedAmount = toDec(eligible + toNum(campaign.refundedAmount || 0));
+      campaign.fundedAmount = fundedAmount;
       await campaign.save({ session });
       await audit({
         actorAdminId: adminId,
@@ -1548,6 +1552,9 @@ const getCampaignChecklist = async (campaignId, viewerRole) => {
 
 const updateCampaignChecklist = async (adminId, campaignId, body) => {
   const campaign = await getCampaignOrThrow(campaignId);
+  if (campaign.verificationWorkflow !== "LEGACY_DIRECT") {
+    throw new AppError("Chiến dịch nhà trường đề cử không dùng danh mục hồ sơ tự ứng tuyển.", "CAMPAIGN_LEGACY_POLICY_DISABLED", 409);
+  }
   if (campaign.status === "CLOSED") {
     throw new AppError("A closed campaign cannot be updated", "CAMPAIGN_CLOSED", 409);
   }
@@ -1589,6 +1596,9 @@ const updateCampaignChecklist = async (adminId, campaignId, body) => {
 
 const updateCampaignPriorityPolicy = async (adminId, campaignId, body = {}) => {
   const campaign = await getCampaignOrThrow(campaignId);
+  if (campaign.verificationWorkflow !== "LEGACY_DIRECT") {
+    throw new AppError("Chiến dịch nhà trường đề cử không dùng chính sách điểm V3.", "CAMPAIGN_LEGACY_POLICY_DISABLED", 409);
+  }
   if (campaign.status === "CLOSED") {
     throw new AppError("Không thể cập nhật chính sách điểm của chiến dịch đã đóng", "CAMPAIGN_CLOSED", 409);
   }

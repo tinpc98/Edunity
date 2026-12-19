@@ -38,7 +38,7 @@ export default function VerifierMembersPage() {
         <Result
           status="403"
           title="Không có quyền truy cập"
-          subTitle="Theo quy định phân quyền của Edunity, chỉ Trưởng nhóm xác minh mới có quyền xem danh sách nhân sự đơn vị."
+          subTitle="Theo quy định phân quyền của Edunity, chỉ Người phụ trách nhà trường mới có quyền xem danh sách nhân sự đơn vị."
         />
       </div>
     );

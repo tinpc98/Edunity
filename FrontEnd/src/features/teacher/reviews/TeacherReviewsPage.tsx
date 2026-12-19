@@ -10,6 +10,7 @@ import {
   Tag,
   Row,
   Col,
+  Select,
 } from "antd";
 import {
   StarFilled,
@@ -20,6 +21,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "../../../stores/auth.store";
 import { reviewService, reviewKeys } from "../../../services/review.service";
+import { classService, classKeys } from "../../../services/class.service";
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -28,12 +30,19 @@ export const TeacherReviewsPage: React.FC = () => {
   const teacherId = user?.userId || (user as any)?.id;
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
+  const [classId, setClassId] = useState<string>();
+  const [rating, setRating] = useState<number>();
+  const { data: classData } = useQuery({
+    queryKey: classKeys.teacherList({ pageSize: 100 }),
+    queryFn: () => classService.listMyClasses({ pageSize: 100 }),
+    enabled: Boolean(teacherId),
+  });
 
   // Fetch reviews for current teacher
   const { data, isLoading } = useQuery({
-    queryKey: reviewKeys.byTeacher(teacherId || "", { page, pageSize }),
+    queryKey: reviewKeys.byTeacher(teacherId || "", { page, pageSize, classId, rating }),
     queryFn: () =>
-      reviewService.getTeacherReviews(teacherId || "", { page, pageSize }),
+      reviewService.getTeacherReviews(teacherId || "", { page, pageSize, classId, rating }),
     enabled: Boolean(teacherId),
   });
 
@@ -95,7 +104,7 @@ export const TeacherReviewsPage: React.FC = () => {
                   {ratingCount}
                 </div>
                 <Text type="secondary" className="text-xs mt-1 block">
-                  Từ các học viên đã hoàn thành khóa
+                  Từ học sinh và phụ huynh
                 </Text>
               </div>
             </div>
@@ -103,12 +112,45 @@ export const TeacherReviewsPage: React.FC = () => {
         </Col>
       </Row>
 
+      <Card className="mb-6 rounded-2xl border-slate-200/80 shadow-2xs" size="small">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          {[1, 2, 3, 4, 5].map((stars) => (
+            <div key={stars} className="rounded-xl bg-slate-50 px-3 py-2 text-center">
+              <div className="text-xs text-slate-500">{stars} sao</div>
+              <div className="text-lg font-bold text-slate-800">{data?.ratingDistribution?.[stars as 1 | 2 | 3 | 4 | 5] ?? 0}</div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {([
+            ["teachingQuality", "Chất lượng giảng dạy"],
+            ["teachingMethod", "Phương pháp truyền đạt"],
+            ["attitudeSupport", "Thái độ và hỗ trợ"],
+            ["overallSatisfaction", "Hài lòng chung"],
+          ] as const).map(([key, label]) => (
+            <div key={key} className="rounded-xl border border-slate-100 p-3">
+              <Text type="secondary" className="text-xs">{label}</Text>
+              <div className="mt-1 flex items-center gap-2"><strong>{data?.criterionAverages?.[key]?.toFixed(2) ?? "0.00"}</strong><Rate disabled allowHalf value={data?.criterionAverages?.[key] ?? 0} className="text-amber-400 text-xs" /></div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 text-xs text-slate-500">
+          {data?.reviewerCounts?.STUDENT ?? 0} đánh giá từ học sinh · {data?.reviewerCounts?.PARENT ?? 0} từ phụ huynh
+        </div>
+      </Card>
+
       {/* Reviews List */}
       <Card className="rounded-2xl border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-bold text-slate-800 text-base">
             Danh sách nhận xét ({total})
           </h3>
+          <div className="flex gap-2">
+            <Select allowClear value={classId} placeholder="Tất cả lớp" className="min-w-44" onChange={(value) => { setClassId(value); setPage(1); }}
+              options={(classData?.items ?? []).map((item) => ({ value: item.id, label: item.className }))} />
+            <Select allowClear value={rating} placeholder="Tất cả mức sao" className="min-w-36" onChange={(value) => { setRating(value); setPage(1); }}
+              options={[1, 2, 3, 4, 5].map((value) => ({ value, label: `${value} sao` }))} />
+          </div>
         </div>
 
         {isLoading ? (
@@ -137,7 +179,7 @@ export const TeacherReviewsPage: React.FC = () => {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-sm text-slate-800">
-                          {review.student.fullName || "Học viên"}
+                          {review.reviewerRole === "PARENT" ? "Phụ huynh" : "Học sinh"}
                         </span>
                         {review.className && (
                           <Tag

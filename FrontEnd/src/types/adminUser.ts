@@ -1,4 +1,5 @@
-export type UserRole = "STUDENT" | "TEACHER" | "SPONSOR" | "ADMIN";
+export type { UserRole } from "./auth";
+import type { UserRole } from "./auth";
 
 export type UserStatus = "ACTIVE" | "PENDING" | "SUSPENDED" | "BANNED";
 

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { LOGO_URL } from "../../data/homeData";
+import BrandLogo from "../branding/BrandLogo";
 import { PhoneOutlined, MailOutlined, FacebookOutlined, YoutubeOutlined, ShareAltOutlined } from "@ant-design/icons";
 import { ROUTES } from "../../routes/routePaths";
 
@@ -11,8 +11,7 @@ export default function Footer() {
           {/* Col 1: Brand Info */}
           <div className="space-y-4 sm:col-span-2 lg:col-span-1">
             <div className="flex items-center gap-2.5">
-              <img src={LOGO_URL} alt="Edunity" className="h-8 w-auto" />
-              <span className="text-xl font-black text-[#163B40]">Edunity</span>
+              <BrandLogo className="w-36 h-auto" />
             </div>
             <p className="text-xs text-[#64748B] leading-relaxed">
               Nền tảng học trực tuyến tương tác hai chiều hàng đầu, kết nối hàng nghìn giáo viên xuất sắc với học sinh trên toàn quốc.

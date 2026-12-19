@@ -486,7 +486,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
         service.inviteMember(adminUser._id, inviteOrg._id, {
           email: studentUser.email,
           fullName: "Student Impersonator",
-          memberRole: "STAFF",
+          memberRole: "MANAGER",
         })
       ).rejects.toThrow(/đã được sử dụng cho vai trò khác/i);
     });
@@ -501,14 +501,14 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const invite1 = await service.inviteMember(adminUser._id, inviteOrg._id, {
         email: "dual.verifier@gov.vn",
         fullName: "Dual Member",
-        memberRole: "STAFF",
+        memberRole: "MANAGER",
       });
 
       await expect(
         service.inviteMember(adminUser._id, resOther.organization._id, {
           email: "dual.verifier@gov.vn",
           fullName: "Dual Member",
-          memberRole: "STAFF",
+          memberRole: "MANAGER",
         })
       ).rejects.toThrow(/đã thuộc tổ chức xác minh/i);
     });
@@ -517,7 +517,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const invite = await service.inviteMember(adminUser._id, inviteOrg._id, {
         email: "resend.test@tandinh.gov.vn",
         fullName: "Cán Bộ Resend",
-        memberRole: "STAFF",
+        memberRole: "MANAGER",
       });
       const oldToken = invite.invitationToken;
 
@@ -548,7 +548,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       // 1. Cannot demote to STAFF
       await expect(
         service.updateMemberRole(adminUser._id, inviteOrg._id, invite.member.id, "STAFF")
-      ).rejects.toThrow(/không thể hạ cấp/i);
+      ).rejects.toMatchObject({ code: "VERIFIER_STAFF_RETIRED" });
 
       // 2. Cannot suspend sole manager
       await expect(
@@ -591,14 +591,9 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       managerA = await User.findOne({ email: "manager.a@test.local" });
       managerAToken = authHeader(managerA);
 
-      // Staff A
-      const invSA = await service.inviteMember(adminUser._id, orgA._id, {
-        email: "staff.a@test.local",
-        fullName: "Staff A",
-        memberRole: "STAFF",
-      });
-      await service.acceptInvitation(invSA.invitationToken, { password: "PasswordA@123" });
-      staffA = await User.findOne({ email: "staff.a@test.local" });
+      // Historical STAFF predates the retirement of the role.
+      staffA = await User.create({ email: "staff.a@test.local", role: "VERIFIER", status: "ACTIVE", passwordHash: "fixture" });
+      await VerificationOrganizationMember.create({ organizationId: orgA._id, userId: staffA._id, memberRole: "STAFF", status: "ACTIVE" });
       staffAToken = authHeader(staffA);
 
       await service.activateOrganization(adminUser._id, orgA._id);
@@ -708,7 +703,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
     });
 
     test("E.10: Verifier can view their own organization via /api/verifier/organization (HTTP 200)", async () => {
-      const res = await request(app).get("/api/verifier/organization").set(staffAToken);
+      const res = await request(app).get("/api/verifier/organization").set(managerAToken);
       expect(res.status).toBe(200);
       expect(res.body.data.name).toBe("Tổ Chức A");
     });
@@ -726,7 +721,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
     test("E.12: Verifier STAFF cannot view internal members roster (HTTP 403)", async () => {
       const res = await request(app).get("/api/verifier/organization/members").set(staffAToken);
       expect(res.status).toBe(403);
-      expect(res.body.message).toMatch(/Chỉ Trưởng nhóm xác minh/i);
+      expect(res.body.code).toBe("VERIFIER_STAFF_RETIRED");
     });
 
     test("E.13: Verifier MANAGER CANNOT invite members (Only ADMIN is authorized) (HTTP 404 / 403)", async () => {
@@ -742,7 +737,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       expect([403, 404]).toContain(res.status);
     });
 
-    test("E.14: Admin CAN invite new members into an organization (HTTP 201)", async () => {
+    test("E.14: Admin cannot create a new STAFF invitation (HTTP 400)", async () => {
       const res = await request(app)
         .post(`/api/admin/verification-organizations/${orgA._id}/members/invite`)
         .set(adminToken)
@@ -752,9 +747,9 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
           position: "Cán bộ địa bàn",
           memberRole: "STAFF",
         });
-      expect(res.status).toBe(201);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.member.email).toBe("legit.staff.a@test.local");
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("VERIFIER_STAFF_RETIRED");
+      expect(await User.exists({ email: "legit.staff.a@test.local" })).toBeNull();
     });
 
     test("E.15: Verifier STAFF cannot update roles or suspend members (HTTP 403 / 404)", async () => {
@@ -789,7 +784,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
         .set(adminToken)
         .send({ memberRole: "STAFF" });
       expect(resDemote.status).toBe(400);
-      expect(resDemote.body.message).toMatch(/không thể hạ cấp/i);
+      expect(resDemote.body.code).toBe("VERIFIER_STAFF_RETIRED");
     });
 
     test("E.18: When an organization is SUSPENDED, verifier GET operations return 401 or 403 (No data leak)", async () => {
@@ -826,7 +821,8 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const freshStaff = await User.findById(staffA._id);
       const res = await request(app).get("/api/verifier/organization").set(authHeader(freshStaff));
       expect(res.status).toBe(403);
-      expect(res.body.error).toBe("MEMBER_SUSPENDED");
+      expect(res.body.code).toBe("VERIFIER_STAFF_RETIRED");
+      expect((await VerificationOrganizationMember.findById(staffMemberRecord._id)).status).toBe("SUSPENDED");
     });
 
     test("E.20: Revoked member cannot access protected verifier operations (HTTP 401 or 403)", async () => {
@@ -844,7 +840,8 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const freshStaff = await User.findById(staffA._id);
       const res = await request(app).get("/api/verifier/organization").set(authHeader(freshStaff));
       expect(res.status).toBe(403);
-      expect(res.body.error).toBe("MEMBER_REVOKED");
+      expect(res.body.code).toBe("VERIFIER_STAFF_RETIRED");
+      expect((await VerificationOrganizationMember.findById(staffMemberRecord._id)).status).toBe("REVOKED");
     });
   });
 
@@ -862,7 +859,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const invite = await service.inviteMember(adminUser._id, org.organization._id, {
         email: `concurrent.${Date.now()}@test.local`,
         fullName: "Concurrent Candidate",
-        memberRole: "STAFF",
+        memberRole: "MANAGER",
       });
 
       // Fire 2 simultaneous accept calls
@@ -921,13 +918,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       });
       await service.acceptInvitation(invMgr.invitationToken, { password: "Manager@123" });
 
-      const inv = await service.inviteMember(adminUser._id, verifierOrg.organization._id, {
-        email: "unassigned.verifier@test.local",
-        fullName: "Unassigned Verifier",
-        memberRole: "STAFF",
-      });
-      await service.acceptInvitation(inv.invitationToken, { password: "Unassigned@123" });
-      unassignedVerifier = await User.findOne({ email: "unassigned.verifier@test.local" });
+      unassignedVerifier = await User.findOne({ email: "org.manager@test.local" });
       unassignedToken = authHeader(unassignedVerifier);
 
       await service.activateOrganization(adminUser._id, verifierOrg.organization._id);
@@ -982,7 +973,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const inv = await service.inviteMember(adminUser._id, org1._id, {
         email: "suspended.member@test.local",
         fullName: "Suspended Member",
-        memberRole: "STAFF",
+        memberRole: "MANAGER",
       });
       await service.acceptInvitation(inv.invitationToken, { password: "Password@123" });
 
@@ -997,7 +988,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
         service.inviteMember(adminUser._id, org2._id, {
           email: "suspended.member@test.local",
           fullName: "Suspended Member",
-          memberRole: "STAFF",
+          memberRole: "MANAGER",
         })
       ).rejects.toThrow(/thuộc tổ chức xác minh/i);
     });
@@ -1012,7 +1003,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const inv = await service.inviteMember(adminUser._id, org._id, {
         email: "revoked.reinvite@test.local",
         fullName: "Revoked Reinvite Member",
-        memberRole: "STAFF",
+        memberRole: "MANAGER",
       });
       await service.acceptInvitation(inv.invitationToken, { password: "Password@123" });
 
@@ -1153,12 +1144,12 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
         service.inviteMember(adminUser._id, org1._id, {
           email: targetEmail,
           fullName: "Concurrent User",
-          memberRole: "STAFF",
+          memberRole: "MANAGER",
         }),
         service.inviteMember(adminUser._id, org2._id, {
           email: targetEmail,
           fullName: "Concurrent User",
-          memberRole: "STAFF",
+          memberRole: "MANAGER",
         }),
       ]);
 
@@ -1196,7 +1187,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       expect(failures.length).toBe(1);
     });
 
-    test("H.7: Concurrency: Concurrent demotion of last two managers protected by post-check", async () => {
+    test("H.7: Concurrency: Concurrent invitations can create exactly one active MANAGER", async () => {
       const { organization: org } = await service.createOrganization(adminUser._id, {
         name: "Two Managers Org",
         type: "LOCAL_AUTHORITY",
@@ -1205,39 +1196,20 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       await service.addScope(adminUser._id, org._id, { scopeType: "MANUAL_ONLY" });
       await service.verifyQualification(adminUser._id, org._id, { qualificationBasis: "Legal" });
 
-      const inv1 = await service.inviteMember(adminUser._id, org._id, {
-        email: "mgr1@test.local",
-        fullName: "Manager 1",
-        memberRole: "MANAGER",
-      });
-      await service.acceptInvitation(inv1.invitationToken, { password: "Password@123" });
-
-      const inv2 = await service.inviteMember(adminUser._id, org._id, {
-        email: "mgr2@test.local",
-        fullName: "Manager 2",
-        memberRole: "MANAGER",
-      });
-      await service.acceptInvitation(inv2.invitationToken, { password: "Password@123" });
-
+      const invites = await Promise.allSettled(["mgr1", "mgr2"].map((name) =>
+        service.inviteMember(adminUser._id, org._id, { email: name + "@test.local", fullName: name, memberRole: "MANAGER" })
+      ));
+      const successful = invites.filter((entry) => entry.status === "fulfilled");
+      expect(successful).toHaveLength(1);
+      await service.acceptInvitation(successful[0].value.invitationToken, { password: "Password@123" });
       await service.activateOrganization(adminUser._id, org._id);
-
-      const m1 = await VerificationOrganizationMember.findOne({ organizationId: org._id, memberRole: "MANAGER" });
-      const m2 = await VerificationOrganizationMember.findOne({ organizationId: org._id, memberRole: "MANAGER", _id: { $ne: m1._id } });
-
-      // Concurrently demote both managers
-      const [res1, res2] = await Promise.allSettled([
-        service.updateMemberRole(adminUser._id, org._id, m1._id, "STAFF"),
-        service.updateMemberRole(adminUser._id, org._id, m2._id, "STAFF"),
-      ]);
-
       const remaining = await VerificationOrganizationMember.countDocuments({
         organizationId: org._id,
         memberRole: "MANAGER",
         status: "ACTIVE",
       });
 
-      // At least 1 active manager MUST remain
-      expect(remaining).toBeGreaterThanOrEqual(1);
+      expect(remaining).toBe(1);
     });
 
     test("H.8: Concurrency: Concurrent deactivation of last two scopes in active org protected", async () => {
@@ -1285,7 +1257,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const inv = await service.inviteMember(adminUser._id, org._id, {
         email: "rollback.test@test.local",
         fullName: "Rollback Member",
-        memberRole: "STAFF",
+        memberRole: "MANAGER",
       });
 
       // Mock User.prototype.save to simulate an unexpected error during User update
@@ -1331,7 +1303,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const inv = await service.inviteMember(adminUser._id, org._id, {
         email: "existing.active.user@test.local",
         fullName: "Existing Verifier",
-        memberRole: "STAFF",
+        memberRole: "MANAGER",
       });
 
       // Accepting invitation with a different password
@@ -1363,7 +1335,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
           service.inviteMember(adminUser._id, org._id, {
             email,
             fullName: "Role User",
-            memberRole: "STAFF",
+            memberRole: "MANAGER",
           })
         ).rejects.toThrow(/đã được sử dụng cho vai trò khác/i);
       }
@@ -1379,7 +1351,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const inv = await service.inviteMember(adminUser._id, org._id, {
         email: "revoked.token@test.local",
         fullName: "Revoked Token",
-        memberRole: "STAFF",
+        memberRole: "MANAGER",
       });
 
       const memberRec = await VerificationOrganizationMember.findOne({ organizationId: org._id });
@@ -1400,7 +1372,7 @@ describe("EDUNITY V3 — Verification Organization & Personnel Foundation", () =
       const inv = await service.inviteMember(adminUser._id, org._id, {
         email: "resend.token@test.local",
         fullName: "Resend Token",
-        memberRole: "STAFF",
+        memberRole: "MANAGER",
       });
 
       const memberRec = await VerificationOrganizationMember.findOne({ organizationId: org._id });

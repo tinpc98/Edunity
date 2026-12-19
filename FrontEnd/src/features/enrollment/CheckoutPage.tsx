@@ -39,6 +39,7 @@ import {
 import { FetchError } from "../../api/apiClient";
 import { formatVND, type CreatePaymentResponse } from "../../types/payment";
 import { ROUTES } from "../../routes/routePaths";
+import { useAuthStore } from "../../stores/auth.store";
 
 const { Title, Text } = Typography;
 
@@ -59,10 +60,14 @@ export default function CheckoutPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
+  const user = useAuthStore((state) => state.user);
+  const isParent = user?.role === "PARENT";
+  const isStudent = user?.role === "STUDENT";
+  const canPay = isParent || isStudent;
 
   const [selectedScholarshipId, setSelectedScholarshipId] = useState<string | null>(null);
   const [appliedScholarshipAmount, setAppliedScholarshipAmount] = useState<number>(0);
-  const [intentData, setIntentData] = useState<CreatePaymentResponse | null>(null);
+  const [intent, setIntent] = useState<{ userId?: string; payment: CreatePaymentResponse } | null>(null);
   const [isClientTimerZero, setIsClientTimerZero] = useState<boolean>(false);
   const autoIntentTriggeredRef = useRef<string | null>(null);
 
@@ -74,10 +79,13 @@ export default function CheckoutPage() {
     error: enrollmentError,
     refetch: refetchEnrollment,
   } = useQuery({
-    queryKey: enrollmentKeys.detail(enrollmentId || ""),
+    queryKey: [...enrollmentKeys.detail(enrollmentId || ""), user?.userId],
     queryFn: () => enrollmentService.getEnrollmentById(enrollmentId!),
     enabled: Boolean(enrollmentId),
   });
+  const backToPortal = isParent
+    ? enrollment?.studentId ? ROUTES.PARENT.CHILD_PAYMENTS.replace(":studentId", encodeURIComponent(enrollment.studentId)) : ROUTES.PARENT.PAYMENTS
+    : ROUTES.STUDENT.ENROLLMENTS;
 
   // 2. Fetch Class details
   const { data: classDetail } = useQuery({
@@ -91,7 +99,7 @@ export default function CheckoutPage() {
     queryKey: scholarshipKeys.myList(),
     queryFn: () => scholarshipService.getMyScholarships(),
     enabled: Boolean(
-      enrollment &&
+      isStudent && enrollment &&
         enrollment.enrollmentStatus === "PENDING_PAYMENT" &&
         enrollment.paymentSource === "DIRECT_PAYMENT"
     ),
@@ -135,14 +143,13 @@ export default function CheckoutPage() {
 
   // 4. Create / reuse Unified TUITION Payment Intent mutation
   const createIntentMutation = useMutation({
-    mutationFn: (targetEnrollmentId: string) =>
-      gatewayPaymentService.createPayment(targetEnrollmentId),
-    onSuccess: (res) => {
-      setIntentData(res);
+    mutationFn: async (targetEnrollmentId: string) => ({
+      userId: user?.userId,
+      payment: await gatewayPaymentService.createPayment(targetEnrollmentId),
+    }),
+    onSuccess: (result) => {
+      setIntent(result);
       setIsClientTimerZero(false);
-      if (typeof res.scholarshipAmount === "number" && res.scholarshipAmount > 0) {
-        setAppliedScholarshipAmount(res.scholarshipAmount);
-      }
     },
   });
   const { mutate: createIntent } = createIntentMutation;
@@ -153,23 +160,24 @@ export default function CheckoutPage() {
 
   // Automatically create/retrieve Payment Intent when Enrollment is PENDING_PAYMENT
   useEffect(() => {
-    if (!pendingId || !enrollmentId) return;
+    if (!canPay || !pendingId || !enrollmentId) return;
     if (pendingPaymentSource === "FREE" || pendingPaymentSource === "SCHOLARSHIP") return;
 
     if (pendingHoldExpiry && new Date(pendingHoldExpiry).getTime() <= Date.now()) return;
 
-    const triggerKey = `${pendingId}:${pendingPaymentSource}`;
+    const triggerKey = `${user?.userId}:${pendingId}:${pendingPaymentSource}`;
     if (autoIntentTriggeredRef.current === triggerKey) return;
     autoIntentTriggeredRef.current = triggerKey;
 
     createIntent(pendingId);
-  }, [enrollmentId, pendingId, pendingPaymentSource, pendingHoldExpiry, createIntent]);
+  }, [enrollmentId, pendingId, pendingPaymentSource, pendingHoldExpiry, createIntent, canPay, user?.userId]);
 
   // 5. Apply Scholarship mutation (100% full coverage OR partial MIXED co-pay)
   const applyScholarshipMutation = useMutation({
     mutationFn: (scholarshipId: string) =>
       scholarshipService.payWithScholarship(enrollmentId!, scholarshipId),
     onSuccess: async (res) => {
+      setIntent(null);
       setAppliedScholarshipAmount(res.scholarshipAmount || 0);
       await queryClient.invalidateQueries({ queryKey: enrollmentKeys.all });
       await queryClient.invalidateQueries({ queryKey: scholarshipKeys.all });
@@ -177,13 +185,10 @@ export default function CheckoutPage() {
 
       if (res.enrollmentStatus === "CONFIRMED" || res.remainingDue <= 0) {
         message.success("Áp dụng học bổng 100% thành công! Bạn đã được ghi danh vào lớp.");
-        setIntentData(null);
       } else {
         message.success(
-          `Đã áp dụng học bổng ${formatVND(res.scholarshipAmount)}. Vui lòng quét mã VietQR cho phần đồng chi trả ${formatVND(res.remainingDue)}.`
+          `Đã áp dụng học bổng ${formatVND(res.scholarshipAmount)}. Bạn có thể thanh toán phần còn lại ${formatVND(res.remainingDue)} bằng VietQR.`
         );
-        autoIntentTriggeredRef.current = `${enrollmentId}:MIXED:${Date.now()}`;
-        createIntentMutation.mutate(enrollmentId!);
       }
     },
     onError: (err: any) => {
@@ -192,7 +197,10 @@ export default function CheckoutPage() {
   });
 
   // 6. Poll Payment status every 3s via Unified usePaymentPolling hook
-  const activePaymentId = intentData?.paymentId || null;
+  const activeIntent = canPay && intent?.userId === user?.userId && intent?.payment.enrollmentId === enrollmentId
+    ? intent?.payment ?? null
+    : null;
+  const activePaymentId = activeIntent?.paymentId || null;
   const {
     payment: polledPayment,
     uiState: polledUiState,
@@ -209,21 +217,21 @@ export default function CheckoutPage() {
   const activePayment = useMemo(() => {
     if (polledPayment) {
       return {
-        ...intentData,
+        ...activeIntent,
         ...polledPayment,
-        qrCode: polledPayment.qrCode || intentData?.qrCode || null,
-        checkoutUrl: polledPayment.checkoutUrl || intentData?.checkoutUrl || null,
-        orderCode: polledPayment.orderCode ?? intentData?.orderCode ?? null,
+        qrCode: polledPayment.qrCode || activeIntent?.qrCode || null,
+        checkoutUrl: polledPayment.checkoutUrl || activeIntent?.checkoutUrl || null,
+        orderCode: polledPayment.orderCode ?? activeIntent?.orderCode ?? null,
       };
     }
-    return intentData;
-  }, [intentData, polledPayment]);
+    return activeIntent;
+  }, [activeIntent, polledPayment]);
 
   const effectiveUiState = useMemo(() => {
     if (polledPayment) return polledUiState;
-    if (intentData) return derivePaymentUiState(intentData as any, isClientTimerZero);
+    if (activeIntent) return derivePaymentUiState(activeIntent as any, isClientTimerZero);
     return "PENDING";
-  }, [polledPayment, polledUiState, intentData, isClientTimerZero]);
+  }, [polledPayment, polledUiState, activeIntent, isClientTimerZero]);
 
   // Refresh enrollment & class cache when payment reaches terminal state
   useEffect(() => {
@@ -272,7 +280,7 @@ export default function CheckoutPage() {
             kind="FORBIDDEN"
             purpose="TUITION"
             message="Phiên đăng nhập đã hết hạn"
-            description="Vui lòng đăng nhập tài khoản học viên để truy cập thông tin thanh toán học phí."
+            description="Đăng nhập bằng tài khoản học sinh hoặc phụ huynh đã liên kết để tiếp tục thanh toán."
             onBack={() => navigate(`/login?redirect=${encodeURIComponent(location.pathname)}`)}
             backLabel="Đăng nhập lại"
           />
@@ -287,7 +295,7 @@ export default function CheckoutPage() {
           kind={errorKind}
           purpose="TUITION"
           onRetry={() => refetchEnrollment()}
-          onBack={() => navigate(ROUTES.STUDENT.ENROLLMENTS)}
+          onBack={() => navigate(backToPortal)}
           backLabel="Về danh sách đơn đăng ký"
         />
       </div>
@@ -317,7 +325,8 @@ export default function CheckoutPage() {
             amount: 0,
             tuitionAmount: enrollment.tuitionAmount,
             scholarshipAmount:
-              enrollment.amountPaidViaScholarship ||
+              enrollment.pendingScholarshipAmount ||
+    enrollment.amountPaidViaScholarship ||
               appliedScholarshipAmount ||
               enrollment.tuitionAmount,
             className: classTitle,
@@ -325,9 +334,9 @@ export default function CheckoutPage() {
           uiState="COMPLETED"
           purpose="TUITION"
           classTitle={classTitle}
-          onPrimaryAction={() => navigate(`/student/classes/${enrollment.classId}`)}
-          primaryActionLabel="Vào lớp của tôi"
-          onSecondaryAction={() => navigate(ROUTES.STUDENT.ENROLLMENTS)}
+          onPrimaryAction={() => navigate(isParent ? backToPortal : `/student/classes/${enrollment.classId}`)}
+          primaryActionLabel={isParent ? "Về Thanh toán & Hoàn tiền" : "Vào lớp của tôi"}
+          onSecondaryAction={isParent ? undefined : () => navigate(backToPortal)}
           secondaryActionLabel="Đơn đăng ký của tôi"
         />
       </div>
@@ -350,15 +359,22 @@ export default function CheckoutPage() {
           classTitle={classTitle}
           onPrimaryAction={
             effectiveUiState === "COMPLETED"
-              ? () => navigate(`/student/classes/${enrollment.classId}`)
+              ? () => navigate(isParent ? backToPortal : `/student/classes/${enrollment.classId}`)
               : undefined
           }
-          primaryActionLabel="Vào lớp của tôi"
-          onSecondaryAction={() => navigate(ROUTES.STUDENT.PAYMENTS)}
-          secondaryActionLabel="Xem lịch sử thanh toán"
+          primaryActionLabel={isParent ? "Về Thanh toán & Hoàn tiền" : "Vào lớp của tôi"}
         />
       </div>
     );
+  }
+
+  if (["CONFIRMED", "COMPLETED"].includes(enrollment.enrollmentStatus)) {
+    return <div className="mx-auto max-w-3xl p-6">
+      <Alert type="success" showIcon title="Lớp đã được ghi danh"
+        action={<Button onClick={() => navigate(isParent ? backToPortal : `/student/classes/${enrollment.classId}`)}>
+          {isParent ? "Quay lại" : "Vào lớp của tôi"}
+        </Button>} />
+    </div>;
   }
 
   // Case C: Enrollment already EXPIRED or CANCELLED before payment
@@ -384,6 +400,7 @@ export default function CheckoutPage() {
   const scholarshipDeduction =
     activePayment?.scholarshipAmount ||
     appliedScholarshipAmount ||
+    enrollment.pendingScholarshipAmount ||
     enrollment.amountPaidViaScholarship ||
     (activePayment ? Math.max(0, enrollment.tuitionAmount - activePayment.amount) : 0);
 
@@ -406,13 +423,13 @@ export default function CheckoutPage() {
         <Button
           type="text"
           icon={<ArrowLeftOutlined />}
-          onClick={() => navigate(ROUTES.STUDENT.ENROLLMENTS)}
+          onClick={() => navigate(backToPortal)}
           className="text-xs font-semibold text-[#64748B] hover:text-[#0D9488] px-0"
         >
-          Quay lại danh sách đơn đăng ký
+          {isParent ? "Quay lại Thanh toán & Hoàn tiền" : "Quay lại danh sách đơn đăng ký"}
         </Button>
         <Tag className="font-bold text-xs px-3 py-0.5 rounded-full bg-[#CCFBF1] text-[#0F766E] border-none">
-          Thanh toán học phí VietQR (Kênh TUITION)
+          Thanh toán học phí VietQR
         </Tag>
       </div>
 
@@ -515,7 +532,7 @@ export default function CheckoutPage() {
                 <Button
                   type="primary"
                   icon={<CheckCircleOutlined />}
-                  disabled={!selectedScholarshipId}
+                  disabled={!selectedScholarshipId || createIntentMutation.isPending}
                   loading={applyScholarshipMutation.isPending}
                   onClick={() =>
                     selectedScholarshipId && applyScholarshipMutation.mutate(selectedScholarshipId)
@@ -530,12 +547,14 @@ export default function CheckoutPage() {
           )}
 
           {/* Instructions */}
-          <PaymentInstructions purpose="TUITION" />
+          {canPay && <PaymentInstructions purpose="TUITION" />}
         </div>
 
         {/* Right Column: Unified VietQR Panel */}
         <div className="lg:col-span-7 space-y-5">
-          {createIntentMutation.isPending && !activePayment ? (
+          {!canPay ? (
+            <Alert type="info" showIcon title="Đăng nhập tài khoản học sinh hoặc phụ huynh để thanh toán." />
+          ) : createIntentMutation.isPending && !activePayment ? (
             <Card className="rounded-2xl border border-slate-200 p-6">
               <Skeleton active paragraph={{ rows: 8 }} />
             </Card>
@@ -563,8 +582,8 @@ export default function CheckoutPage() {
               }
               onRetry={() => createIntentMutation.mutate(enrollment.id)}
               retryLoading={createIntentMutation.isPending}
-              onBack={() => navigate(ROUTES.STUDENT.ENROLLMENTS)}
-              backLabel="Về danh sách đơn đăng ký"
+              onBack={() => navigate(backToPortal)}
+              backLabel={isParent ? "Về Thanh toán & Hoàn tiền" : "Về danh sách đơn đăng ký"}
             />
           ) : activePayment ? (
             <>

@@ -206,6 +206,7 @@ describe("TIN-FIN-PR4: Unified payOS Checkout UI (VietQR Student Tuition + Spons
       email: "student_pr4@test.com",
       passwordHash: "x",
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
       studentProfile: { fullName: "Student PR4" },
     });
@@ -213,6 +214,7 @@ describe("TIN-FIN-PR4: Unified payOS Checkout UI (VietQR Student Tuition + Spons
       email: "student2_pr4@test.com",
       passwordHash: "x",
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
       studentProfile: { fullName: "Student 2 PR4" },
     });

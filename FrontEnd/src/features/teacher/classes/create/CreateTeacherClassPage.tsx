@@ -90,6 +90,14 @@ export default function CreateTeacherClassPage() {
     enabled: isVerified,
   });
 
+  const policyQuery = useQuery({
+    queryKey: classKeys.teacherPolicy(),
+    queryFn: () => classService.getTeacherEnrollmentPolicy(),
+    enabled: isVerified && hasSignedContract,
+    staleTime: 60_000,
+  });
+  const policyConfig = policyQuery.data;
+
   // 2. ACTIVE courses of an offered grade, all loaded at once so both filters always know their options.
   const {
     data: coursesData,
@@ -527,7 +535,14 @@ export default function CreateTeacherClassPage() {
   // ---------------- Render Step 1: Cấu hình & lịch học ----------------
   const renderStep1 = () => (
     <div className="mt-6 max-w-[800px] mx-auto">
-      <ClassConfigForm form={form} schedule={scheduleList} onScheduleChange={setScheduleList} plan={plan} standardSessionCount={standardSessionCount} />
+      <ClassConfigForm
+        form={form}
+        schedule={scheduleList}
+        onScheduleChange={setScheduleList}
+        plan={plan}
+        standardSessionCount={standardSessionCount}
+        policyConfig={policyConfig}
+      />
     </div>
   );
 
@@ -566,7 +581,7 @@ export default function CreateTeacherClassPage() {
             </Col>
             <Col span={12}>
               <div className="text-sm text-gray-500 mb-0.5">Sĩ số tối đa</div>
-              <div className="font-semibold text-gray-900">{values.minimumEnrollment}–{values.capacity} học viên</div>
+              <div className="font-semibold text-gray-900">Tối thiểu 5 – tối đa {values.capacity} học viên</div>
             </Col>
             <Col span={12}>
               <div className="text-sm text-gray-500 mb-0.5">Số buổi</div>

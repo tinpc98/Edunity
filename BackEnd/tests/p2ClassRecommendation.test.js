@@ -71,7 +71,7 @@ describe("P2-01 pure scoring", () => {
 });
 
 describe("P2-01 eligibility, ranking and APIs", () => {
-  let admin, category, subject, course, inactiveCourse, studentSeq = 0;
+  let admin, category, subject, course, inactiveCourse, studentSeq = 0, referenceNow = Date.now();
 
   beforeAll(async () => {
     await connectDB();
@@ -89,7 +89,8 @@ describe("P2-01 eligibility, ranking and APIs", () => {
     categoryId: category._id, subjectId: subject._id, gradeLevel: "GRADE_10", className: `Lớp ${Math.random()}`,
     classType: "PAID", price: 100000, capacity: 10, status: "OPEN",
     schedule: [{ dayOfWeek: 1, startTime: "19:00", endTime: "21:00" }],
-    startDate: new Date(Date.now() + 20 * DAY), reviewedAt: new Date(Date.now() - 30 * DAY),
+    enrollmentStart: new Date(referenceNow - DAY), enrollmentEnd: new Date(referenceNow + 10 * DAY),
+    startDate: new Date(referenceNow + 20 * DAY), reviewedAt: new Date(referenceNow - 30 * DAY),
     ...overrides,
   });
 
@@ -109,6 +110,7 @@ describe("P2-01 eligibility, ranking and APIs", () => {
   };
 
   beforeEach(async () => {
+    referenceNow = Date.now();
     await clearDB();
     admin = await User.create({ email: "admin@test.com", passwordHash: "x", role: "ADMIN" });
     category = await Category.create({ name: "THPT", slug: "thpt", createdBy: admin._id, status: "ACTIVE" });
@@ -118,19 +120,20 @@ describe("P2-01 eligibility, ranking and APIs", () => {
     inactiveCourse = await Course.create({ ...courseBase, title: "Cũ", slug: "cu", status: "INACTIVE" });
   });
 
-  test("only enrollable classes are shown; under-minimum classes still are", async () => {
+  test("recommendations include approved upcoming classes but keep them closed for enrollment", async () => {
     const teacher = await makeTeacher("Giáo Viên A");
     const suspended = await makeTeacher("Giáo Viên B", { status: "SUSPENDED" });
     const now = Date.now();
     const ok = await makeClass(teacher, { className: "OK" });
     const underMin = await makeClass(teacher, { className: "Thiếu sĩ số", minimumEnrollment: 5, enrollmentEnd: new Date(now + 3 * DAY) });
+    const upcomingTeacher = await makeTeacher("Giáo Viên C");
+    const upcoming = await makeClass(upcomingTeacher, { className: "Chưa mở", enrollmentStart: new Date(now + DAY) });
     await Promise.all([
       makeClass(teacher, { className: "Chờ duyệt", status: "PENDING_APPROVAL" }),
       makeClass(teacher, { className: "Đã hủy", status: "CANCELLED" }),
       makeClass(teacher, { className: "Đã khai giảng", status: "IN_PROGRESS" }),
       makeClass(teacher, { className: "Hết hạn", enrollmentEnd: new Date(now - HOUR) }),
       makeClass(teacher, { className: "Hết hạn P1-06", minimumEnrollment: 3, enrollmentEnd: new Date(now - HOUR) }),
-      makeClass(teacher, { className: "Chưa mở", enrollmentStart: new Date(now + DAY) }),
       makeClass(teacher, { className: "Hết chỗ", capacity: 2, enrolledCount: 2 }),
       makeClass(teacher, { className: "Qua ngày khai giảng", startDate: new Date(now - DAY) }),
       makeClass(teacher, { className: "Không lịch", schedule: [] }),
@@ -143,14 +146,15 @@ describe("P2-01 eligibility, ranking and APIs", () => {
     const res = await request(app).get("/api/classes/recommended");
     expect(res.status).toBe(200);
     const names = res.body.data.items.map((c) => c.className).sort();
-    expect(names).toEqual([ok.className, underMin.className].sort());
+    expect(names).toEqual([ok.className, underMin.className, upcoming.className].sort());
+    expect(res.body.data.items.find((item) => item._id === String(upcoming._id))).toMatchObject({ enrollmentState: "NOT_OPEN_YET", enrollmentOpen: false });
     expect(res.body.data.items[0]).not.toHaveProperty("recommendationScore");
 
     const listed = await request(app).get("/api/classes").query({ sort: "recommended", pageSize: 100 });
     expect(listed.body.data.items.map((c) => c.className).sort()).toEqual(names);
   });
 
-  test("many good reviews beat one 5-star review; new teacher still appears with no fake rating", async () => {
+  test("highest real average leads; a new teacher still appears with no fake rating", async () => {
     const veteran = await makeTeacher("Cựu Binh");
     const lucky = await makeTeacher("May Mắn");
     const newbie = await makeTeacher("Người Mới");
@@ -160,7 +164,7 @@ describe("P2-01 eligibility, ranking and APIs", () => {
 
     const res = await request(app).get("/api/classes/recommended");
     const ids = res.body.data.items.map((c) => c._id);
-    expect(ids).toEqual([vClass, lClass, nClass].map((c) => c._id.toString()));
+    expect(ids).toEqual([lClass, vClass, nClass].map((c) => c._id.toString()));
     const newbieItem = res.body.data.items[2];
     expect(newbieItem.teacherRatingCount).toBe(0);
     expect(newbieItem.teacherRatingAverage).toBe(0);

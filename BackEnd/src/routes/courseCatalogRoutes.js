@@ -48,7 +48,7 @@ router.post("/admin/course-proposals/:id/request-changes", admin, controller.req
 
 // Syllabus Versions & Curriculum Units (CUR-02, CUR-12)
 router.get("/courses/:id/syllabus", controller.getCoursePublishedSyllabus);
-router.get("/classes/:id/syllabus", optionalAuth, controller.getClassSyllabus);
+router.get("/classes/:id/syllabus", (_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); }, optionalAuth, controller.getClassSyllabus);
 router.get("/admin/courses/:id/syllabus-versions", admin, controller.listSyllabusVersions);
 router.post("/admin/courses/:id/syllabus-versions", admin, controller.createSyllabusVersion);
 router.get("/admin/courses/:id/syllabus-versions/:versionId", admin, controller.getSyllabusVersion);

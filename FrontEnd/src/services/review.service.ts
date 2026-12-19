@@ -14,8 +14,9 @@ export const reviewKeys = {
   all: ["reviews"] as const,
   byClass: (classId: string, params?: { page?: number; pageSize?: number }) =>
     ["reviews", "class", classId, params] as const,
-  byTeacher: (teacherId: string, params?: { page?: number; pageSize?: number }) =>
+  byTeacher: (teacherId: string, params?: { page?: number; pageSize?: number; classId?: string; rating?: number }) =>
     ["reviews", "teacher", teacherId, params] as const,
+  mine: (userId: string) => ["reviews", "mine", userId] as const,
   adminList: (params?: AdminReviewFilterQuery) => ["adminReviews", params] as const,
   adminDetail: (id: string) => ["adminReviewDetail", id] as const,
 };
@@ -28,6 +29,25 @@ interface BackendReviewPaged {
   totalPages: number;
   ratingAverage?: number;
   ratingCount?: number;
+  ratingDistribution?: Record<1 | 2 | 3 | 4 | 5, number>;
+  reviewerCounts?: { STUDENT: number; PARENT: number };
+  criterionAverages?: Record<"teachingQuality" | "teachingMethod" | "attitudeSupport" | "overallSatisfaction", number>;
+}
+
+export interface MyReview {
+  id: string;
+  classId: string;
+  className?: string | null;
+  studentId?: string;
+  reviewerRole: "STUDENT" | "PARENT";
+  rating: number;
+  ratingDetails?: ApiReview["ratingDetails"];
+  comment: string;
+  createdAt: string;
+}
+
+export interface MyReviewsResponse {
+  classReviews: MyReview[];
 }
 
 export const reviewService = {
@@ -75,11 +95,13 @@ export const reviewService = {
    */
   async getTeacherReviews(
     teacherId: string,
-    params?: { page?: number; pageSize?: number }
-  ): Promise<ReviewListResponse> {
+    params?: { page?: number; pageSize?: number; classId?: string; rating?: number }
+  ): Promise<ReviewListResponse & Pick<BackendReviewPaged, "ratingDistribution" | "reviewerCounts" | "criterionAverages">> {
     const query = new URLSearchParams();
     if (params?.page) query.set("page", String(params.page));
     if (params?.pageSize) query.set("pageSize", String(params.pageSize));
+    if (params?.classId) query.set("classId", params.classId);
+    if (params?.rating) query.set("rating", String(params.rating));
 
     const endpoint = `/teachers/${teacherId}/reviews${query.toString() ? `?${query.toString()}` : ""}`;
     const data = await apiClient<BackendReviewPaged>(endpoint);
@@ -92,7 +114,15 @@ export const reviewService = {
       totalPages: data.totalPages || 1,
       ratingAverage: typeof data.ratingAverage === "number" ? data.ratingAverage : 0,
       ratingCount: typeof data.ratingCount === "number" ? data.ratingCount : 0,
+      ratingDistribution: data.ratingDistribution,
+      reviewerCounts: data.reviewerCounts,
+      criterionAverages: data.criterionAverages,
     };
+  },
+
+  async getMyReviews(page = 1, pageSize = 100): Promise<MyReviewsResponse> {
+    const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    return apiClient<MyReviewsResponse>(`/me/reviews?${query}`);
   },
 
   /**

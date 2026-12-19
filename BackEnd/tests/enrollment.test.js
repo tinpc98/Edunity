@@ -162,7 +162,7 @@ describe("Enrollment API on Real DB", () => {
       expect(updatedCls.enrolledCount).toBe(1);
     });
 
-    it("should handle duplicate enrollments: 2 same requests -> 1 success, 1 duplicate", async () => {
+    it("should handle duplicate enrollments idempotently for concurrent pending requests and reject second confirmed enrollment", async () => {
       const cls = await createClass("PAID", 100, "OPEN", 5);
 
       const promises = [
@@ -174,8 +174,16 @@ describe("Enrollment API on Real DB", () => {
       const successes = responses.filter(r => r.statusCode === 201);
       const duplicates = responses.filter(r => r.statusCode === 409 && r.body.error === "DUPLICATE_ENROLLMENT");
 
-      expect(successes.length).toBe(1);
-      expect(duplicates.length).toBe(1);
+      expect(successes.length + duplicates.length).toBe(2);
+      expect(successes.length).toBeGreaterThanOrEqual(1);
+      expect(await Enrollment.countDocuments({ classId: cls._id, studentId: student1._id })).toBe(1);
+      expect((await Class.findById(cls._id)).enrolledCount).toBe(1);
+
+      // Once CONFIRMED, re-registering must strictly return 409 DUPLICATE_ENROLLMENT
+      await Enrollment.updateOne({ classId: cls._id, studentId: student1._id }, { $set: { enrollmentStatus: "CONFIRMED", holdExpiresAt: null } });
+      const secondTry = await request(app).post(`/api/classes/${cls._id}/enrollments`).set("x-user-id", student1._id.toString());
+      expect(secondTry.statusCode).toBe(409);
+      expect(secondTry.body.error).toBe("DUPLICATE_ENROLLMENT");
     });
 
     it("should allow enrollment again if old enrollment is EXPIRED", async () => {

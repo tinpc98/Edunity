@@ -1,6 +1,6 @@
 const request = require("supertest");
 const mongoose = require("mongoose");
-const app = require("../src/app");
+const app = require("./helpers/selfApplyApp"); // student self-apply routes are test-only now
 const {
   User,
   ScholarshipCampaign,

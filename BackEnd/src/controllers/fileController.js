@@ -1,3 +1,4 @@
+const path = require("node:path");
 const storage = require("../services/storageService");
 const {
   User,
@@ -5,13 +6,16 @@ const {
   VerificationOrganization,
   VerificationOrganizationMember,
   VerificationAssignment,
+  VerificationBatch,
 } = require("../models");
 const { getVerifiedTeacher } = require("../services/teacherClassService");
+const { assertPermission } = require("../services/rolePermissionService");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { handle, validationError } = require("../utils/http");
 const { getAllowedOrigins } = require("../config/env");
 const { audit } = require("../services/auditService");
 const { isReverificationOpen } = require("../services/teacherVerificationService");
+const { STAFF_RETIRED_MESSAGE } = require("../middlewares/verifierOrgMiddleware");
 
 // POST /api/uploads/private (multipart: file, purpose, optional verificationRevision)
 exports.uploadPrivate = handle(async (req) => {
@@ -25,7 +29,7 @@ exports.uploadPrivate = handle(async (req) => {
     if (purpose === "SCHOLARSHIP_PROOF") {
       throw FORBIDDEN("TEACHER cannot upload scholarship proof documents");
     }
-    if (purpose === "SESSION_MATERIAL") await getVerifiedTeacher(req.user.id);
+    if (purpose === "SESSION_MATERIAL" || purpose === "ASSIGNMENT_ATTACHMENT") await getVerifiedTeacher(req.user.id);
     if (purpose === "IDENTITY" || purpose === "QUALIFICATION") {
       const teacher = await User.findById(req.user.id)
         .select("role status isDeleted teacherProfile.verificationStatus teacherProfile.verificationRevision teacherProfile.verifiedUntil teacherProfile.reverificationStatus teacherProfile.identity")
@@ -56,8 +60,23 @@ exports.uploadPrivate = handle(async (req) => {
     }
   }
 
+  if (purpose === "FAMILY_REFUND_IDENTITY" && req.user.role !== "PARENT") {
+    throw FORBIDDEN("Only PARENT can upload family refund identity evidence");
+  }
+
   if (purpose === "SESSION_MATERIAL" && req.user.role !== "TEACHER") {
     throw FORBIDDEN("Only TEACHER can upload session materials");
+  }
+
+  if (purpose === "ASSIGNMENT_ATTACHMENT" && req.user.role !== "TEACHER") {
+    throw FORBIDDEN("Only TEACHER can upload assignment attachments");
+  }
+
+  if (purpose === "SUBMISSION_FILE") {
+    if (req.user.role !== "STUDENT") {
+      throw FORBIDDEN("Only STUDENT can upload assignment submission files");
+    }
+    await assertPermission("student.learning", req.user.role);
   }
 
   if (purpose === "VERIFICATION_DOCUMENT") {
@@ -73,8 +92,8 @@ exports.uploadPrivate = handle(async (req) => {
 const COVER_IMAGE_ROLES = ["TEACHER", "ADMIN"];
 exports.uploadPublic = handle(async (req) => {
   const { purpose } = req.body || {};
-  if (purpose === "CAMPAIGN_ACTIVITY" && req.user.role !== "ADMIN") {
-    throw FORBIDDEN("Chỉ Quản trị viên mới được phép tải lên ảnh hoạt động chiến dịch");
+  if (["CAMPAIGN_ACTIVITY", "CAMPAIGN_COVER"].includes(purpose) && req.user.role !== "ADMIN") {
+    throw FORBIDDEN("Chỉ Quản trị viên mới được phép tải lên ảnh chiến dịch");
   }
   if (purpose === "COVER_IMAGE") {
     if (!COVER_IMAGE_ROLES.includes(req.user.role)) {
@@ -91,29 +110,33 @@ exports.uploadPublic = handle(async (req) => {
 exports.createSignedUrl = handle(async (req) => {
   const { storageKey } = req.body || {};
   const parsed = storage.parsePrivateKey(storageKey);
-  if (!parsed) {
+  if (!parsed || storage.requiresAuthenticatedDownload(parsed.purpose)) {
     throw new AppError("File not found", "FILE_NOT_FOUND", 404);
   }
 
   let isAllowed = false;
-  if (req.user.role === "ADMIN" || parsed.ownerId === req.user.id.toString()) {
+  if (req.user.role === "ADMIN" || (req.user.role !== "VERIFIER" && parsed.ownerId === req.user.id.toString())) {
     isAllowed = true;
   } else if (req.user.role === "VERIFIER" && parsed.purpose === "SCHOLARSHIP_PROOF") {
-    // If verifier belongs to an organization, check that membership and organization are ACTIVE
+    await require("../services/rolePermissionService").assertPermission("verifier.dossiers", req.user.role);
     const member = await VerificationOrganizationMember.findOne({
       userId: req.user.id,
       isDeleted: { $ne: true },
-    });
-    if (member) {
-      if (member.status !== "ACTIVE") {
-        throw new AppError("Tài khoản xác minh không hoạt động", "MEMBER_NOT_ACTIVE", 403);
-      }
-      const org = await VerificationOrganization.findById(member.organizationId);
-      if (!org || org.status !== "ACTIVE" || org.isDeleted) {
-        throw new AppError("Tổ chức xác minh không hoạt động", "ORGANIZATION_NOT_ACTIVE", 403);
-      }
+    }).sort({ createdAt: -1 });
+    if (!member) {
+      throw new AppError("Tài khoản xác minh không thuộc đơn vị hợp lệ", "MEMBER_NOT_ACTIVE", 403);
     }
-    // Check legacy direct assignment (only for legacy workflow)
+    if (member.memberRole === "STAFF") {
+      throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 403);
+    }
+    if (member.status !== "ACTIVE") {
+      throw new AppError("Tài khoản xác minh không hoạt động", "MEMBER_NOT_ACTIVE", 403);
+    }
+    const org = await VerificationOrganization.findById(member.organizationId);
+    if (!org || org.status !== "ACTIVE" || org.isDeleted) {
+      throw new AppError("Tổ chức xác minh không hoạt động", "ORGANIZATION_NOT_ACTIVE", 403);
+    }
+
     const isLegacyAssigned = await ScholarshipApplication.exists({
       assignedVerifierId: req.user.id,
       studentId: parsed.ownerId,
@@ -121,23 +144,18 @@ exports.createSignedUrl = handle(async (req) => {
     });
     if (isLegacyAssigned) {
       isAllowed = true;
-    } else if (member) {
-      // Check current active VerificationAssignment for ORGANIZATION_BASED
+    } else {
       const studentApps = await ScholarshipApplication.find({
         studentId: parsed.ownerId,
       }).select("_id").lean();
       const appIds = studentApps.map((a) => a._id);
 
-      const assignmentFilter = {
+      const hasActiveAssignment = await VerificationAssignment.exists({
         applicationId: { $in: appIds },
         organizationId: member.organizationId,
         isCurrent: true,
         isDeleted: false,
-      };
-      if (member.memberRole === "STAFF") {
-        assignmentFilter.assignedMembershipId = member._id;
-      }
-      const hasActiveAssignment = await VerificationAssignment.exists(assignmentFilter);
+      });
       if (hasActiveAssignment) {
         isAllowed = true;
       }
@@ -145,17 +163,42 @@ exports.createSignedUrl = handle(async (req) => {
   } else if (req.user.role === "VERIFIER" && parsed.purpose === "VERIFICATION_DOCUMENT") {
     const member = await VerificationOrganizationMember.findOne({
       userId: req.user.id,
+      isDeleted: { $ne: true },
+    }).sort({ createdAt: -1 });
+    if (!member) {
+      throw new AppError("Tài khoản xác minh không thuộc đơn vị hợp lệ", "MEMBER_NOT_ACTIVE", 403);
+    }
+    if (member.memberRole === "STAFF") {
+      throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 403);
+    }
+    if (member.status !== "ACTIVE" || member.memberRole !== "MANAGER") {
+      throw new AppError("Quyền người quản lý đơn vị không còn hiệu lực", "MEMBER_NOT_ACTIVE", 403);
+    }
+
+    const org = await VerificationOrganization.findOne({
+      _id: member.organizationId,
       status: "ACTIVE",
       isDeleted: { $ne: true },
-    });
-    if (member) {
-      const org = await VerificationOrganization.findOne({
-        _id: member.organizationId,
-        status: "ACTIVE",
-        isDeleted: { $ne: true },
-        "documents.storageKey": storageKey,
-      });
-      if (org) {
+    }).lean();
+    if (!org) {
+      throw new AppError("Tổ chức xác minh không hoạt động", "ORGANIZATION_NOT_ACTIVE", 403);
+    }
+
+    const fileOnDisk = await storage.privateFileExists(storageKey);
+    if (fileOnDisk) {
+      const inOrgDocs = (org.documents || []).some((d) => d?.storageKey === storageKey);
+      const inOrgBatch = !inOrgDocs && Boolean(
+        await VerificationBatch.exists({
+          organizationId: member.organizationId,
+          "confirmationDocument.storageKey": storageKey,
+          status: { $ne: "CANCELLED" },
+        })
+      );
+      const isActiveManagerDraftUpload = !inOrgDocs && !inOrgBatch && parsed.ownerId === req.user.id.toString() &&
+        !(await VerificationBatch.exists({ "confirmationDocument.storageKey": storageKey })) &&
+        !(await VerificationOrganization.exists({ "documents.storageKey": storageKey }));
+
+      if (inOrgDocs || inOrgBatch || isActiveManagerDraftUpload) {
         isAllowed = true;
       }
     }
@@ -209,7 +252,7 @@ exports.download = async (req, res, next) => {
       "Content-Security-Policy": `frame-ancestors ${getAllowedOrigins().join(" ") || "'none'"}`,
     });
     res.removeHeader("X-Frame-Options");
-    res.sendFile(absolutePath, (err) => {
+    res.sendFile(path.basename(absolutePath), { root: path.dirname(absolutePath) }, (err) => {
       if (err && !res.headersSent) next(err);
     });
   } catch (err) {

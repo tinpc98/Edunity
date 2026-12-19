@@ -1,7 +1,6 @@
 import { formatSubjectLabel } from "../../../utils/subjectLabel";
-import { useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { Alert, Breadcrumb, Button, Card, Progress, Skeleton, Steps, Tag, Typography } from "antd";
 import {
   CheckCircleOutlined,
@@ -24,10 +23,8 @@ import {
   formatDateVN,
   getApplicationPhase,
 } from "../../../utils/campaign";
-import ApplyScholarshipModal from "../../campaign/components/ApplyScholarshipModal";
 import PaperDossierInstructionCard from "../../../components/scholarship/PaperDossierInstructionCard";
 import { useMyApplicationByCampaign } from "./hooks/useMyApplications";
-import { scholarshipApplicationKeys } from "../../../services/scholarshipApplication.service";
 
 const { Title, Paragraph } = Typography;
 
@@ -47,17 +44,13 @@ function getStepStatus(start?: string | null, end?: string | null): "finish" | "
 
 export default function StudentScholarshipDetailPage() {
   const { campaignId = "" } = useParams<{ campaignId: string }>();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [isApplyOpen, setIsApplyOpen] = useState(false);
-  const draftId = searchParams.get("draftId") || undefined;
-  const queryClient = useQueryClient();
 
   const { data: campaign, isLoading, isError, error, refetch } = useQuery({
     queryKey: campaignKeys.detail(campaignId),
     queryFn: () => campaignService.getCampaign(campaignId),
     enabled: Boolean(campaignId),
   });
-  const { byCampaign, isLoading: isAppsLoading } = useMyApplicationByCampaign();
+  const { byCampaign } = useMyApplicationByCampaign();
 
   if (isLoading) {
     return (
@@ -92,7 +85,6 @@ export default function StudentScholarshipDetailPage() {
   const myApp = byCampaign.get(campaign.id);
   // A rejected application does not block a new one (backend BR-29)
   const blockingApp = myApp && myApp.status !== "REJECTED" ? myApp : undefined;
-  const canApply = phase === "OPEN" && !blockingApp && !isAppsLoading;
   const daysLeft = phase === "OPEN" ? daysUntil(campaign.applicationEnd) : null;
   const remainingSlots = Math.max(0, campaign.expectedSlots - campaign.awardedScholarshipCount);
 
@@ -238,57 +230,24 @@ export default function StudentScholarshipDetailPage() {
                   />
                   <Link to={ROUTES.STUDENT.SCHOLARSHIP_APPLICATIONS} className="block">
                     <Button block className="h-10 rounded-xl font-semibold">
-                      {blockingApp.status === "DRAFT"
-                        ? "Tiếp tục hoàn thiện bản nháp"
-                        : blockingApp.status === "NEED_MORE_INFORMATION"
-                          ? "Bổ sung hồ sơ"
-                          : "Theo dõi hồ sơ"}
+                      Theo dõi hồ sơ
                     </Button>
                   </Link>
                 </div>
               ) : (
-                <>
-                  {myApp?.status === "REJECTED" && phase === "OPEN" && (
-                    <p className="text-xs text-slate-500 mb-2">Hồ sơ trước của bạn chưa được duyệt — bạn có thể nộp lại hồ sơ mới.</p>
-                  )}
-                  <Button
-                    type="primary"
-                    block
-                    disabled={!canApply}
-                    loading={isAppsLoading}
-                    onClick={() => {
-                      setIsApplyOpen(true);
-                    }}
-                    className="h-11 rounded-xl bg-teal-600 font-bold"
-                  >
-                    {phase === "OPEN" ? "Nộp hồ sơ xin học bổng" : APPLICATION_PHASE_LABELS[phase]}
-                  </Button>
-                  {phase === "UPCOMING" && (
-                    <p className="text-xs text-slate-500 mt-2 text-center">Mở nhận hồ sơ từ {formatDateVN(campaign.applicationStart)}.</p>
-                  )}
-                </>
+                <Alert
+                  type="info"
+                  showIcon
+                  className="rounded-xl text-xs"
+                  title={APPLICATION_PHASE_LABELS[phase]}
+                  description="Học sinh không tự nộp hồ sơ. Nhà trường hoặc cơ quan địa phương sẽ lập danh sách học sinh đủ điều kiện và đề cử với Edunity."
+                />
               )}
             </div>
           </Card>
         </div>
       </div>
 
-      <ApplyScholarshipModal
-        open={isApplyOpen || Boolean(draftId)}
-        draftId={draftId}
-        onClose={() => {
-          setIsApplyOpen(false);
-          if (searchParams.has("draftId")) {
-            const nextParams = new URLSearchParams(searchParams);
-            nextParams.delete("draftId");
-            setSearchParams(nextParams, { replace: true });
-          }
-        }}
-        onSuccess={() => {
-          void queryClient.invalidateQueries({ queryKey: scholarshipApplicationKeys.all });
-        }}
-        campaign={campaign}
-      />
     </div>
   );
 }

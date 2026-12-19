@@ -2,15 +2,16 @@ import { apiClient } from "../api/apiClient";
 import type {
   LoginPayload,
   LoginResponse,
-  RegisterPayload,
   RegisterResponse,
+  StudentRegisterPayload,
+  StudentRegisterResponse,
   TeacherRegisterRequest,
   SponsorRegisterRequest,
   AuthUser,
 } from "../types/auth";
 
-export function registerUser(payload: RegisterPayload): Promise<RegisterResponse> {
-  return apiClient<RegisterResponse>("/auth/register", {
+export function registerUser(payload: StudentRegisterPayload): Promise<StudentRegisterResponse> {
+  return apiClient<StudentRegisterResponse>("/auth/register", {
     method: "POST",
     body: JSON.stringify(payload),
   });

@@ -5,6 +5,7 @@ import type {
   Scholarship,
   ApiScholarshipUsage,
   ScholarshipUsage,
+  ScholarshipUsageHistoryItem,
 } from "../types/scholarship";
 
 function parseDecimal(value: unknown): number {
@@ -127,6 +128,10 @@ export function adaptScholarship(api: ApiScholarship): Scholarship {
     campaignTitle: api.campaign?.title || "",
     campaign: api.campaign,
     isUsable: Boolean(api.isUsable),
+    usageHistory: (api.usageHistory || []).map((usage) => ({
+      ...usage,
+      amount: parseDecimal(usage.amount),
+    })) as ScholarshipUsageHistoryItem[],
   };
 }
 

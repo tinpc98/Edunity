@@ -19,6 +19,8 @@ const {
 const { getSetting, resolveCommissionPolicy } = require("../utils/settings");
 const { toNum, toDec } = require("../utils/money");
 const { AppError } = require("../utils/errors");
+const { calculateCampaignBudget, getCampaignPendingDonationRefunds } = require("./campaignBudgetService");
+const { syncScholarshipUsedAmount } = require("./scholarshipBalanceService");
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -146,25 +148,35 @@ const confirmScholarshipUsage = async (
       404,
     );
   }
+  if (scholarship.status === "REVOKED") {
+    throw new AppError("Scholarship was revoked before settlement", "SCHOLARSHIP_REVOKED", 409);
+  }
 
   if (isLiveDb) {
     const updatedCampaign = await ScholarshipCampaign.findOneAndUpdate(
       {
         _id: scholarship.campaignId,
         $expr: {
-          $lte: [{ $add: ["$usedAmount", usage.amount] }, "$fundedAmount"],
+          $lte: [
+            { $add: [{ $ifNull: ["$usedAmount", 0] }, usage.amount] },
+            { $subtract: ["$fundedAmount", { $ifNull: ["$refundedAmount", 0] }] },
+          ],
         },
       },
       { $inc: { usedAmount: usage.amount } },
       { session, returnDocument: "after" },
     );
-    if (!updatedCampaign) {
+    const pendingRefunds = updatedCampaign &&
+      await getCampaignPendingDonationRefunds(updatedCampaign._id, session);
+    if (!updatedCampaign || toNum(updatedCampaign.usedAmount) >
+        calculateCampaignBudget(updatedCampaign, pendingRefunds).netEligibleFund) {
       throw new AppError(
         "Campaign fund is insufficient to confirm scholarship usage",
         "CAMPAIGN_FUND_UNAVAILABLE",
         409,
       );
     }
+    await syncScholarshipUsedAmount(scholarship, session);
   } else {
     await ScholarshipCampaign.updateOne(
       { _id: scholarship.campaignId },
@@ -173,13 +185,11 @@ const confirmScholarshipUsage = async (
     );
   }
 
-  if (
-    toNum(scholarship.remainingAmount) <= 0 &&
-    scholarship.status !== "EXHAUSTED"
-  ) {
+  const exhausted = toNum(scholarship.remainingAmount) <= 0 && scholarship.status === "ACTIVE";
+  if (exhausted) {
     scholarship.status = "EXHAUSTED";
-    await scholarship.save({ session });
   }
+  if (isLiveDb || exhausted) await scholarship.save({ session });
 
   const [tx] = await Transaction.create(
     [
@@ -303,7 +313,10 @@ const evaluateEarningSettlement = async (earningId, options = {}) => {
 
   // Rule 2: Payment validity (for paid portion)
   if (enrollment && toNum(enrollment.amountPaidViaPayment) > 0) {
-    const payment = await Payment.findOne({ enrollmentId: enrollment._id }).session(session);
+    const paymentFilter = enrollment.sourcePaymentId
+      ? { _id: enrollment.sourcePaymentId }
+      : { enrollmentId: enrollment._id };
+    const payment = await Payment.findOne(paymentFilter).session(session);
     if (!payment || payment.paymentStatus !== "COMPLETED") {
       blockers.push("PAYMENT_NOT_COMPLETED");
     }
@@ -431,8 +444,15 @@ const evaluateEarningSettlement = async (earningId, options = {}) => {
 
   // Rule 9: Open Payment Reconciliations
   if (PaymentReconciliation && enrollment) {
+    const lookupIds = enrollment.transferRootEnrollmentId
+      ? [enrollment._id, enrollment.transferRootEnrollmentId]
+      : [enrollment._id];
     const openRecons = await PaymentReconciliation.countDocuments({
-      $or: [{ enrollmentId: enrollment._id }, { orderCode: enrollment.orderCode }],
+      $or: [
+        { enrollmentId: { $in: lookupIds } },
+        ...(enrollment.sourcePaymentId ? [{ paymentId: enrollment.sourcePaymentId }] : []),
+        { orderCode: enrollment.orderCode },
+      ],
       status: { $in: ["NEEDS_REVIEW", "IN_REVIEW"] },
     }).session(session);
     if (openRecons > 0) {
@@ -630,6 +650,8 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
   let totalCommission = 0;
   let totalNet = 0;
   let pendingSettlement = 0;
+  let heldSettlement = 0;
+  let cancelledAmount = 0;
   let availableForWithdrawal = 0;
   let inWithdrawalRequest = 0;
   let paidOut = 0;
@@ -639,7 +661,7 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
     const commission = toNum(e.commissionAmount);
     const net = toNum(e.netAmount);
 
-    if (e.status !== "CANCELLED") {
+    if (!["CANCELLED", "HELD"].includes(e.status)) {
       totalGross += gross;
       totalCommission += commission;
       totalNet += net;
@@ -647,6 +669,10 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
 
     if (e.status === "PENDING") {
       pendingSettlement += net;
+    } else if (e.status === "HELD") {
+      heldSettlement += net;
+    } else if (e.status === "CANCELLED") {
+      cancelledAmount += net;
     } else if (e.status === "AVAILABLE") {
       if (e.payoutId) {
         inWithdrawalRequest += net;
@@ -662,6 +688,8 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
       classId: e.classId?._id?.toString() || e.classId?.toString(),
       className: e.classId?.className || "Lớp học",
       enrollmentId: e.enrollmentId?._id?.toString() || e.enrollmentId?.toString(),
+      transferredFromEnrollmentId: e.transferredFromEnrollmentId ? e.transferredFromEnrollmentId.toString() : null,
+      sourcePaymentId: e.sourcePaymentId ? e.sourcePaymentId.toString() : null,
       grossAmount: gross,
       commissionRate: e.commissionRate,
       commissionAmount: commission,
@@ -695,6 +723,8 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
       totalCommission,
       totalNet,
       pendingSettlement,
+      heldSettlement,
+      cancelledAmount,
       availableForWithdrawal,
       available: availableForWithdrawal,
       inWithdrawalRequest: effectiveInPayout,
@@ -721,6 +751,29 @@ const issueSessionRefund = async (review, session) => {
   );
   if (!enrollment)
     return { refundAmount: 0, transaction: null, earningAdjusted: false };
+
+  if (await Payment.exists({
+    $or: [
+      { enrollmentId: enrollment._id },
+      ...(enrollment.sourcePaymentId ? [{ _id: enrollment.sourcePaymentId }] : []),
+    ],
+    purpose: "TUITION",
+    paymentStatus: "COMPLETED",
+  }).session(session || null)) {
+    const { scheduleRefundQuote, queueTuitionRefund } = require("./refundService");
+    const { refundSlot } = require("./scheduleRefundService");
+    const lesson = await Session.findById(review.sessionId).session(session).lean();
+    if (!lesson) throw new AppError("Không tìm thấy buổi học cần hoàn tiền.", "SESSION_NOT_FOUND", 404);
+    const slotId = await refundSlot(lesson, session);
+    const quote = await scheduleRefundQuote(enrollment, "SESSION", session);
+    if (quote.eligible === null) throw new AppError("Chưa đối soát được khoản học phí cần hoàn.", "REFUND_RECEIPT_REQUIRED", 409);
+    if (!quote.payment) return { refundAmount: 0, transaction: null, earningAdjusted: false };
+    const cls = await Class.findById(enrollment.classId).select("className").session(session).lean();
+    const refundCase = await queueTuitionRefund({ ...quote, enrollment, cls: cls || { className: "Lớp học" },
+      reason: review.triggerReason === "TEACHER_NO_SHOW" ? "TEACHER_NO_SHOW" : "SESSION_CANCELLED", now: new Date(),
+      incidentSession: { id: lesson._id, slotId } }, session);
+    return { refundCase, refundAmount: refundCase ? toNum(refundCase.approvedAmount || refundCase.eligibleAmount) : 0, transaction: null, earningAdjusted: false };
+  }
 
   const paid =
     toNum(enrollment.amountPaidViaPayment) +
@@ -753,10 +806,21 @@ const issueSessionRefund = async (review, session) => {
     { session },
   );
 
-  let earningAdjusted = false;
+  const earningAdjusted = await adjustSessionRefundEarning(enrollment._id, refundAmount, session);
+  return { refundAmount, transaction, earningAdjusted };
+};
+
+const adjustSessionRefundEarning = async (enrollmentId, refundAmount, session, refundCase = null) => {
   const earning = await TeacherEarning.findOne({
-    enrollmentId: enrollment._id,
+    enrollmentId,
   }).session(session || null);
+  if (refundCase && earning && (earning.payoutId || earning.status === "PAID_OUT")) {
+    const note = `Hồ sơ hoàn phí một buổi #${refundCase.caseNumber} cần đối soát với khoản chi trả đã lập.`;
+    const log = { action: "RECOVERY_REQUIRED", note, timestamp: refundCase.approvedAt };
+    await TeacherEarning.updateOne({ _id: earning._id }, { $push: { settlementAuditTrail: log } }, { session });
+    await TeacherSettlement.updateOne({ earningId: earning._id }, { $push: { auditLogs: log } }, { session });
+    return false;
+  }
   if (earning && earning.status !== "PAID_OUT") {
     const gross = Math.max(0, toNum(earning.grossAmount) - refundAmount);
     const commissionRate =
@@ -768,10 +832,12 @@ const issueSessionRefund = async (review, session) => {
     earning.commissionAmount = toDec(commission);
     earning.netAmount = toDec(gross - commission);
     await earning.save({ session });
-    earningAdjusted = true;
+    if (refundCase) await TeacherSettlement.updateOne({ earningId: earning._id }, { $set: {
+      grossAmount: earning.grossAmount, commissionAmount: earning.commissionAmount, netAmount: earning.netAmount,
+    } }, { session });
+    return true;
   }
-
-  return { refundAmount, transaction, earningAdjusted };
+  return false;
 };
 
 module.exports = {
@@ -779,6 +845,7 @@ module.exports = {
   confirmScholarshipUsage,
   createTeacherEarning,
   issueSessionRefund,
+  adjustSessionRefundEarning,
   isMondayWithdrawalWindow,
   isFridayPayoutWindow,
   getVietnamTimeParts,

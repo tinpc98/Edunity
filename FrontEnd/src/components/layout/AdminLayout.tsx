@@ -6,6 +6,7 @@ import AdminSidebar from "./admin/AdminSidebar";
 import AdminHeader from "./admin/AdminHeader";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
+import AiChatWidget from "../../features/ai-chat/AiChatWidget";
 
 export default function AdminLayout() {
   const [isMobile, setIsMobile] = useState(() =>
@@ -110,6 +111,7 @@ export default function AdminLayout() {
           <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto overflow-x-hidden">
             <Outlet />
           </main>
+          <AiChatWidget />
         </div>
       </div>
     </ConfigProvider>

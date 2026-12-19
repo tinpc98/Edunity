@@ -16,6 +16,7 @@ import type {
   SessionLiveStatusResponse,
   SubmitIncidentReportPayload,
   RequestReschedulePayload,
+  ClassroomAssessmentState,
 } from "../types/session";
 import type { RecordingStatus } from "../types/classDiscovery";
 import type { PagedResult } from "../types/catalog";
@@ -27,9 +28,12 @@ export interface SessionMaterial {
   fileName: string | null;
   mimeType: string | null;
   size: number | null;
+  uploadedAt?: string | null;
   order: number;
   url: string | null;
   urlExpiresAt: string | null;
+  downloadPath?: string | null;
+  draft?: boolean;
 }
 
 export interface BusySession {
@@ -60,6 +64,7 @@ export const sessionKeys = {
   corrections: () => ["sessions", "attendanceCorrections"] as const,
   materials: (sessionId: string) => ["sessions", "materials", sessionId] as const,
   liveStatus: (sessionId: string) => ["sessions", "liveStatus", sessionId] as const,
+  classroomAssessment: (sessionId: string) => ["sessions", "classroomAssessment", sessionId] as const,
   teacherDiscipline: () => ["sessions", "teacher", "discipline"] as const,
   adminSmartClassroom: (status?: string) => ["sessions", "admin", "smartClassroom", status || "ALL"] as const,
   studentMySessions: (from?: string, to?: string) => ["sessions", "student", "me", { from, to }] as const,
@@ -103,19 +108,28 @@ export const sessionService = {
    * Admin, class teacher or enrolled students: materials with short-lived download URLs.
    * GET /api/sessions/:id/materials
    */
-  async listMaterials(sessionId: string): Promise<SessionMaterial[]> {
-    return apiClient<SessionMaterial[]>(`/sessions/${sessionId}/materials`);
+  async listMaterials(sessionId: string, studentId?: string): Promise<SessionMaterial[]> {
+    const suffix = studentId ? `?studentId=${encodeURIComponent(studentId)}` : "";
+    return apiClient<SessionMaterial[]>(`/sessions/${sessionId}/materials${suffix}`);
   },
 
+  downloadMaterial: (downloadPath: string) => apiClient<Blob>(downloadPath, { responseType: "blob", cache: "no-store" }),
+
   /** Teacher: uploads a file (PDF, image, Word, PowerPoint) and attaches it to the session. */
-  async addMaterial(sessionId: string, file: File): Promise<SessionMaterial[]> {
+  async addMaterial(sessionId: string, file: File, draft = false): Promise<SessionMaterial[]> {
     const formData = new FormData();
     formData.append("purpose", "SESSION_MATERIAL");
     formData.append("file", file);
     const uploaded = await apiClient<{ storageKey: string; size: number }>("/uploads/private", { method: "POST", body: formData });
     return apiClient<SessionMaterial[]>(`/teacher/sessions/${sessionId}/materials`, {
       method: "POST",
-      body: JSON.stringify({ storageKey: uploaded.storageKey, fileName: file.name, size: uploaded.size }),
+      body: JSON.stringify({ storageKey: uploaded.storageKey, fileName: file.name, size: uploaded.size, draft }),
+    });
+  },
+
+  renameMaterial(sessionId: string, materialId: string, title: string) {
+    return apiClient<SessionMaterial[]>(`/teacher/sessions/${sessionId}/materials/${materialId}`, {
+      method: "PATCH", body: JSON.stringify({ title }),
     });
   },
 
@@ -201,8 +215,8 @@ export const sessionService = {
    * Teacher: Retrieve attendance list of a session.
    * GET /api/teacher/sessions/:id/attendance
    */
-  async getSessionAttendance(sessionId: string): Promise<SessionAttendanceItem[]> {
-    return apiClient<SessionAttendanceItem[]>(`/teacher/sessions/${sessionId}/attendance`);
+  async getSessionAttendance(sessionId: string, includeRoster = false): Promise<SessionAttendanceItem[]> {
+    return apiClient<SessionAttendanceItem[]>(`/teacher/sessions/${sessionId}/attendance${includeRoster ? "?includeRoster=true" : ""}`);
   },
 
   requestAttendanceCorrection(sessionId: string, attendanceId: string, body: {
@@ -268,6 +282,17 @@ export const sessionService = {
    */
   async getSessionLiveStatus(sessionId: string): Promise<SessionLiveStatusResponse> {
     return apiClient<SessionLiveStatusResponse>(`/sessions/${sessionId}/live-status`);
+  },
+
+  async getClassroomAssessment(sessionId: string): Promise<ClassroomAssessmentState> {
+    return apiClient<ClassroomAssessmentState>(`/sessions/${sessionId}/classroom-assessment`);
+  },
+
+  async announceClassroomAssessment(sessionId: string, assessmentId: string): Promise<ClassroomAssessmentState> {
+    return apiClient<ClassroomAssessmentState>(`/teacher/sessions/${sessionId}/classroom-assessment`, {
+      method: "POST",
+      body: JSON.stringify({ assessmentId }),
+    });
   },
 
   async connectSessionPresence(sessionId: string, connectionSessionId: string): Promise<any> {

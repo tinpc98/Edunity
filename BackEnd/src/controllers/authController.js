@@ -12,9 +12,12 @@ const { isBlank } = require("../utils/http");
 const authTokenService = require("../services/authTokenService");
 const passwordReset = require("../services/passwordResetService");
 const { getAccessTtl } = require("../utils/jwt");
+const { parentName } = require("../utils/parentName");
+const { getParentDisplayName } = require("../utils/userProfile");
+const parentPhoneLinks = require("../services/parentPhoneLinkService");
 
 // FR-STU-01, FR-TEA-01. Role SPONSOR retired from registration. ADMIN accounts are never self-registered.
-const REGISTRABLE_ROLES = ["STUDENT", "TEACHER"];
+const REGISTRABLE_ROLES = ["STUDENT", "TEACHER", "PARENT"];
 const SPONSOR_TYPES = ["INDIVIDUAL", "ORGANIZATION"];
 
 const buildProfile = (role, body) => {
@@ -35,7 +38,8 @@ const buildProfile = (role, body) => {
       },
     };
   }
-  return { studentProfile: { fullName: body.fullName } };
+  const key = role === "PARENT" ? "parentProfile" : "studentProfile";
+  return { [key]: { fullName: role === "PARENT" ? parentName(body.fullName) : body.fullName } };
 };
 
 const getProfile = (user) => {
@@ -55,6 +59,9 @@ const getProfile = (user) => {
   } else if (role === "VERIFIER" && user.verifierProfile) {
     fullName = user.verifierProfile.fullName || user.email;
     avatarUrl = user.verifierProfile.avatarUrl || null;
+  } else if (role === "PARENT") {
+    fullName = getParentDisplayName(user) || "Chưa cập nhật họ tên";
+    avatarUrl = user.parentProfile?.avatarUrl || null;
   }
 
   return { fullName, avatarUrl };
@@ -103,30 +110,41 @@ exports.register = async (req, res, next) => {
       throw new AppError("Invalid input", "VALIDATION_ERROR", 400);
     }
 
+    if (role === "PARENT" && !parentName(fullName)) {
+      throw new AppError("Nhập họ tên thật của phụ huynh.", "VALIDATION_ERROR", 400);
+    }
     const lowerEmail = email.trim().toLowerCase();
     if (!validateEmail(lowerEmail)) {
       throw new AppError("Invalid email format", "VALIDATION_ERROR", 400);
     }
 
     const existing = await User.findOne({ email: lowerEmail });
-    if (existing) {
+    if (existing && !(role === "STUDENT" && existing.role === "STUDENT" && existing.status === "PENDING")) {
       throw new AppError("Email already exists", "DUPLICATE_EMAIL", 409);
     }
 
-    const user = new User({
+    const fields = {
       email: lowerEmail,
       passwordHash: await hashPasswordAsync(password),
       role,
       status: "ACTIVE",
       ...buildProfile(role, req.body)
-    });
+    };
+    let user, parentInvitation;
     try {
-      await user.save();
+      if (role === "STUDENT") {
+        const result = await parentPhoneLinks.registerStudent(fields, req.body, password);
+        user = result.user;
+        parentInvitation = { id: String(result.link._id), status: result.link.status, phoneMasked: result.phoneMasked };
+      } else user = await User.create(fields);
     } catch (err) {
       // Two simultaneous registrations pass the check above: the unique index decides
-      if (err.code === 11000) throw new AppError("Email already exists", "DUPLICATE_EMAIL", 409);
+      if (err.code === 11000 && err.keyPattern?.email) throw new AppError("Email already exists", "DUPLICATE_EMAIL", 409);
       throw err;
     }
+
+    const authSession = role === "STUDENT" ? await exports.issueSession(user, req) : null;
+    if (authSession) res.set("Cache-Control", "private, no-store");
 
     res.status(201).json({
       success: true,
@@ -135,7 +153,9 @@ exports.register = async (req, res, next) => {
         status: user.status,
         email: user.email,
         fullName: getProfile(user).fullName,
-        role: user.role
+        role: user.role,
+        ...(authSession && { authSession }),
+        ...(parentInvitation && { parentInvitation }),
       }
     });
   } catch (err) {
@@ -144,6 +164,17 @@ exports.register = async (req, res, next) => {
 };
 
 const requestMeta = (req) => ({ userAgent: req.headers["user-agent"], ip: req.ip });
+
+exports.issueSession = async (user, req) => {
+  authTokenService.assertAccountUsable(user);
+  const { token } = await authTokenService.issueRefreshToken(user._id, requestMeta(req), user.tokenVersion || 0);
+  const profile = getProfile(user);
+  return {
+    accessToken: authTokenService.buildAccessToken(user), expiresIn: getAccessTtl(), refreshToken: token,
+    user: { userId: String(user._id), fullName: profile.fullName, email: user.email || "", role: user.role,
+      avatarUrl: profile.avatarUrl, mustChangePassword: Boolean(user.mustChangePassword) },
+  };
+};
 
 // POST /api/auth/login — JWT access token + refresh token
 exports.loginWithRefreshToken = async (req, res, next) => {
@@ -163,37 +194,9 @@ exports.loginWithRefreshToken = async (req, res, next) => {
     if (!(await verifyPasswordAsync(password, user.passwordHash))) {
       return unauthorized();
     }
-    authTokenService.assertAccountUsable(user);
-
-    // Prompt 03.1: Retire Sponsor login session
-    if (user.role === "SPONSOR") {
-      return res.status(403).json({
-        success: false,
-        code: "SPONSOR_PORTAL_RETIRED",
-        error: "SPONSOR_PORTAL_RETIRED",
-        message: "Phân hệ Nhà tài trợ đã được chuyển sang trang Từ thiện & Học bổng công khai. Bạn có thể quyên góp trực tiếp mà không cần đăng nhập.",
-        redirectUrl: "/charity",
-      });
-    }
-
-    const { token } = await authTokenService.issueRefreshToken(user._id, requestMeta(req), user.tokenVersion || 0);
-    const profile = getProfile(user);
-
     res.status(200).json({
       success: true,
-      data: {
-        accessToken: authTokenService.buildAccessToken(user),
-        expiresIn: getAccessTtl(),
-        refreshToken: token,
-        user: {
-          userId: user._id.toString(),
-          fullName: profile.fullName,
-          email: user.email,
-          role: user.role,
-          avatarUrl: profile.avatarUrl,
-          mustChangePassword: Boolean(user.mustChangePassword),
-        }
-      }
+      data: await exports.issueSession(user, req),
     });
   } catch (err) {
     next(err);
@@ -277,7 +280,7 @@ exports.getMe = async (req, res, next) => {
       data: {
         userId: user._id.toString(),
         fullName: profile.fullName,
-        email: user.email,
+        email: user.email || "",
         role: user.role,
         avatarUrl: profile.avatarUrl,
         mustChangePassword: Boolean(user.mustChangePassword),

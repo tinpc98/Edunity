@@ -13,6 +13,24 @@ const scholarshipUsageSchema = new Schema(
     status: { type: String, enum: ["PENDING", "CONFIRMED", "RELEASED"], default: "PENDING" },
     isReverted: { type: Boolean, default: false },
     revertedAt: { type: Date, default: null },
+    originalEnrollmentId: { type: Schema.Types.ObjectId, ref: "Enrollment", default: null },
+    originalClassId: { type: Schema.Types.ObjectId, ref: "Class", default: null },
+    lastTransferredAt: { type: Date, default: null },
+    transferHistory: {
+      type: [
+        new Schema(
+          {
+            fromEnrollmentId: { type: Schema.Types.ObjectId, ref: "Enrollment", required: true },
+            toEnrollmentId: { type: Schema.Types.ObjectId, ref: "Enrollment", required: true },
+            fromClassId: { type: Schema.Types.ObjectId, ref: "Class", required: true },
+            toClassId: { type: Schema.Types.ObjectId, ref: "Class", required: true },
+            transferredAt: { type: Date, required: true },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );

@@ -116,7 +116,7 @@ describe("EDUNITY V3 — Prompt 05: Centralized Scholarship Award, Ranking & Bul
     // 3. Campaign (Budget: 30M funded, 1.5M/slot => max 20 slots by budget)
     campaign = await ScholarshipCampaign.create({
       title: "Học Bổng Chắp Cánh Ước Mơ 2026",
-      verificationWorkflow: "ORGANIZATION_BASED",
+      verificationWorkflow: "LEGACY_DIRECT",
       status: "CLOSED",
       applicationClosed: true,
       targetBudget: 50000000,
@@ -167,6 +167,7 @@ describe("EDUNITY V3 — Prompt 05: Centralized Scholarship Award, Ranking & Bul
       studentId: studentUser1._id,
       applicationCode: "APP-P5-001",
       verificationWorkflow: "ORGANIZATION_BASED",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: { fullName: "Nguyễn Văn Nhất" },
       status: "DOSSIER_VERIFIED",
       submittedAt: new Date("2026-04-05T08:00:00Z"),
@@ -177,6 +178,7 @@ describe("EDUNITY V3 — Prompt 05: Centralized Scholarship Award, Ranking & Bul
       studentId: studentUser2._id,
       applicationCode: "APP-P5-002",
       verificationWorkflow: "ORGANIZATION_BASED",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: { fullName: "Trần Thị Nhị" },
       status: "DOSSIER_VERIFIED",
       submittedAt: new Date("2026-04-06T09:00:00Z"),
@@ -187,6 +189,7 @@ describe("EDUNITY V3 — Prompt 05: Centralized Scholarship Award, Ranking & Bul
       studentId: studentUser3._id,
       applicationCode: "APP-P5-003",
       verificationWorkflow: "ORGANIZATION_BASED",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: { fullName: "Lê Văn Tam" },
       status: "DOSSIER_VERIFIED",
       submittedAt: new Date("2026-04-07T10:00:00Z"),
@@ -197,6 +200,7 @@ describe("EDUNITY V3 — Prompt 05: Centralized Scholarship Award, Ranking & Bul
       studentId: studentUser4._id,
       applicationCode: "APP-P5-004",
       verificationWorkflow: "ORGANIZATION_BASED",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: { fullName: "Phạm Văn Tứ" },
       status: "DOSSIER_VERIFIED",
       submittedAt: new Date("2026-04-08T11:00:00Z"),
@@ -207,6 +211,7 @@ describe("EDUNITY V3 — Prompt 05: Centralized Scholarship Award, Ranking & Bul
       studentId: studentUser5._id,
       applicationCode: "APP-P5-005",
       verificationWorkflow: "ORGANIZATION_BASED",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: { fullName: "Hoàng Thị Ngũ" },
       status: "DOSSIER_VERIFIED",
       submittedAt: new Date("2026-04-09T12:00:00Z"),
@@ -217,6 +222,7 @@ describe("EDUNITY V3 — Prompt 05: Centralized Scholarship Award, Ranking & Bul
       studentId: studentUser6._id,
       applicationCode: "APP-P5-006",
       verificationWorkflow: "ORGANIZATION_BASED",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: { fullName: "Vũ Văn Lục" },
       status: "DOSSIER_VERIFIED",
       submittedAt: new Date("2026-04-10T13:00:00Z"),
@@ -227,6 +233,7 @@ describe("EDUNITY V3 — Prompt 05: Centralized Scholarship Award, Ranking & Bul
       studentId: studentUser7._id,
       applicationCode: "APP-P5-007",
       verificationWorkflow: "ORGANIZATION_BASED",
+      nomination: { organizationId: orgA._id, nominatedByUserId: adminUser._id, accountLinkStatus: "VERIFIED" },
       applicantInfo: { fullName: "Đặng Thị Thất" },
       status: "DOSSIER_VERIFIED",
       submittedAt: new Date("2026-04-11T14:00:00Z"),
@@ -683,6 +690,7 @@ describe("EDUNITY V3 — Prompt 05: Centralized Scholarship Award, Ranking & Bul
 
       expect([200, 201]).toContain(res.status);
       expect(res.body.success).toBe(true);
+      expect(res.body.data.itemResults.filter((item) => item.status === "FAILED")).toEqual([]);
       expect(res.body.data.status).toBe("COMPLETED");
       expect(res.body.data.successCount).toBe(3);
       expect(res.body.data.failedCount).toBe(0);

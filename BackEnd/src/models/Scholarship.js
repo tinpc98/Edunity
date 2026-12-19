@@ -10,6 +10,7 @@ const scholarshipSchema = new Schema(
 
     allocatedAmount: { type: Schema.Types.Decimal128, required: true }, // = campaign.awardAmountPerStudent (BR-37)
     remainingAmount: { type: Schema.Types.Decimal128, required: true },
+    usedAmount: { type: Schema.Types.Decimal128 },
     benefitScope: { type: String, enum: ["CAMPAIGN_SCOPE", "ALL_COURSES"], default: "CAMPAIGN_SCOPE" },
 
     validFrom: { type: Date, default: Date.now },

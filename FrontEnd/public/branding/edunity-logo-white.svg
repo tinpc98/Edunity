@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 256" role="img" aria-labelledby="title">
+  <title id="title">Edunity</title>
+  <defs>
+    <linearGradient id="violet" x1="45" y1="36" x2="190" y2="207" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8424FF"/><stop offset="1" stop-color="#5B16E8"/>
+    </linearGradient>
+    <linearGradient id="jade" x1="28" y1="199" x2="233" y2="148" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00BFAE"/><stop offset="1" stop-color="#08C7B7"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <path fill="url(#violet)" d="M23 66 119 18a19 19 0 0 1 18 0l96 48c7 4 7 11 0 15l-96 48a19 19 0 0 1-18 0L23 81c-7-4-7-11 0-15Z"/>
+    <path fill="#6E20F2" d="M39 78c28 14 59 29 88 43 29-14 59-29 88-43l-2 17c-1 7-5 13-12 17l-64 35c-6 3-13 3-20 0l-64-35c-7-4-11-10-12-17l-2-17Z"/>
+    <path fill="url(#violet)" d="m60 104 126-1c7 0 10 8 5 13l-30 29h-55l-14 14h68l-24 23h-47l-29 39c-3 4-9 5-13 2l-24-14 27-39H31c-7 0-10-8-6-13l35-53Z"/>
+    <path fill="#F8F5FF" d="M59 136c24-14 52-15 76-2l-20 13H54l5-11Z"/>
+    <path fill="#F8F5FF" d="m80 185 26-22h47l-14 14h-44l-15 8Z"/>
+    <path fill="url(#jade)" d="M27 179c34 25 115 17 163-20 10-8 16-17 18-27l29-12-9 33-13-9c-9 13-20 23-34 32-54 35-130 48-167 23-19-13-20-31-4-47 4-4 9-8 15-12-11 13-10 28 2 39Z"/>
+    <circle cx="37" cy="203" r="15" fill="#00BFAE"/>
+    <path fill="#00BFAE" d="M216 20c2 16 8 22 24 24-16 2-22 8-24 24-2-16-8-22-24-24 16-2 22-8 24-24Z"/>
+    <path fill="#6E20F2" d="M235 84v25a5 5 0 0 0-4 5v5a12 12 0 1 0 8 0v-35l-4 2Z"/>
+  </g>
+  <text x="270" y="166" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="106" font-weight="800" letter-spacing="-4" textLength="460" lengthAdjust="spacingAndGlyphs">Edunity</text>
+</svg>

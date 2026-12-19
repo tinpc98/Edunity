@@ -322,14 +322,15 @@ class DossierVerificationService {
 
     const isManager = membership.memberRole === "MANAGER";
 
-    if (!isManager && membership.memberRole === "STAFF") {
-      // STAFF can only access dossiers assigned to their membership ID
-      if (
-        !assignment.assignedMembershipId ||
-        String(assignment.assignedMembershipId) !== String(membership._id)
-      ) {
-        throw FORBIDDEN("Hồ sơ này không được phân công cho bạn phụ trách");
-      }
+    if (membership.memberRole === "STAFF") {
+      const { STAFF_RETIRED_MESSAGE } = require("../middlewares/verifierOrgMiddleware");
+      throw new AppError(STAFF_RETIRED_MESSAGE, "VERIFIER_STAFF_RETIRED", 403);
+    }
+
+    if (requiredAction !== "READ" && await ScholarshipApplication.exists({
+      _id: assignment.applicationId, "nomination.organizationId": assignment.organizationId,
+    })) {
+      throw new AppError("Hãy cập nhật hồ sơ từ danh sách đề cử của nhà trường.", "NOMINATION_SUBMISSION_REQUIRED", 409);
     }
 
     return { user, assignment, membership, isManager, isAdmin: false };

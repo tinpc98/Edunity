@@ -16,6 +16,205 @@ const { GRADE_LEVELS, COURSE_LEVELS, SCHOLARSHIP_APPLICATION_STATUSES } = requir
 const { AuditLog } = require("../src/models");
 const jobLock = require("../src/jobs/jobLock");
 
+async function runLearningSnapshotPreflight(db) {
+  const [legacyClasses, invalidAttachments, invalidUnits] = await Promise.all([
+    db.collection("classes").countDocuments({ syllabusVersionId: null, isDeleted: { $ne: true }, isDemo: { $ne: true } }),
+    db.collection("classes").aggregate([
+      { $match: { syllabusVersionId: { $type: "objectId" }, isDeleted: { $ne: true } } },
+      { $lookup: { from: "syllabusversions", localField: "syllabusVersionId", foreignField: "_id", as: "snapshot" } },
+      { $match: { $or: [{ "snapshot.0": { $exists: false } }, { "snapshot.status": "DRAFT" },
+        { $expr: { $ne: ["$courseId", { $arrayElemAt: ["$snapshot.courseId", 0] }] } }] } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("sessions").aggregate([
+      { $match: { $or: [{ "learningDraft.curriculumUnitId": { $type: "objectId" } }, { "publishedLearning.curriculumUnitId": { $type: "objectId" } }] } },
+      { $lookup: { from: "classes", localField: "classId", foreignField: "_id", as: "class" } },
+      { $lookup: { from: "curriculumunits", localField: "publishedLearning.curriculumUnitId", foreignField: "_id", as: "publishedUnit" } },
+      { $lookup: { from: "curriculumunits", localField: "learningDraft.curriculumUnitId", foreignField: "_id", as: "draftUnit" } },
+      { $match: { $or: [
+        { "publishedLearning.curriculumUnitId": { $type: "objectId" },
+          $or: [{ "publishedUnit.0": { $exists: false } }, { "class.0": { $exists: false } },
+            { $expr: { $ne: [{ $arrayElemAt: ["$class.syllabusVersionId", 0] }, { $arrayElemAt: ["$publishedUnit.syllabusVersionId", 0] }] } }] },
+        { "learningDraft.curriculumUnitId": { $type: "objectId" },
+          $or: [{ "draftUnit.0": { $exists: false } }, { "class.0": { $exists: false } },
+            { $expr: { $ne: [{ $arrayElemAt: ["$class.syllabusVersionId", 0] }, { $arrayElemAt: ["$draftUnit.syllabusVersionId", 0] }] } }] },
+      ] } },
+      { $count: "total" },
+    ]).toArray(),
+  ]);
+  return { dryRun: true, legacyClasses, invalidClassSnapshots: invalidAttachments[0]?.total || 0, invalidSessionUnits: invalidUnits[0]?.total || 0 };
+}
+
+async function runAssignmentPreflight(db) {
+  const [duplicateSubmissions, orphanAssignments, orphanSubmissions, invalidScoreSubmissions] = await Promise.all([
+    db.collection("assignmentsubmissions").aggregate([
+      { $group: { _id: { assignmentId: "$assignmentId", studentId: "$studentId" }, count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("assignments").aggregate([
+      { $match: { isDeleted: { $ne: true } } },
+      { $lookup: { from: "classes", localField: "classId", foreignField: "_id", as: "cls" } },
+      { $match: { "cls.0": { $exists: false } } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("assignmentsubmissions").aggregate([
+      { $lookup: { from: "assignments", localField: "assignmentId", foreignField: "_id", as: "assignment" } },
+      { $match: { "assignment.0": { $exists: false } } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("assignmentsubmissions").countDocuments({
+      score: { $ne: null },
+      $or: [{ score: { $lt: 0 } }, { $expr: { $gt: ["$score", "$maxScoreSnapshot"] } }],
+    }),
+  ]);
+  return {
+    dryRun: true,
+    duplicateSubmissions: duplicateSubmissions[0]?.total || 0,
+    orphanAssignments: orphanAssignments[0]?.total || 0,
+    orphanSubmissions: orphanSubmissions[0]?.total || 0,
+    invalidScoreSubmissions,
+  };
+}
+
+async function runAssessmentPreflight(db) {
+  const [duplicateAttempts, duplicateInProgress, orphanQuestions, invalidScores] = await Promise.all([
+    db.collection("assessmentattempts").aggregate([
+      { $group: { _id: { assessmentId: "$assessmentId", studentId: "$studentId", attemptNumber: "$attemptNumber" }, count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("assessmentattempts").aggregate([
+      { $match: { status: "IN_PROGRESS" } },
+      { $group: { _id: { assessmentId: "$assessmentId", studentId: "$studentId" }, count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("assessmentquestions").aggregate([
+      { $match: { isDeleted: { $ne: true } } },
+      { $lookup: { from: "assessments", localField: "assessmentId", foreignField: "_id", as: "assessment" } },
+      { $match: { "assessment.0": { $exists: false } } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("assessmentattempts").countDocuments({
+      totalScore: { $ne: null },
+      $or: [{ totalScore: { $lt: 0 } }, { $expr: { $gt: ["$totalScore", "$maxScoreSnapshot"] } }],
+    }),
+  ]);
+  return {
+    dryRun: true,
+    duplicateAttempts: duplicateAttempts[0]?.total || 0,
+    duplicateInProgress: duplicateInProgress[0]?.total || 0,
+    orphanQuestions: orphanQuestions[0]?.total || 0,
+    invalidScores,
+  };
+}
+
+async function runSessionEvaluationPreflight(db) {
+  const [duplicateEvaluations, invalidAbsentMastery, orphanEvaluations] = await Promise.all([
+    db.collection("sessionevaluations").aggregate([
+      { $group: { _id: { sessionId: "$sessionId", studentId: "$studentId" }, count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("sessionevaluations").countDocuments({
+      status: "NOT_EVALUATED_ABSENT",
+      masteryLevel: { $ne: null },
+    }),
+    db.collection("sessionevaluations").aggregate([
+      { $lookup: { from: "sessions", localField: "sessionId", foreignField: "_id", as: "session" } },
+      { $match: { "session.0": { $exists: false } } },
+      { $count: "total" },
+    ]).toArray(),
+  ]);
+  return {
+    dryRun: true,
+    duplicateEvaluations: duplicateEvaluations[0]?.total || 0,
+    invalidAbsentMastery,
+    orphanEvaluations: orphanEvaluations[0]?.total || 0,
+  };
+}
+
+async function runGradebookPreflight(db) {
+  const [duplicateConfigs, duplicateFinalSummaries, invalidWeightConfigs] = await Promise.all([
+    db.collection("gradebookconfigs").aggregate([
+      { $group: { _id: "$classId", count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("studentprogressreviews").aggregate([
+      { $match: { reviewType: "FINAL_SUMMARY" } },
+      { $group: { _id: { classId: "$classId", studentId: "$studentId" }, count: { $sum: 1 } } },
+      { $match: { count: { $gt: 1 } } },
+      { $count: "total" },
+    ]).toArray(),
+    db.collection("gradebookconfigs").countDocuments({
+      $or: [
+        { attendanceWeight: { $ne: 0 } },
+        { $expr: { $ne: [{ $add: ["$assignmentWeight", "$testWeight"] }, 100] } },
+      ],
+    }),
+  ]);
+  return {
+    dryRun: true,
+    duplicateConfigs: duplicateConfigs[0]?.total || 0,
+    duplicateFinalSummaries: duplicateFinalSummaries[0]?.total || 0,
+    invalidWeightConfigs,
+  };
+}
+const { isDeepStrictEqual } = require("node:util");
+
+const FAMILY_V4_INDEXES = [
+  ["familyinvites", "tokenDigest_1", { tokenDigest: 1 }, { unique: true }],
+  ["familyinvites", "family_invite_reserved_code", { codeDigest: 1 }, { unique: true, partialFilterExpression: { codeReservedUntilExpiry: true } }],
+  ["familyinvites", "expiresAt_1", { expiresAt: 1 }, { expireAfterSeconds: 0 }],
+  ["familyinviteattempts", "expiresAt_1", { expiresAt: 1 }, { expireAfterSeconds: 0 }],
+  ["familylinks", "inviteId_1", { inviteId: 1 }, { unique: true }],
+  ["familylinks", "studentId_1_parentId_1", { studentId: 1, parentId: 1 }, { unique: true, partialFilterExpression: { status: { $in: ["PENDING", "LINKED"] } } }],
+  ["familylinks", "studentId_1", { studentId: 1 }, { unique: true, partialFilterExpression: { status: "LINKED", financialVerified: true } }],
+  ["familyinvites", "family_invite_student_active", { studentId: 1, consumed: 1, revokedAt: 1, expiresAt: 1 }, { partialFilterExpression: { initiatorRole: "STUDENT" } }, true],
+  ["familylinks", "studentId_1_status_1", { studentId: 1, status: 1 }, {}, true],
+  ["familylinks", "status_1_requestExpiresAt_1", { status: 1, requestExpiresAt: 1 }, {}, true],
+  ["payments", "payerUserId_1_createdAt_-1__id_-1", { payerUserId: 1, createdAt: -1, _id: -1 }, {}, true],
+];
+
+async function runFamilyV4Preflight(db, { apply = false } = {}) {
+  const hello = await db.admin().command({ hello: 1 });
+  const supportsTransactions = Boolean(hello.setName || hello.msg === "isdbgrid");
+  const collections = new Set((await db.listCollections({}, { nameOnly: true }).toArray()).map(({ name }) => name));
+  const indexes = [];
+  for (const [name, indexName, key, options, additive] of FAMILY_V4_INDEXES) {
+    const keys = collections.has(name) ? await db.collection(name).indexes() : [];
+    const found = keys.find(({ name: current }) => current === indexName);
+    const status = !found ? "MISSING" : (!isDeepStrictEqual(Object.entries(found.key), Object.entries(key)) ||
+      Boolean(found.unique) !== Boolean(options.unique) || found.sparse === true || found.hidden === true ||
+      found.expireAfterSeconds !== options.expireAfterSeconds ||
+      !isDeepStrictEqual(found.partialFilterExpression, options.partialFilterExpression)) ? "INCOMPATIBLE" : "READY";
+    indexes.push({ collection: name, indexName, status, additive: Boolean(additive) });
+  }
+  const linkCollection = db.collection("familylinks");
+  const legacyLinks = { initiatedByRole: null };
+  const inviteCollection = db.collection("familyinvites");
+  const legacyInvites = { initiatorRole: null, parentId: { $type: "objectId" } };
+  const [missingV3LinkDirection, missingV3InviteDirection, legacyPending, aboveParentLimit] = await Promise.all([
+    linkCollection.countDocuments(legacyLinks),
+    inviteCollection.countDocuments(legacyInvites),
+    linkCollection.countDocuments({ initiatedByRole: { $ne: "PARENT_CLAIM" }, status: "PENDING" }),
+    linkCollection.aggregate([{ $match: { status: "LINKED" } }, { $group: { _id: "$studentId", count: { $sum: 1 } } },
+      { $match: { count: { $gt: 2 } } }, { $count: "total" }]).toArray(),
+  ]);
+  const blockers = indexes.filter(({ status, additive }) => status === "INCOMPATIBLE" || (status === "MISSING" && !additive));
+  const report = { dryRun: !apply, supportsTransactions, indexes, blockers, legacyPending, missingV3LinkDirection,
+    missingV3InviteDirection, studentsAboveLimit: aboveParentLimit[0]?.total || 0 };
+  if (!apply || !supportsTransactions || blockers.length) return report;
+  for (const [collection, name, key, options, additive] of FAMILY_V4_INDEXES) {
+    if (additive) await db.collection(collection).createIndex(key, { name, ...options });
+  }
+  const links = await linkCollection.updateMany(legacyLinks, { $set: { initiatedByRole: "STUDENT_CLAIM" } });
+  const invites = await inviteCollection.updateMany(legacyInvites, { $set: { initiatorRole: "PARENT" } });
+  return { ...report, applied: true, updatedLinks: links.modifiedCount, updatedInvites: invites.modifiedCount };
+}
+
 // =============================================================================
 // 1. UNIQUE INDEX SPECIFICATIONS (Synced across ALL active Mongoose models)
 // =============================================================================
@@ -492,6 +691,136 @@ const UNIQUE_INDEX_SPECS = [
         },
       },
       { $group: { _id: "$teacherId", count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "enrollmenttransferrequests",
+    indexName: "transferCode_1",
+    keys: { transferCode: 1 },
+    unique: true,
+    description: "Unique V4 transfer/cancellation choice request code",
+    pipeline: [
+      { $match: { transferCode: { $exists: true, $ne: null } } },
+      { $group: { _id: "$transferCode", count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "enrollmenttransferrequests",
+    indexName: "sourceEnrollmentId_1",
+    keys: { sourceEnrollmentId: 1 },
+    unique: true,
+    partialFilterExpression: { status: "COMPLETED" },
+    description: "At most one COMPLETED transfer/refund resolution per cancelled source enrollment",
+    pipeline: [
+      { $match: { status: "COMPLETED" } },
+      { $group: { _id: "$sourceEnrollmentId", count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "enrollmenttransferrequests",
+    indexName: "studentId_1_idempotencyKey_1",
+    keys: { studentId: 1, idempotencyKey: 1 },
+    unique: true,
+    description: "Unique idempotency key per student for V4 transfer/refund actions",
+    pipeline: [
+      { $group: { _id: { studentId: "$studentId", idempotencyKey: "$idempotencyKey" }, count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "assignmentsubmissions",
+    indexName: "assignmentId_1_studentId_1",
+    keys: { assignmentId: 1, studentId: 1 },
+    unique: true,
+    description: "One AssignmentSubmission document per (assignmentId, studentId) with versioned history",
+    pipeline: [
+      { $group: { _id: { assignmentId: "$assignmentId", studentId: "$studentId" }, count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "assessmentquestions",
+    indexName: "assessmentId_1_order_1",
+    keys: { assessmentId: 1, order: 1 },
+    unique: true,
+    partialFilterExpression: { isDeleted: false },
+    description: "Unique active question order per assessment",
+    pipeline: [
+      { $match: { isDeleted: false } },
+      { $group: { _id: { assessmentId: "$assessmentId", order: "$order" }, count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "assessmentattempts",
+    indexName: "assessmentId_1_studentId_1_attemptNumber_1",
+    keys: { assessmentId: 1, studentId: 1, attemptNumber: 1 },
+    unique: true,
+    description: "Unique attempt number per (assessmentId, studentId)",
+    pipeline: [
+      { $group: { _id: { assessmentId: "$assessmentId", studentId: "$studentId", attemptNumber: "$attemptNumber" }, count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "assessmentattempts",
+    indexName: "assessmentId_1_studentId_1",
+    keys: { assessmentId: 1, studentId: 1 },
+    unique: true,
+    partialFilterExpression: { status: "IN_PROGRESS" },
+    description: "At most one concurrent IN_PROGRESS attempt per (assessmentId, studentId)",
+    pipeline: [
+      { $match: { status: "IN_PROGRESS" } },
+      { $group: { _id: { assessmentId: "$assessmentId", studentId: "$studentId" }, count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "sessionevaluations",
+    indexName: "sessionId_1_studentId_1",
+    keys: { sessionId: 1, studentId: 1 },
+    unique: true,
+    description: "One SessionEvaluation per (sessionId, studentId)",
+    pipeline: [
+      { $group: { _id: { sessionId: "$sessionId", studentId: "$studentId" }, count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "gradebookconfigs",
+    indexName: "classId_1",
+    keys: { classId: 1 },
+    unique: true,
+    description: "One GradebookConfig per class",
+    pipeline: [
+      { $group: { _id: "$classId", count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "studentprogressreviews",
+    indexName: "classId_1_studentId_1",
+    keys: { classId: 1, studentId: 1 },
+    unique: true,
+    partialFilterExpression: { reviewType: "FINAL_SUMMARY" },
+    description: "At most one FINAL_SUMMARY per (classId, studentId)",
+    pipeline: [
+      { $match: { reviewType: "FINAL_SUMMARY" } },
+      { $group: { _id: { classId: "$classId", studentId: "$studentId" }, count: { $sum: 1 }, ids: { $push: "$_id" } } },
+      { $match: { count: { $gt: 1 } } },
+    ],
+  },
+  {
+    collection: "aiflags",
+    indexName: "sourceType_1_sourceId_1",
+    keys: { sourceType: 1, sourceId: 1 },
+    unique: true,
+    description: "One moderation flag per source type and source ID",
+    pipeline: [
+      { $group: { _id: { sourceType: "$sourceType", sourceId: "$sourceId" }, count: { $sum: 1 }, ids: { $push: "$_id" } } },
       { $match: { count: { $gt: 1 } } },
     ],
   },
@@ -1142,9 +1471,6 @@ const runV3AcademicMigration = async (options = {}) => {
 // 7. CLI ENTRYPOINT (--dry-run | --apply | --rollback <dir>)
 // =============================================================================
 if (require.main === module) {
-  require("dotenv").config();
-  const connectDB = require("../src/config/db");
-
   const args = process.argv.slice(2);
   const hasFlag = (flag) => args.includes(flag);
   const getArgValue = (prefix) => {
@@ -1156,6 +1482,57 @@ if (require.main === module) {
 
   const runCLI = async () => {
     try {
+      if (hasFlag("--learning-dry-run")) {
+        if (args.length !== 1 || !process.env.MONGODB_URI) throw new Error("Use --learning-dry-run alone with an explicit MONGODB_URI.");
+        await mongoose.connect(process.env.MONGODB_URI, { autoIndex: false, autoCreate: false });
+        const report = await runLearningSnapshotPreflight(mongoose.connection.db);
+        console.log(JSON.stringify(report, null, 2));
+        await mongoose.disconnect();
+        process.exitCode = report.invalidClassSnapshots || report.invalidSessionUnits ? 2 : 0;
+        return;
+      }
+      if (hasFlag("--assignment-dry-run")) {
+        if (args.length !== 1 || !process.env.MONGODB_URI) throw new Error("Use --assignment-dry-run alone with an explicit MONGODB_URI.");
+        await mongoose.connect(process.env.MONGODB_URI, { autoIndex: false, autoCreate: false });
+        const report = await runAssignmentPreflight(mongoose.connection.db);
+        console.log(JSON.stringify(report, null, 2));
+        await mongoose.disconnect();
+        process.exitCode =
+          report.duplicateSubmissions || report.orphanAssignments || report.orphanSubmissions || report.invalidScoreSubmissions ? 2 : 0;
+        return;
+      }
+      if (hasFlag("--assessment-dry-run")) {
+        if (args.length !== 1 || !process.env.MONGODB_URI) throw new Error("Use --assessment-dry-run alone with an explicit MONGODB_URI.");
+        await mongoose.connect(process.env.MONGODB_URI, { autoIndex: false, autoCreate: false });
+        const report = await runAssessmentPreflight(mongoose.connection.db);
+        console.log(JSON.stringify(report, null, 2));
+        await mongoose.disconnect();
+        process.exitCode =
+          report.duplicateAttempts || report.duplicateInProgress || report.orphanQuestions || report.invalidScores ? 2 : 0;
+        return;
+      }
+      if (hasFlag("--evaluation-dry-run")) {
+        if (args.length !== 1 || !process.env.MONGODB_URI) throw new Error("Use --evaluation-dry-run alone with an explicit MONGODB_URI.");
+        await mongoose.connect(process.env.MONGODB_URI, { autoIndex: false, autoCreate: false });
+        const report = await runSessionEvaluationPreflight(mongoose.connection.db);
+        console.log(JSON.stringify(report, null, 2));
+        await mongoose.disconnect();
+        process.exitCode =
+          report.duplicateEvaluations || report.invalidAbsentMastery || report.orphanEvaluations ? 2 : 0;
+        return;
+      }
+      if (hasFlag("--gradebook-dry-run")) {
+        if (args.length !== 1 || !process.env.MONGODB_URI) throw new Error("Use --gradebook-dry-run alone with an explicit MONGODB_URI.");
+        await mongoose.connect(process.env.MONGODB_URI, { autoIndex: false, autoCreate: false });
+        const report = await runGradebookPreflight(mongoose.connection.db);
+        console.log(JSON.stringify(report, null, 2));
+        await mongoose.disconnect();
+        process.exitCode =
+          report.duplicateConfigs || report.duplicateFinalSummaries || report.invalidWeightConfigs ? 2 : 0;
+        return;
+      }
+      require("dotenv").config();
+      const connectDB = require("../src/config/db");
       const uri = process.env.MONGODB_URI;
       await connectDB(uri);
       const result = await runV3AcademicMigration({
@@ -1182,6 +1559,13 @@ if (require.main === module) {
 }
 
 module.exports = {
+  runLearningSnapshotPreflight,
+  runAssignmentPreflight,
+  runAssessmentPreflight,
+  runSessionEvaluationPreflight,
+  runGradebookPreflight,
+  FAMILY_V4_INDEXES,
+  runFamilyV4Preflight,
   UNIQUE_INDEX_SPECS,
   ORPHAN_CHECK_SPECS,
   runDuplicatePreflight,

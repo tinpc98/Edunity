@@ -10,6 +10,7 @@ const { User, Category, Subject, Course, Class, Session, Enrollment, TeacherEarn
 const { hashPassword } = require("../src/utils/password");
 const { getSecret } = require("../src/utils/jwt");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
+const messageRealtime = require("../src/services/messageRealtimeService");
 
 const as = (user) => ({ "x-user-id": user._id.toString() });
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
@@ -24,10 +25,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  messageRealtime.closeAll();
   await disconnectDB();
 });
 
 beforeEach(async () => {
+  messageRealtime.closeAll();
   await clearDB();
   const passwordHash = hashPassword("password");
 
@@ -485,6 +488,55 @@ describe("Profile", () => {
 });
 
 describe("Messaging", () => {
+  it("keeps absolute unread counts, emits only to the recipient, and marks read idempotently", async () => {
+    const opened = await request(app).post("/api/conversations").set(as(student)).send({ participantId: teacher._id, classId: cls._id });
+    const conversationId = opened.body.data.id;
+    const makeStream = () => {
+      const writes = [];
+      const response = {
+        writableEnded: false,
+        destroyed: false,
+        once: jest.fn(),
+        write: jest.fn((frame) => writes.push(String(frame))),
+        end: jest.fn(),
+      };
+      return { response, writes };
+    };
+    const teacherTabA = makeStream();
+    const teacherTabB = makeStream();
+    const senderTab = makeStream();
+    messageRealtime.addClient(teacher._id, teacherTabA.response);
+    messageRealtime.addClient(teacher._id, teacherTabB.response);
+    messageRealtime.addClient(student._id, senderTab.response);
+
+    const sent = await request(app)
+      .post(`/api/conversations/${conversationId}/messages`)
+      .set(as(student))
+      .send({ content: "Tin realtime" });
+    expect(sent.statusCode).toBe(201);
+    expect(teacherTabA.writes.join("")).toContain("event: message:new");
+    expect(teacherTabB.writes.join("")).toContain(sent.body.data.id);
+    expect(senderTab.writes.join("")).not.toContain("event: message:new");
+    messageRealtime.publishToUser(teacher._id, { type: "message:new", message: sent.body.data });
+
+    const summary = await request(app).get("/api/conversations/unread-summary").set(as(teacher));
+    expect(summary.body.data.total).toBe(1);
+    expect(summary.body.data.conversations[conversationId]).toBe(1);
+    const inbox = await request(app).get("/api/conversations").set(as(teacher));
+    expect(inbox.body.data.items[0].unreadCount).toBe(1);
+
+    // Merely fetching the messages does not mark the conversation as read.
+    await request(app).get(`/api/conversations/${conversationId}/messages`).set(as(teacher));
+    expect((await request(app).get("/api/conversations/unread-summary").set(as(teacher))).body.data.total).toBe(1);
+
+    const marked = await request(app).post(`/api/conversations/${conversationId}/read`).set(as(teacher));
+    expect(marked.body.data.total).toBe(0);
+    expect(teacherTabA.writes.join("")).toContain("event: message:read");
+    expect(teacherTabB.writes.join("")).toContain("event: message:read");
+    expect((await request(app).post(`/api/conversations/${conversationId}/read`).set(as(teacher))).body.data.total).toBe(0);
+    expect((await request(app).post(`/api/conversations/${conversationId}/read`).set(as(student2))).statusCode).toBe(404);
+  });
+
   it("supports student-teacher conversations, private to their participants", async () => {
     const notAllowed = await request(app).post("/api/conversations").set(as(student)).send({ participantId: student2._id });
     expect(notAllowed.body.error).toBe("MESSAGING_NOT_ALLOWED");

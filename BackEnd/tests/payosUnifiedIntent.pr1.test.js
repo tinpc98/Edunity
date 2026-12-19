@@ -70,6 +70,7 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
       email: "student_pr1@test.com",
       passwordHash: "x",
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
       studentProfile: { fullName: "Student PR1" },
     });
@@ -77,6 +78,7 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
       email: "student2_pr1@test.com",
       passwordHash: "x",
       role: "STUDENT",
+      refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
       studentProfile: { fullName: "Student 2 PR1" },
     });
@@ -584,7 +586,134 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
       }
     });
 
-    test("SHR-03: Provider timeout & Provider error được xử lý an toàn (504 / 502), không lưu bản ghi PENDING lỗi và không lộ API key trong thông báo lỗi", async () => {
+    test("SHR-02A: allocator raises the sequence to the highest order code already stored", async () => {
+      const JobLock = require("../src/models/JobLock");
+      await Payment.create({
+        enrollmentId: new mongoose.Types.ObjectId(),
+        payerUserId: student._id,
+        gateway: "PAYOS",
+        provider: "PAYOS",
+        gatewayReference: `PAYOS-T-RESTORE-${Date.now()}`,
+        orderCode: 100000503,
+        amount: mongoose.Types.Decimal128.fromString("1000"),
+        paymentStatus: "FAILED",
+      });
+      await JobLock.collection.updateOne(
+        { name: "payos_order_seq_TUITION" },
+        {
+          $set: { seq: 48, owner: "payos_order_code_allocator", lockedUntil: new Date(0) },
+          $setOnInsert: { createdAt: new Date() },
+        },
+        { upsert: true }
+      );
+
+      const nextOrderCode = await paymentService.allocateOrderCode("TUITION");
+      const sequence = await JobLock.findOne({ name: "payos_order_seq_TUITION" }).lean();
+      expect(nextOrderCode).toBe(100000504);
+      expect(sequence.seq).toBe(504);
+    });
+
+    test("SHR-02B: PayOS code 231 is queried before safely moving past a different amount", async () => {
+      process.env.PAYOS_ENABLED = "true";
+      process.env.PAYOS_TUITION_ENABLED = "true";
+      process.env.PAYOS_TUITION_CLIENT_ID = "tuition-client-id-test";
+      process.env.PAYOS_TUITION_API_KEY = "tuition-api-key-test";
+      process.env.PAYOS_TUITION_CHECKSUM_KEY = "tuition-checksum-test";
+      payosService.resetPayosClient();
+
+      const enrollment = await Enrollment.create({
+        classId: paidClass._id,
+        courseId: course._id,
+        teacherId: teacher._id,
+        studentId: student._id,
+        enrollmentStatus: "PENDING_PAYMENT",
+        paymentSource: "DIRECT_PAYMENT",
+        tuitionAmount: mongoose.Types.Decimal128.fromString("600000"),
+        holdExpiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      });
+      const client = payosService.getPayosClient("TUITION").client;
+      const attemptedCodes = [];
+      jest.spyOn(client.paymentRequests, "create").mockImplementation(async (payload) => {
+        attemptedCodes.push(payload.orderCode);
+        if (attemptedCodes.length === 1) {
+          const conflict = new Error("HTTP 200, order exists");
+          conflict.code = 231;
+          conflict.status = 200;
+          conflict.error = { code: 231, desc: "Order code already exists" };
+          throw conflict;
+        }
+        return {
+          orderCode: payload.orderCode,
+          paymentLinkId: `plink-${payload.orderCode}`,
+          qrCode: "mock-qr",
+          checkoutUrl: `https://pay.payos.vn/web/${payload.orderCode}`,
+          status: "PENDING",
+        };
+      });
+      const querySpy = jest
+        .spyOn(payosService, "getPaymentLinkInfo")
+        .mockImplementation(async (_channelKey, orderCode) => ({
+          orderCode,
+          amount: 1000,
+          amountPaid: 1000,
+          status: "PAID",
+          transactions: [{ amount: 1000, reference: "mock-existing-order" }],
+        }));
+
+      const payment = await paymentService.createTuitionPaymentIntent(student._id, enrollment._id);
+      expect(querySpy).toHaveBeenCalledWith("TUITION", attemptedCodes[0]);
+      expect(attemptedCodes).toHaveLength(2);
+      expect(attemptedCodes[1]).not.toBe(attemptedCodes[0]);
+      expect(payment.orderCode).toBe(attemptedCodes[1]);
+      expect(payment.paymentStatus).toBe("PENDING");
+      expect(await Payment.countDocuments({ enrollmentId: enrollment._id })).toBe(1);
+    });
+
+    test("SHR-02C: unresolved same-amount PayOS code 231 keeps one reservation and creates no replacement", async () => {
+      process.env.PAYOS_ENABLED = "true";
+      process.env.PAYOS_TUITION_ENABLED = "true";
+      process.env.PAYOS_TUITION_CLIENT_ID = "tuition-client-id-test";
+      process.env.PAYOS_TUITION_API_KEY = "tuition-api-key-test";
+      process.env.PAYOS_TUITION_CHECKSUM_KEY = "tuition-checksum-test";
+      payosService.resetPayosClient();
+
+      const enrollment = await Enrollment.create({
+        classId: paidClass._id,
+        courseId: course._id,
+        teacherId: teacher._id,
+        studentId: student._id,
+        enrollmentStatus: "PENDING_PAYMENT",
+        paymentSource: "DIRECT_PAYMENT",
+        tuitionAmount: mongoose.Types.Decimal128.fromString("600000"),
+        holdExpiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      });
+      const client = payosService.getPayosClient("TUITION").client;
+      const createSpy = jest.spyOn(client.paymentRequests, "create").mockRejectedValue(
+        Object.assign(new Error("order exists"), {
+          code: 231,
+          status: 200,
+          error: { code: 231, desc: "Order code already exists" },
+        })
+      );
+      jest.spyOn(payosService, "getPaymentLinkInfo").mockImplementation(async (_channel, orderCode) => ({
+        orderCode,
+        amount: 600000,
+        status: "PENDING",
+        id: "unmatched-provider-link",
+      }));
+
+      await expect(
+        paymentService.createTuitionPaymentIntent(student._id, enrollment._id)
+      ).rejects.toMatchObject({ code: "PAYOS_ORDER_CODE_CONFLICT_UNVERIFIED" });
+      const savedIntent = await Payment.findOne({ enrollmentId: enrollment._id });
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(savedIntent.paymentStatus).toBe("PENDING");
+      expect(savedIntent.orderCode).toBeDefined();
+      expect(savedIntent.paymentLinkId).toBeNull();
+      expect(savedIntent.qrCode).toBeNull();
+    });
+
+    test("SHR-03: provider timeout keeps the durable intent retryable and errors redact secrets", async () => {
       process.env.PAYOS_ENABLED = "true";
       process.env.PAYOS_TUITION_CLIENT_ID = "tuition-cid-secret-999";
       process.env.PAYOS_TUITION_API_KEY = "tuition-apikey-secret-999";
@@ -603,6 +732,9 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
         .mockRejectedValueOnce(
           new Error("Auth failed for key tuition-apikey-secret-999 on gateway")
         );
+      const providerOrderNotFound = new Error("No payment request for order code");
+      providerOrderNotFound.code = "PAYOS_ORDER_NOT_FOUND";
+      jest.spyOn(payosService, "getPaymentLinkInfo").mockRejectedValueOnce(providerOrderNotFound);
 
       // Lần 1: Timeout -> 504 PAYOS_TIMEOUT
       const timeoutRes = await request(app)
@@ -610,6 +742,7 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
         .set(as(student));
       expect(timeoutRes.statusCode).toBe(504);
       expect(timeoutRes.body.error).toBe("PAYOS_TIMEOUT");
+      const firstOrderCode = (await Payment.findOne({ enrollmentId })).orderCode;
 
       // Lần 2: Provider Error có chứa chuỗi secret -> 502 PAYOS_PROVIDER_ERROR và đã redact secret
       const errorRes = await request(app)
@@ -621,7 +754,12 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
       expect(errorRes.body.message).toContain("[REDACTED]");
 
       // Không có bản ghi Payment rác nào được lưu trong DB và Enrollment vẫn là PENDING_PAYMENT
-      expect(await Payment.countDocuments({ enrollmentId })).toBe(0);
+      const savedIntent = await Payment.findOne({ enrollmentId });
+      expect(await Payment.countDocuments({ enrollmentId })).toBe(1);
+      expect(savedIntent.paymentStatus).toBe("PENDING");
+      expect(savedIntent.orderCode).toBeDefined();
+      expect(savedIntent.orderCode).toBe(firstOrderCode);
+      expect(savedIntent.paymentLinkId).toBeNull();
       const dbEnrollment = await Enrollment.findById(enrollmentId);
       expect(dbEnrollment.enrollmentStatus).toBe("PENDING_PAYMENT");
 

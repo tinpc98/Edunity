@@ -1,4 +1,4 @@
-import { Alert, Tag } from "antd";
+import { Tag } from "antd";
 import {
   CalendarOutlined,
   FieldTimeOutlined,
@@ -7,6 +7,7 @@ import {
 import { GRADE_LEVEL_LABELS } from "../../../types/catalog";
 import { formatScheduleEntries } from "../../../api/classAdapters";
 import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
+import { ClassSyllabusContent } from "../../learning/CurriculumPanel";
 
 interface ClassCurriculumTabProps {
   item: ClassDiscoveryItem;
@@ -77,16 +78,7 @@ export default function ClassCurriculumTab({ item, sessionCount, isSessionsLoadi
         </SummaryItem>
       </div>
 
-      <Alert
-        type="info"
-        showIcon
-        title="Nội dung syllabus của lớp chưa khả dụng"
-        description={
-          item.syllabusVersionNumber != null
-            ? `Lớp được gắn với syllabus v${item.syllabusVersionNumber}, nhưng Backend chưa cung cấp API lấy snapshot theo Class. Không hiển thị syllabus hiện tại của Course thay thế.`
-            : "Backend chưa cung cấp snapshot syllabus theo Class; không thể xác định an toàn nội dung đã gắn với lớp."
-        }
-      />
+      <ClassSyllabusContent classId={item.id} />
     </div>
   );
 }

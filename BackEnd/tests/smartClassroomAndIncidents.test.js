@@ -28,6 +28,7 @@ const {
   TeacherIncidentReport,
   SessionRescheduleRequest,
   SessionRefundReview,
+  ScheduleRefundRequest,
   AuditLog,
 } = require("../src/models");
 const { verifyRoomToken } = require("../src/utils/roomToken");
@@ -1199,15 +1200,14 @@ describe("TIN-05D + TIN-05E: Smart Classroom Lifecycle, Attendance, Teacher Disc
         .send({ status: "CANNOT_ATTEND", note: "Em bị trùng lịch thi học kỳ" });
       expect(s2Decline.statusCode).toBe(200);
 
-      const refundReviews = await SessionRefundReview.find({
-        sessionId: originalSession._id,
+      const refundRequests = await ScheduleRefundRequest.find({
+        eventId: requestId,
         studentId: student2._id,
+        scope: "SESSION",
       }).lean();
-      expect(refundReviews.length).toBe(1);
-      expect(refundReviews[0].triggerReason).toBe(
-        "RESCHEDULE_DECLINED_BY_STUDENT",
-      );
-      expect(refundReviews[0].status).toBe("NEEDS_FINANCIAL_REVIEW");
+      expect(refundRequests.length).toBe(1);
+      expect(refundRequests[0].status).toBe("PENDING");
+      expect(refundRequests[0].studentNote).toBe("Em bị trùng lịch thi học kỳ");
 
       // Confirm Payment & TeacherEarning tables were not mutated directly
       expect(await Payment.countDocuments({})).toBe(0);

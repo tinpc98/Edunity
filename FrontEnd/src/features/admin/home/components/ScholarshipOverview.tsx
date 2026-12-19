@@ -34,7 +34,7 @@ export default function ScholarshipOverview({ scholarship }: ScholarshipOverview
       }
     >
       <p className="text-xs text-[#334155] mb-3 leading-relaxed">
-        <strong className="text-[#163B40] font-bold">{openCampaigns} chiến dịch</strong> đang tiếp nhận đóng góp & hồ sơ xét duyệt học bổng.
+        <strong className="text-[#163B40] font-bold">{openCampaigns} chiến dịch</strong> đang hoạt động tiếp nhận quyên góp và danh sách đề cử từ nhà trường.
       </p>
 
       <div className="bg-[#F0F8F6] rounded-xl p-3.5 mb-3 flex flex-col gap-3 border border-[#D6E5E2]">
@@ -71,13 +71,13 @@ export default function ScholarshipOverview({ scholarship }: ScholarshipOverview
 
       <div
         className="p-3 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] flex items-start gap-2.5 cursor-pointer hover:bg-amber-100 transition-colors"
-        onClick={() => navigate("/admin/scholarship-applications")}
+        onClick={() => navigate("/admin/campaigns")}
       >
         <MailOutlined className="text-base text-[#D97706] shrink-0 mt-0.5" />
         <span className="text-xs font-bold leading-snug text-[#B45309]">
           {newApplications > 0
-            ? `${newApplications} Hồ sơ mới cần hội đồng thẩm định xem xét duyệt`
-            : "Hiện không có hồ sơ học bổng mới đang chờ duyệt"}
+            ? `${newApplications} đề cử/hồ sơ đang chờ kiểm tra tại danh sách chiến dịch`
+            : "Quản lý chiến dịch, phân bổ suất và kiểm tra danh sách đề cử"}
         </span>
       </div>
     </AdminSectionCard>

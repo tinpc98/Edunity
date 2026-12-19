@@ -566,6 +566,22 @@ export interface ApiScholarship {
   isUsable?: boolean;
   createdAt?: string;
   updatedAt?: string;
+  usageHistory?: ApiScholarshipUsageHistoryItem[];
+}
+
+export interface ScholarshipUsageHistoryItem {
+  id: string;
+  amount: number;
+  usedAt: string;
+  status: ScholarshipUsageStatus;
+  isReverted: boolean;
+  revertedAt?: string | null;
+  className?: string;
+  transferCount?: number;
+}
+
+export interface ApiScholarshipUsageHistoryItem extends Omit<ScholarshipUsageHistoryItem, "amount"> {
+  amount: number | { $numberDecimal?: string } | string;
 }
 
 export interface Scholarship {
@@ -584,6 +600,7 @@ export interface Scholarship {
   campaignTitle?: string;
   campaign?: CampaignSummaryInScholarship;
   isUsable: boolean;
+  usageHistory: ScholarshipUsageHistoryItem[];
 }
 
 export interface ApiScholarshipUsage {

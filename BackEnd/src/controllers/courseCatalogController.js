@@ -52,7 +52,7 @@ exports.getCoursePublishedSyllabus = handle(async (req) => {
   await catalog.getPublicCourseOrThrow(req.params.id);
   return syllabusService.getPublishedSyllabus(req.params.id);
 });
-exports.getClassSyllabus = handle((req) => syllabusService.getClassSyllabus(req.params.id, req.user));
+exports.getClassSyllabus = handle((req) => syllabusService.getClassSyllabus(req.params.id, req.user, req.query.studentId));
 exports.listSyllabusVersions = handle((req) => syllabusService.listVersions(req.params.id));
 exports.createSyllabusVersion = handle((req) => syllabusService.createDraftVersion(req.user.id, req.params.id, body(req)), 201);
 exports.getSyllabusVersion = handle((req) => syllabusService.getVersionDetail(req.params.id, req.params.versionId));

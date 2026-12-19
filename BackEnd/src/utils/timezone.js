@@ -257,6 +257,7 @@ module.exports = {
   validateTimeZone,
   getZonedParts,
   addCalendarDays,
+  compareCalendarDay,
   zonedWallTimeToUtc,
   parseDateTimeInZone,
   computePlannedOccurrences,

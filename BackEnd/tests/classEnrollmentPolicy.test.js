@@ -5,18 +5,19 @@ const path = require("node:path");
 process.env.STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "edunity-policy-refunds-"));
 const request = require("supertest");
 const app = require("../src/app");
-const { BankTransferEvent, Class, ClassScheduleConsent, ClassScheduleChange, Course, Enrollment, Notification,
+const { BankTransferEvent, Class, ClassScheduleConsent, ClassScheduleChange, Course, Enrollment, FamilyLink, Notification,
   Payment, Payout, RefundCase, Session, TeacherEarning, Transaction, User } = require("../src/models");
 const { signAccessToken } = require("../src/utils/jwt");
 const { toDec } = require("../src/utils/money");
 const { ENROLLMENT_CUTOFF_MS, enrollmentCutoff } = require("../src/utils/classEnrollmentPolicy");
-const { assertClassCanStart, cancelUnderfilledClasses, reviewEnrollmentPlan } = require("../src/services/classEnrollmentService");
+const { assertClassCanStart, cancelUnderfilledClasses, chooseEnrollmentPlan, reviewEnrollmentPlan } = require("../src/services/classEnrollmentService");
 const { respond, runScheduleConfirmations, sendEnrollmentReminders } = require("../src/services/classScheduleConsentService");
 const { approveRefundCase, createRefundCase } = require("../src/services/refundService");
 const { settleVerifiedTransfer } = require("../src/services/payosWebhookService");
 const { collectPreflight } = require("../scripts/classEnrollmentPreflight");
 const { requestPayout } = require("../src/services/payoutService");
 const { verifiedBankAccount } = require("./helpers/bankAccount");
+const { attachOriginalAccount } = require("./helpers/financialFixtures");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 
 const id = () => new mongoose.Types.ObjectId();
@@ -43,14 +44,33 @@ beforeEach(async () => {
   ]);
 });
 
+// Deterministic future 10:00 Asia/Ho_Chi_Minh (03:00 UTC) so session + 1h never crosses midnight when run after 23:00 VN
+const safeFutureMorning = (daysAhead = 1) => {
+  const base = new Date(Date.now() + daysAhead * ENROLLMENT_CUTOFF_MS);
+  const vnDate = new Date(base.getTime() + 7 * 3600_000);
+  return new Date(Date.UTC(vnDate.getUTCFullYear(), vnDate.getUTCMonth(), vnDate.getUTCDate(), 3, 0, 0, 0));
+};
+
+const HOUR_MS = 60 * 60 * 1000;
+const requestWindowKickoff = () => new Date(Date.now() + 36 * HOUR_MS);
+const rescheduleDate = (first, daysAhead = 3) => {
+  const local = new Date(first.getTime() + 7 * 3600_000);
+  const target = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + daysAhead));
+  return [target.getUTCFullYear(), String(target.getUTCMonth() + 1).padStart(2, "0"), String(target.getUTCDate()).padStart(2, "0")].join("-");
+};
+
 const seedClass = async (overrides = {}, first = new Date(Date.now() + ENROLLMENT_CUTOFF_MS / 2)) => {
-  const cls = await Class.create({
+  // These are intentionally historical V3 records. Insert the legacy fixture without
+  // running current model validation so policy workflows keep testing old classes.
+  const legacyClass = new Class({
     courseId: id(), courseTitle: "Khóa học", teacherId: owner._id, teacherName: "Owner", categoryId: id(), subjectId: id(),
     className: "Lớp thử sĩ số", classType: "PAID", price: toDec(500000), capacity: 10, minimumEnrollment: 3,
     status: "OPEN", enrollmentStart: new Date(Date.now() - ENROLLMENT_CUTOFF_MS * 2),
     enrollmentEnd: enrollmentCutoff(first), startDate: first, endDate: new Date(first.getTime() + ENROLLMENT_CUTOFF_MS),
     schedule: [{ dayOfWeek: 1, startTime: "10:00", endTime: "11:00" }], ...overrides,
   });
+  await Class.collection.insertOne(legacyClass.toObject());
+  const cls = await Class.findById(legacyClass._id);
   const lesson = await Session.create({
     classId: cls._id, className: cls.className, teacherId: cls.teacherId,
     title: "Buổi đầu", startDatetime: first, endDatetime: new Date(first.getTime() + 3600000),
@@ -69,10 +89,82 @@ const choose = (user, cls, body) =>
 const review = (user, cls, planId, body) =>
   request(app).post(`/api/admin/classes/${cls._id}/enrollment-plan/${planId}/review`).set(as(user)).send(body);
 
+test("FIX 25.1 enforces the fixed five-student minimum and automatically cancels underfilled classes", async () => {
+  const now = new Date("2031-03-01T00:00:00.000Z");
+  const first = new Date(now.getTime() + 48 * HOUR_MS);
+  const cutoff = enrollmentCutoff(first);
+  const empty = await seedClass({ minimumEnrollment: 5 }, first);
+  const four = await seedClass({ minimumEnrollment: 5 }, first);
+  await Promise.all(students.map((student) => enroll(four.cls, "CONFIRMED", "FREE", student._id)));
+
+  await expect(chooseEnrollmentPlan(owner._id, four.cls._id, { action: "CONTINUE" }, now))
+    .rejects.toMatchObject({ code: "FIXED_MINIMUM_DECISION_DISABLED", statusCode: 409 });
+  await expect(assertClassCanStart(four.cls._id, cutoff)).rejects.toMatchObject({ code: "FIXED_MINIMUM_CANNOT_START" });
+  expect(await cancelUnderfilledClasses(cutoff)).toEqual(expect.arrayContaining([String(empty.cls._id), String(four.cls._id)]));
+  expect((await Class.findById(empty.cls._id)).status).toBe("CANCELLED");
+  expect((await Class.findById(four.cls._id)).status).toBe("CANCELLED");
+  expect(await Enrollment.countDocuments({ classId: four.cls._id, enrollmentStatus: "CANCELLED" })).toBe(4);
+
+  const five = await seedClass({ minimumEnrollment: 5 }, first);
+  const fifthStudent = await User.create({ email: "student5@example.test", role: "STUDENT", passwordHash: "x" });
+  await Promise.all([...students, fifthStudent].map((student) => enroll(five.cls, "CONFIRMED", "FREE", student._id)));
+  await expect(assertClassCanStart(five.cls._id, cutoff.getTime() - 1)).rejects.toMatchObject({ code: "FIXED_MINIMUM_CANNOT_START" });
+  await expect(assertClassCanStart(five.cls._id, cutoff)).resolves.toBeUndefined();
+  expect(await cancelUnderfilledClasses(cutoff)).toEqual([]);
+  expect((await Class.findById(five.cls._id)).status).toBe("OPEN");
+});
+
+test("FIX 25.1 rescheduling uses the exact 24-hour window, preserves kickoff time, allows 10 and 30 days, and cannot be repeated", async () => {
+  const now = new Date("2031-04-01T00:00:00.000Z");
+  const first = new Date(now.getTime() + 48 * HOUR_MS);
+  const currentCutoff = enrollmentCutoff(first);
+  const tenDayClass = await seedClass({ minimumEnrollment: 5 }, first);
+  const proposed10 = rescheduleDate(first, 10);
+  await expect(chooseEnrollmentPlan(owner._id, tenDayClass.cls._id, {
+    action: "RESCHEDULE", proposedStartDate: proposed10, reason: "Need more enrollment time",
+  }, new Date(now.getTime() - 1))).rejects.toMatchObject({ statusCode: 409 });
+
+  const plan = await chooseEnrollmentPlan(owner._id, tenDayClass.cls._id, {
+    action: "RESCHEDULE", proposedStartDate: proposed10, reason: "Need more enrollment time",
+  }, now);
+  expect(plan.plan.proposedFirstSessionAt.getTime() % ENROLLMENT_CUTOFF_MS)
+    .toBe(first.getTime() % ENROLLMENT_CUTOFF_MS);
+  await reviewEnrollmentPlan(admin._id, tenDayClass.cls._id, String(plan.plan._id), { decision: "APPROVE" }, now);
+  await expect(chooseEnrollmentPlan(owner._id, tenDayClass.cls._id, {
+    action: "RESCHEDULE", proposedStartDate: rescheduleDate(plan.plan.proposedFirstSessionAt, 1), reason: "Second request",
+  }, now)).rejects.toMatchObject({ statusCode: 409 });
+
+  const thirtyDayClass = await seedClass({ minimumEnrollment: 5 }, first);
+  await expect(chooseEnrollmentPlan(owner._id, thirtyDayClass.cls._id, {
+    action: "RESCHEDULE", proposedStartDate: rescheduleDate(first, 30), reason: "Need a longer recruitment period",
+  }, now)).resolves.toMatchObject({ plan: { proposedFirstSessionAt: expect.any(Date) } });
+
+  const nearDeadline = await seedClass({ minimumEnrollment: 5 }, first);
+  await expect(chooseEnrollmentPlan(owner._id, nearDeadline.cls._id, {
+    action: "RESCHEDULE", proposedStartDate: rescheduleDate(first, 30), reason: "Still within deadline",
+  }, new Date(currentCutoff.getTime() - 1))).resolves.toMatchObject({ plan: { status: "PENDING" } });
+
+  const atDeadline = await seedClass({ minimumEnrollment: 5 }, first);
+  await expect(chooseEnrollmentPlan(owner._id, atDeadline.cls._id, {
+    action: "RESCHEDULE", proposedStartDate: rescheduleDate(first, 30), reason: "Too late",
+  }, currentCutoff)).rejects.toMatchObject({ statusCode: 409 });
+
+  const tampered = await seedClass({ minimumEnrollment: 5 }, first);
+  await expect(chooseEnrollmentPlan(owner._id, tampered.cls._id, {
+    action: "RESCHEDULE", proposedFirstSessionAt: new Date(first.getTime() + 30 * ENROLLMENT_CUTOFF_MS).toISOString(),
+    proposedEnrollmentEnd: new Date(first.getTime() + 29 * ENROLLMENT_CUTOFF_MS).toISOString(), reason: "Tampered time",
+  }, now)).rejects.toMatchObject({ statusCode: 400 });
+});
+
 test("auto-cancel uses CONFIRMED only, preserves history and queues one refund across retries", async () => {
   const { cls, lesson } = await seedClass({ enrolledCount: 3 });
-  const student = await enroll(cls);
-  const pending = await enroll(cls, "PENDING_PAYMENT");
+  const student = await enroll(cls, "CONFIRMED", "DIRECT_PAYMENT", students[0]._id);
+  const pending = await enroll(cls, "PENDING_PAYMENT", "DIRECT_PAYMENT", students[1]._id);
+  const parent = await User.create({ email: "parent@example.test", role: "PARENT", passwordHash: "x" });
+  await FamilyLink.create([
+    { parentId: parent._id, studentId: student.studentId, status: "LINKED", inviteId: id() },
+    { parentId: parent._id, studentId: pending.studentId, status: "LINKED", inviteId: id() },
+  ]);
   await enroll(cls, "PENDING_PAYMENT");
   const payment = await Payment.create({
     enrollmentId: student._id, payerUserId: student.studentId, gateway: "SANDBOX", gatewayReference: "paid-test",
@@ -94,15 +186,14 @@ test("auto-cancel uses CONFIRMED only, preserves history and queues one refund a
   expect((await Enrollment.findById(student._id)).enrollmentStatus).toBe("CANCELLED");
   expect((await TeacherEarning.findById(earning._id)).status).toBe("CANCELLED");
   expect(await Notification.countDocuments({ userId: student.studentId, type: "CLASS_CANCELLED_LOW_ENROLLMENT" })).toBe(1);
+  expect(await Notification.distinct("targetId", { userId: parent._id, type: "FAMILY_CLASS_CANCELLED" })).toEqual([student.studentId]);
   const cases = await RefundCase.find({ sourcePaymentId: payment._id }).lean();
   expect(cases).toHaveLength(1);
-  expect(cases[0].status).toBe("NEEDS_REVIEW");
+  expect(cases[0].status).toBe("WAITING_SOURCE_ACCOUNT");
   expect(await Payment.findById(payment._id).lean()).toMatchObject({ paymentStatus: "COMPLETED" });
-  await expect(approveRefundCase(admin._id, cases[0]._id)).rejects.toMatchObject({ code: "BENEFICIARY_ACCOUNT_REQUIRED" });
-  const approved = await approveRefundCase(admin._id, cases[0]._id, {
+  await expect(approveRefundCase(admin._id, cases[0]._id, {
     beneficiaryBankAccount: { bankName: "Test Bank", accountNumber: "000000123", accountHolderName: "TEST USER" },
-  });
-  expect(approved.status).toBe("PENDING_BANK_TRANSFER");
+  })).rejects.toMatchObject({ code: "TUITION_REFUND_SOURCE_REQUIRED" });
 });
 
 test("owner can choose to teach or cancel without a second admin approval, with no edits to the threshold", async () => {
@@ -123,14 +214,14 @@ test("owner can choose to teach or cancel without a second admin approval, with 
 });
 
 test("admin approves a schedule change only after overlap checks; confirmed enrollments stay attached", async () => {
-  const { cls, lesson } = await seedClass({}, new Date(Date.now() + 2 * ENROLLMENT_CUTOFF_MS));
+  const { cls, lesson } = await seedClass({}, requestWindowKickoff());
   const existing = await enroll(cls);
-  const change = await choose(owner, cls, { action: "RESCHEDULE", delayDays: 2, reason: "Bổ sung học viên" }).expect(200);
+  const change = await choose(owner, cls, { action: "RESCHEDULE", proposedStartDate: rescheduleDate(lesson.startDatetime), reason: "Bổ sung học viên" }).expect(200);
   const planId = change.body.data.plan._id;
-  await choose(owner, cls, { action: "RESCHEDULE", delayDays: 3, reason: "Gửi trùng" }).expect(409);
+  await choose(owner, cls, { action: "RESCHEDULE", proposedStartDate: rescheduleDate(lesson.startDatetime, 4), reason: "Gửi trùng" }).expect(409);
   expect(await cancelUnderfilledClasses()).toEqual([]);
   await review(owner, cls, planId, { decision: "APPROVE" }).expect(403);
-  const futureStart = new Date(lesson.startDatetime.getTime() + 2 * ENROLLMENT_CUTOFF_MS);
+  const futureStart = new Date(lesson.startDatetime.getTime() + 3 * ENROLLMENT_CUTOFF_MS);
   const conflict = await seedClass({ minimumEnrollment: null }, futureStart);
   await review(admin, cls, planId, { decision: "APPROVE" }).expect(409);
   expect((await Session.findById(lesson._id)).startDatetime).toEqual(lesson.startDatetime);
@@ -142,7 +233,7 @@ test("admin approves a schedule change only after overlap checks; confirmed enro
   });
   expect((await Enrollment.findById(existing._id)).toObject()).toMatchObject({ enrollmentStatus: "CONFIRMED", scheduleVersion: 0 });
   expect(await ClassScheduleConsent.countDocuments({ enrollmentId: existing._id, version: 1, status: "PENDING" })).toBe(1);
-  await choose(owner, cls, { action: "RESCHEDULE", delayDays: 1, reason: "Thử dời lần hai" }).expect(409);
+  await choose(owner, cls, { action: "RESCHEDULE", proposedStartDate: rescheduleDate(futureStart), reason: "Thử dời lần hai" }).expect(409);
 });
 
 test("legacy, started and sufficiently enrolled classes are excluded; unreviewed proposals expire at cutoff", async () => {
@@ -151,15 +242,17 @@ test("legacy, started and sufficiently enrolled classes are excluded; unreviewed
   await Session.updateOne({ _id: startedLesson._id }, { $set: { status: "IN_PROGRESS", actualStartAt: new Date() } });
   const { cls: enough } = await seedClass();
   await Promise.all([enroll(enough), enroll(enough), enroll(enough)]);
-  const { cls: pending } = await seedClass({}, new Date(Date.now() + 2 * ENROLLMENT_CUTOFF_MS));
-  await choose(owner, pending, { action: "RESCHEDULE", delayDays: 2, reason: "Thiếu sĩ số" }).expect(200);
+  const { cls: pending, lesson: pendingLesson } = await seedClass({}, requestWindowKickoff());
+  await choose(owner, pending, { action: "RESCHEDULE", proposedStartDate: rescheduleDate(pendingLesson.startDatetime), reason: "Thiếu sĩ số" }).expect(200);
   expect(await cancelUnderfilledClasses(pending.enrollmentEnd)).toEqual([String(pending._id)]);
   expect(await Class.countDocuments({ _id: { $in: [legacy._id, started._id, enough._id] }, status: "OPEN" })).toBe(3);
   expect((await Class.findById(pending._id)).enrollmentPlan.status).toBe("EXPIRED");
 });
 
-test("only the latest schedule's accepted enrollments count; decline and expiry are refunded idempotently", async () => {
-  const { cls, lesson } = await seedClass({ minimumEnrollment: 4, enrolledCount: 3 }, new Date(Date.now() + 2 * ENROLLMENT_CUTOFF_MS));
+test("the latest schedule counts retained enrollments and never refunds a decline or timeout without a parent decision", async () => {
+  const { cls, lesson } = await seedClass({ minimumEnrollment: 4, enrolledCount: 3 }, requestWindowKickoff());
+  await User.updateMany({ _id: { $in: students.slice(1, 3).map(({ _id }) => _id) } },
+    { $set: { refundAdultVerification: { verifiedAt: new Date(), verifiedBy: admin._id } } });
   const enrollments = await Promise.all(students.slice(0, 3).map((student) => enroll(cls, "CONFIRMED", "DIRECT_PAYMENT", student._id)));
   const payments = [];
   for (const [index, enrollment] of enrollments.entries()) {
@@ -176,7 +269,7 @@ test("only the latest schedule's accepted enrollments count; decline and expiry 
     }, originalAmount: toDec(500000), eligibleAmount: toDec(200000), approvedAmount: toDec(200000),
     reason: "OTHER", status: "COMPLETED",
   });
-  const proposal = await choose(owner, cls, { action: "RESCHEDULE", delayDays: 3, reason: "Lớp cần thêm người học" }).expect(200);
+  const proposal = await choose(owner, cls, { action: "RESCHEDULE", proposedStartDate: rescheduleDate(lesson.startDatetime), reason: "Lớp cần thêm người học" }).expect(200);
   await review(admin, cls, proposal.body.data.plan._id, { decision: "APPROVE" }).expect(200);
   const change = await ClassScheduleChange.findOne({ classId: cls._id }).lean();
   expect(change.sessions[0].previousStart).toEqual(lesson.startDatetime);
@@ -197,11 +290,11 @@ test("only the latest schedule's accepted enrollments count; decline and expiry 
   expect((await schedule().expect(200)).body.data).toHaveLength(1);
   await Promise.all([1, 2].map(() => respond(students[1], getConsent(students[1]), 1, "DECLINED").expect(200)));
   await Promise.all([runScheduleConfirmations(change.respondBy), runScheduleConfirmations(change.respondBy)]);
-  expect(await RefundCase.countDocuments({ reason: "SCHEDULE_CHANGE_EXPIRED" })).toBe(1);
-  expect((await RefundCase.findOne({ reason: "SCHEDULE_CHANGE_DECLINED" })).eligibleAmount.toString()).toBe("300000");
-  expect(await RefundCase.countDocuments({ reason: "SCHEDULE_CHANGE_DECLINED" })).toBe(1);
+  expect(await RefundCase.countDocuments({ reason: { $in: ["SCHEDULE_CHANGE_EXPIRED", "SCHEDULE_CHANGE_DECLINED"] } })).toBe(0);
+  expect((await ClassScheduleConsent.findById(getConsent(students[1])._id)).status).toBe("PARENT_PENDING");
+  expect((await ClassScheduleConsent.findById(getConsent(students[2])._id)).status).toBe("RETAINED");
   expect((await Enrollment.findById(enrollments[0]._id)).scheduleVersion).toBe(1);
-  expect((await request(app).get(`/api/teacher/classes/${cls._id}`).set(as(owner))).body.data.enrollmentPolicy.confirmedCount).toBe(1);
+  expect((await request(app).get(`/api/teacher/classes/${cls._id}`).set(as(owner))).body.data.enrollmentPolicy.confirmedCount).toBe(3);
   await choose(owner, cls, { action: "CONTINUE" }).expect(200);
   expect(await cancelUnderfilledClasses(change.enrollmentEnd)).toEqual([]);
 });
@@ -233,13 +326,19 @@ test("reminders are idempotent and cancelling FREE releases seats without a refu
   expect(await RefundCase.countDocuments({ relatedClassId: cls._id })).toBe(0);
 });
 
-test("student refund data is private and transfer claims, retry and proof require distinct actors", async () => {
+test("only the linked parent sees masked refund data and transfer actions require distinct actors", async () => {
   const { cls } = await seedClass({ enrolledCount: 1 });
   const enrollment = await enroll(cls, "CONFIRMED", "DIRECT_PAYMENT", students[0]._id);
-  const payment = await Payment.create({ enrollmentId: enrollment._id, payerUserId: enrollment.studentId, gateway: "SANDBOX",
+  const [parent, outsider] = await User.create([
+    { email: "refund-parent@example.test", role: "PARENT", passwordHash: "x" },
+    { email: "refund-outsider@example.test", role: "PARENT", passwordHash: "x" },
+  ]);
+  await FamilyLink.create({ parentId: parent._id, studentId: enrollment.studentId, status: "LINKED", inviteId: id() });
+  const payment = await Payment.create({ enrollmentId: enrollment._id, payerUserId: parent._id, gateway: "SANDBOX",
     gatewayReference: "transfer-policy", amount: cls.price, paymentStatus: "COMPLETED" });
-  await Transaction.create({ transactionType: "ENROLLMENT_PAYMENT", sourceUserId: enrollment.studentId,
+  const receipt = await Transaction.create({ transactionType: "ENROLLMENT_PAYMENT", sourceUserId: parent._id,
     relatedEnrollmentId: enrollment._id, relatedPaymentId: payment._id, status: "COMPLETED", amount: cls.price });
+  await attachOriginalAccount(payment, receipt, "000011112345");
   const withdrawal = await Payout.create({ teacherId: owner._id, status: "PENDING", amount: toDec(450000),
     bankAccountSnapshot: { bankName: "Test Bank", accountNumber: "123456789", accountHolderName: "TEACHER" } });
   await TeacherEarning.create({ teacherId: owner._id, classId: cls._id, enrollmentId: enrollment._id, payoutId: withdrawal._id,
@@ -248,32 +347,33 @@ test("student refund data is private and transfer claims, retry and proof requir
   expect((await Payout.findById(withdrawal._id)).status).toBe("HELD_FOR_REVIEW");
   const refund = await RefundCase.findOne({ sourcePaymentId: payment._id });
   const studentUrl = `/api/student/refunds/${refund._id}`;
+  const parentUrl = `/api/parent/refund-cases/${refund._id}`;
   const adminUrl = `/api/admin/refunds/${refund._id}`;
   const post = (actor, endpoint, body = {}) => request(app).post(`${adminUrl}/${endpoint}`).set(as(actor)).send(body);
-  await post(admin, "request-beneficiary").expect(200);
-  await request(app).get(studentUrl).set(as(students[1])).expect(404);
+  await request(app).get(studentUrl).set(as(students[0])).expect(403);
+  await request(app).get(parentUrl).set(as(outsider)).expect(404);
   await post(students[0], "approve").expect(403);
-  const submitted = await request(app).put(`${studentUrl}/beneficiary`).set(as(students[0]))
-    .send({ bankName: "Test Bank", accountNumber: "000011112345", accountHolderName: "STUDENT 1", approvedAmount: 5 }).expect(200);
+  await request(app).put(`${studentUrl}/beneficiary`).set(as(students[0]))
+    .send({ bankName: "Other Bank", accountNumber: "0000", accountHolderName: "STUDENT 1" }).expect(404);
+  const submitted = await request(app).get(parentUrl).set(as(parent)).expect(200);
   expect(JSON.stringify(submitted.body)).not.toContain("000011112345");
   expect(submitted.body.data.beneficiary.accountNumberMasked).toBe("•••• 2345");
-  const fresh = await RefundCase.findById(refund._id);
-  await post(admin, "approve", { expectedBeneficiaryUpdatedAt: new Date(0).toISOString() }).expect(409);
-  const approves = await Promise.all([admin, financeAdmin].map((actor) => post(actor, "approve", {
-    expectedBeneficiaryUpdatedAt: fresh.beneficiaryUpdatedAt.toISOString(),
-  })));
+  const approves = await Promise.all([admin, financeAdmin].map((actor) => post(actor, "approve")));
   expect(approves.filter(({ status }) => status === 200)).toHaveLength(1);
   const starts = await Promise.all([admin, financeAdmin].map((actor) => post(actor, "transfer-action", { action: "START" })));
   expect(starts.map(({ status }) => status).sort()).toEqual([200, 409]);
   const submitter = starts[0].status === 200 ? admin : financeAdmin;
   const checker = submitter._id.equals(admin._id) ? financeAdmin : admin;
-  await post(submitter, "transfer-action", { action: "CONFIRMED_NOT_SENT", note: "Sao kê xác nhận chưa ghi nợ." }).expect(200);
-  await post(submitter, "transfer-action", { action: "RETRY", note: "Kiểm tra lại." }).expect(409);
-  await post(checker, "transfer-action", { action: "RETRY", note: "Đã đối chiếu sao kê." }).expect(200);
-  await post(submitter, "transfer-action", { action: "START" }).expect(200);
+  const checkReference = "REFUND-RETRY-TRACE";
+  const check = { checkReference, transferAttemptId: starts.find(({ status }) => status === 200).body.data.transferAttemptId };
+  await post(submitter, "transfer-action", { action: "CONFIRMED_NOT_SENT", ...check, note: "Sao kê xác nhận chưa ghi nợ." }).expect(200);
+  await post(submitter, "transfer-action", { action: "RETRY", ...check, note: "Kiểm tra lại." }).expect(409);
+  await post(checker, "transfer-action", { action: "RETRY", ...check, note: "Đã đối chiếu sao kê." }).expect(200);
+  const started = await post(submitter, "transfer-action", { action: "START" }).expect(200);
   const upload = await request(app).post("/api/uploads/private").set(as(submitter)).field("purpose", "REFUND_PROOF")
     .attach("file", Buffer.from("%PDF-1.4\n%%EOF\n"), { filename: "receipt.pdf", contentType: "application/pdf" }).expect(201);
-  const proof = { bankReference: "REFUND-PROOF-TEST", transferProofImage: upload.body.data.storageKey, autoVerify: true };
+  const proof = { bankReference: "REFUND-PROOF-TEST", transferProofImage: upload.body.data.storageKey, autoVerify: true,
+    transferAttemptId: started.body.data.transferAttemptId };
   const evidence = await post(submitter, "evidence", proof).expect(200);
   expect(evidence.body.data.status).toBe("AWAITING_BANK_VERIFICATION");
   await post(submitter, "verify", { bankReference: proof.bankReference, enforceDifferentAdmin: false }).expect(403);
@@ -281,7 +381,7 @@ test("student refund data is private and transfer claims, retry and proof requir
   await post(unrelated, "verify", { bankReference: "WRONG" }).expect(409);
   await post(unrelated, "verify", { bankReference: proof.bankReference }).expect(200);
   expect(await Transaction.countDocuments({ relatedPaymentId: payment._id, transactionType: "REFUND", status: "COMPLETED" })).toBe(1);
-  expect((await request(app).get(studentUrl).set(as(students[0]))).body.data.status).toBe("COMPLETED");
+  expect((await request(app).get(parentUrl).set(as(parent)).expect(200)).body.data.status).toBe("COMPLETED");
   const finances = await request(app).get(`/api/teacher/tuition-refunds?classId=${cls._id}`).set(as(owner)).expect(200);
   expect(finances.body.data).toMatchObject({ paid: 500000, refunded: 500000, pending: 0, remaining: 0 });
   await request(app).get(`/api/teacher/tuition-refunds?classId=${cls._id}`).set(as(otherTeacher)).expect(404);
@@ -304,7 +404,7 @@ test("new registration requires the latest schedule and cannot race past the cut
   const enrollUrl = `/api/classes/${cls._id}/enrollments`;
   await request(app).post(enrollUrl).set(as(students[0])).send({ scheduleVersion: 0 }).expect(409);
   const held = await request(app).post(enrollUrl).set(as(students[0])).send({ scheduleVersion: 1 }).expect(201);
-  expect(held.body.data.holdExpiresAt).toBe(cutoff.toISOString());
+  expect(Date.parse(held.body.data.holdExpiresAt) - Date.parse(held.body.data.enrolledAt)).toBe(600_000);
   const justClosed = new Date(Date.now() - 1);
   await Class.updateOne({ _id: cls._id }, { $set: { enrollmentEnd: justClosed } });
   const [result] = await Promise.all([
@@ -315,10 +415,10 @@ test("new registration requires the latest schedule and cannot race past the cut
   expect(await Enrollment.countDocuments({ classId: cls._id, studentId: students[1]._id })).toBe(0);
 });
 
-test("acceptance at the exact deadline loses to expiry without cancelling twice", async () => {
-  const { cls } = await seedClass({ enrolledCount: 1 }, new Date(Date.now() + 2 * ENROLLMENT_CUTOFF_MS));
+test("acceptance at the exact deadline loses to expiry; a learner without verified financial authority retains the seat", async () => {
+  const { cls, lesson } = await seedClass({ enrolledCount: 1 }, requestWindowKickoff());
   const enrollment = await enroll(cls, "CONFIRMED", "FREE", students[0]._id);
-  const plan = await choose(owner, cls, { action: "RESCHEDULE", delayDays: 3, reason: "Bổ sung học viên" }).expect(200);
+  const plan = await choose(owner, cls, { action: "RESCHEDULE", proposedStartDate: rescheduleDate(lesson.startDatetime), reason: "Bổ sung học viên" }).expect(200);
   await review(admin, cls, plan.body.data.plan._id, { decision: "APPROVE" }).expect(200);
   const consent = await ClassScheduleConsent.findOne({ enrollmentId: enrollment._id });
   const [answer] = await Promise.allSettled([
@@ -326,14 +426,14 @@ test("acceptance at the exact deadline loses to expiry without cancelling twice"
     runScheduleConfirmations(consent.respondBy),
   ]);
   expect(answer).toMatchObject({ status: "rejected", reason: { code: "SCHEDULE_CONSENT_UNAVAILABLE" } });
-  expect((await ClassScheduleConsent.findById(consent._id)).status).toBe("EXPIRED");
-  expect((await Class.findById(cls._id)).enrolledCount).toBe(0);
+  expect((await ClassScheduleConsent.findById(consent._id)).status).toBe("RETAINED");
+  expect((await Class.findById(cls._id)).enrolledCount).toBe(1);
   expect(await RefundCase.countDocuments({ relatedClassId: cls._id })).toBe(0);
 });
 
 test("a review requested at the old cutoff cannot race the cron into publishing a cancelled schedule", async () => {
-  const { cls, lesson } = await seedClass({}, new Date(Date.now() + 2 * ENROLLMENT_CUTOFF_MS));
-  const selected = await choose(owner, cls, { action: "RESCHEDULE", delayDays: 3, reason: "Bổ sung học viên" }).expect(200);
+  const { cls, lesson } = await seedClass({}, requestWindowKickoff());
+  const selected = await choose(owner, cls, { action: "RESCHEDULE", proposedStartDate: rescheduleDate(lesson.startDatetime), reason: "Bổ sung học viên" }).expect(200);
   const [reviewed, swept] = await Promise.allSettled([
     reviewEnrollmentPlan(admin._id, cls._id, selected.body.data.plan._id, { decision: "APPROVE" }, cls.enrollmentEnd),
     cancelUnderfilledClasses(cls.enrollmentEnd),

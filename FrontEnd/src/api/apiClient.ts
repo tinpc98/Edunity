@@ -21,7 +21,7 @@ export class FetchError extends Error {
   }
 }
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
+export const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
 
 const NO_REFRESH_ENDPOINTS = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout"];
 
@@ -143,7 +143,7 @@ export function unwrapApiResponse<T = any>(data: any): T {
 /**
  * Resolve a valid access token, proactively refreshing an expired JWT so requests do not fail immediately with 401.
  */
-async function resolveAccessToken(endpoint: string, isRetry: boolean): Promise<string | null> {
+export async function resolveAccessToken(endpoint: string, isRetry: boolean): Promise<string | null> {
   const store = useAuthStore.getState();
   let tokenToUse = store.accessToken;
   if (
@@ -192,7 +192,7 @@ async function refreshAfterUnauthorized(endpoint: string, isRetry: boolean): Pro
 
 export async function apiClient<T>(
   endpoint: string,
-  options: RequestInit = {},
+  options: RequestInit & { responseType?: "blob" } = {},
   isRetry = false
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
@@ -224,6 +224,8 @@ export async function apiClient<T>(
         return apiClient<T>(endpoint, { ...options, headers: retryHeaders }, true);
       }
     }
+
+    if (response.ok && options.responseType === "blob") return await response.blob() as T;
 
     // Parse JSON safely
     let data;

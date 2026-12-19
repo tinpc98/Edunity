@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Typography,
@@ -73,8 +73,12 @@ import {
 } from "../scholarships/scholarshipStatusDisplay";
 import { ROUTES } from "../../../routes/routePaths";
 import { CampaignAssignmentsSection } from "./components/CampaignAssignmentsSection";
+import { NominationQuotaSection } from "./components/NominationQuotaSection";
 import { CampaignVerificationResultsPanel } from "./components/CampaignVerificationResultsPanel";
+import { nominationKeys, scholarshipNominationService } from "../../../services/scholarshipNomination.service";
 import { CampaignAwardPanel } from "./components/CampaignAwardPanel";
+import CampaignNominationAwardPanel from "./components/CampaignNominationAwardPanel";
+import { SchoolCampaignOverviewTab } from "./components/SchoolCampaignOverviewTab";
 import { AdminCampaignTransparencyTab } from "./components/AdminCampaignTransparencyTab";
 import { toVietnamCampaignBoundary, getVietnamDateKey, validateCampaignDates } from "../../../utils/vietnamCampaignTime";
 import { humanizePriorityText } from "../../../utils/priorityDisplay";
@@ -84,9 +88,18 @@ const { Paragraph } = Typography;
 export default function CampaignDetailPage() {
   const { campaignId } = useParams<{ campaignId: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { message } = App.useApp();
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(() => searchParams.get("tab") || "overview");
+  const handleTabChange = (nextTab: string) => {
+    setActiveTab(nextTab);
+    if (searchParams.get("tab")) {
+      const next = new URLSearchParams(searchParams);
+      next.set("tab", nextTab);
+      setSearchParams(next, { replace: true });
+    }
+  };
   const [dossierSubTab, setDossierSubTab] = useState("applications");
   const [reconcileOpen, setReconcileOpen] = useState(false);
   const [reconcileDetailOpen, setReconcileDetailOpen] = useState(false);
@@ -122,6 +135,12 @@ export default function CampaignDetailPage() {
     queryFn: () => (campaignId ? campaignService.adminGetCampaign(campaignId) : null),
     enabled: Boolean(campaignId && campaignId !== "undefined"),
   });
+  const isSchoolCampaign = campaign?.verificationWorkflow !== "LEGACY_DIRECT";
+  const nominationOverview = useQuery({
+    queryKey: nominationKeys.adminOverview(campaignId || ""),
+    queryFn: () => scholarshipNominationService.adminOverview(campaignId!),
+    enabled: Boolean(campaign && isSchoolCampaign),
+  });
 
   const { data: applicationsData, isLoading: isLoadingApplications } = useQuery({
     queryKey: scholarshipApplicationKeys.adminList({
@@ -136,7 +155,7 @@ export default function CampaignDetailPage() {
       page: applicationPage,
       pageSize: applicationPageSize,
     }),
-    enabled: Boolean(campaignId && campaignId !== "undefined") && (activeTab === "dossiers" || dossierSubTab === "applications"),
+    enabled: Boolean(campaignId && !isSchoolCampaign && activeTab === "dossiers" && dossierSubTab === "applications"),
   });
 
   // Fetch campaign contributions
@@ -249,6 +268,8 @@ export default function CampaignDetailPage() {
     onSuccess: () => {
       message.success("Đã đóng tiếp nhận hồ sơ chính thức.");
       invalidateAllScholarshipWorkflowCaches(queryClient);
+      void queryClient.invalidateQueries({ queryKey: nominationKeys.adminOverview(campaignId || "") });
+      void queryClient.invalidateQueries({ queryKey: nominationKeys.quotas(campaignId || "") });
     },
     onError: (err: any) => message.error(err.message || "Không thể đóng nhận hồ sơ."),
   });
@@ -260,6 +281,8 @@ export default function CampaignDetailPage() {
       setReconcileOpen(false);
       setReconcileReason("");
       invalidateAllScholarshipWorkflowCaches(queryClient);
+      void queryClient.invalidateQueries({ queryKey: nominationKeys.adminOverview(campaignId || "") });
+      void queryClient.invalidateQueries({ queryKey: nominationKeys.quotas(campaignId || "") });
     },
     onError: (err: any) => message.error(err.message || "Không thể đối soát nguồn tài trợ."),
   });
@@ -434,6 +457,269 @@ export default function CampaignDetailPage() {
     },
   ];
 
+  const contributionTable = (
+  <div className="space-y-3 pt-2">
+    <div className="flex items-center justify-between">
+      <h3 className="text-base font-bold text-slate-800 m-0">
+        Danh sách đóng góp tài trợ ({campaign.contributionCount || totalContributions})
+      </h3>
+    </div>
+    <div className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <Table<SponsorContribution>
+        size="middle"
+        scroll={{ x: "max-content" }}
+        columns={sponsorColumns}
+        dataSource={contributions}
+        rowKey="id"
+        loading={isLoadingContributions}
+        locale={{ emptyText: "Chưa có lượt đóng góp tài trợ nào." }}
+        pagination={{
+          current: contribPage,
+          pageSize: contribPageSize,
+          total: totalContributions,
+          showSizeChanger: true,
+          pageSizeOptions: ["10", "20", "50"],
+          onChange: (p, ps) => {
+            setContribPage(p);
+            setContribPageSize(ps);
+          },
+          showTotal: (t) => `Tổng cộng ${t} giao dịch tài trợ`,
+        }}
+      />
+    </div>
+  </div>
+  );
+  const lifecycleControls = campaign.status !== "DRAFT" && (
+    <Card
+      size="small"
+      className="rounded-2xl border-[#D6E5E2] shadow-xs"
+      title={
+        <div className="flex items-center gap-2 text-slate-900 font-bold">
+          <ClockCircleOutlined className="text-teal-700" />
+          <span>Quản lý Vòng đời Gây quỹ & Tiếp nhận hồ sơ</span>
+        </div>
+      }
+    >
+      <Row gutter={[16, 16]}>
+        <Col xs={24} md={12}>
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3 h-full">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-slate-800 text-sm">Cổng Gây quỹ (Nhà tài trợ)</span>
+              <Tag color={FUNDING_STATUS_COLORS[campaign.fundingStatus || "NOT_STARTED"]} className="font-semibold">
+                {FUNDING_STATUS_LABELS[campaign.fundingStatus || "NOT_STARTED"]}
+              </Tag>
+            </div>
+            <div className="text-xs text-slate-500">
+              Thời hạn: {campaign.fundingStart ? new Date(campaign.fundingStart).toLocaleDateString("vi-VN") : "Chưa đặt"} - {campaign.fundingEnd ? new Date(campaign.fundingEnd).toLocaleDateString("vi-VN") : "Chưa đặt"}
+            </div>
+            {campaign.fundingPauseReason && (
+              <div className="text-xs text-amber-700 bg-amber-50 p-2 rounded border border-amber-200">
+                Lý do tạm dừng: {campaign.fundingPauseReason}
+              </div>
+            )}
+            {campaign.status === "OPEN_FOR_FUNDING" && (
+              <Space wrap size="small" className="pt-1">
+                {campaign.fundingStatus === "OPEN" && (
+                  <>
+                    <Button
+                      size="small"
+                      icon={<PauseCircleOutlined />}
+                      onClick={() => pauseFundingMutation.mutate()}
+                      loading={pauseFundingMutation.isPending}
+                      className="text-amber-600 border-amber-300 hover:text-amber-500 hover:border-amber-400"
+                    >
+                      Tạm dừng gây quỹ
+                    </Button>
+                    <Popconfirm
+                      title="Đóng cổng gây quỹ?"
+                      description="Nhà tài trợ sẽ không thể quyên góp thêm cho chiến dịch này."
+                      onConfirm={() => closeFundingMutation.mutate()}
+                      okText="Đóng gây quỹ"
+                      cancelText="Hủy"
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Button
+                        size="small"
+                        danger
+                        icon={<StopOutlined />}
+                        loading={closeFundingMutation.isPending}
+                      >
+                        Đóng gây quỹ
+                      </Button>
+                    </Popconfirm>
+                  </>
+                )}
+
+                {campaign.fundingStatus === "PAUSED" && (
+                  <>
+                    <Button
+                      size="small"
+                      type="primary"
+                      icon={<PlayCircleOutlined />}
+                      onClick={() => {
+                        const now = new Date();
+                        if (campaign.fundingEnd && new Date(campaign.fundingEnd) <= now) {
+                          setReopenFundingOpen(true);
+                        } else {
+                          resumeFundingMutation.mutate();
+                        }
+                      }}
+                      loading={resumeFundingMutation.isPending}
+                      className="bg-teal-600 hover:bg-teal-500"
+                    >
+                      Tiếp tục gây quỹ
+                    </Button>
+                    <Popconfirm
+                      title="Đóng cổng gây quỹ?"
+                      description="Nhà tài trợ sẽ không thể quyên góp thêm cho chiến dịch này."
+                      onConfirm={() => closeFundingMutation.mutate()}
+                      okText="Đóng gây quỹ"
+                      cancelText="Hủy"
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Button
+                        size="small"
+                        danger
+                        icon={<StopOutlined />}
+                        loading={closeFundingMutation.isPending}
+                      >
+                        Đóng gây quỹ
+                      </Button>
+                    </Popconfirm>
+                  </>
+                )}
+
+                {campaign.fundingStatus === "CLOSED" && (
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<RedoOutlined />}
+                    onClick={() => setReopenFundingOpen(true)}
+                    loading={resumeFundingMutation.isPending}
+                    className="bg-teal-600 hover:bg-teal-500"
+                  >
+                    Mở lại gây quỹ
+                  </Button>
+                )}
+              </Space>
+            )}
+            {campaign.status === "CLOSED" && (
+              <div className="text-xs text-slate-400 italic">Chiến dịch đã đóng chính thức toàn bộ.</div>
+            )}
+          </div>
+        </Col>
+
+        <Col xs={24} md={12}>
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3 h-full">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-slate-800 text-sm">{isSchoolCampaign ? "Cổng nhận danh sách đề cử" : "Cổng tiếp nhận hồ sơ"}</span>
+              <Tag color={APPLICATION_STATUS_COLORS[campaign.applicationStatus || "NOT_STARTED"]} className="font-semibold">
+                {APPLICATION_STATUS_LABELS[campaign.applicationStatus || "NOT_STARTED"]}
+              </Tag>
+            </div>
+            <div className="text-xs text-slate-500">
+              Thời hạn: {campaign.applicationStart ? new Date(campaign.applicationStart).toLocaleDateString("vi-VN") : "Chưa đặt"} - {campaign.applicationEnd ? new Date(campaign.applicationEnd).toLocaleDateString("vi-VN") : "Chưa đặt"}
+            </div>
+            {campaign.applicationPauseReason && (
+              <div className="text-xs text-amber-700 bg-amber-50 p-2 rounded border border-amber-200">
+                Lý do tạm dừng: {campaign.applicationPauseReason}
+              </div>
+            )}
+            {campaign.status === "OPEN_FOR_FUNDING" && (
+              <Space wrap size="small" className="pt-1">
+                {campaign.applicationStatus === "OPEN" && (
+                  <>
+                    <Button
+                      size="small"
+                      icon={<PauseCircleOutlined />}
+                      onClick={() => pauseApplicationsMutation.mutate()}
+                      loading={pauseApplicationsMutation.isPending}
+                      className="text-amber-600 border-amber-300 hover:text-amber-500 hover:border-amber-400"
+                    >
+                      Tạm dừng nhận hồ sơ
+                    </Button>
+                    <Popconfirm
+                      title="Đóng cổng tiếp nhận hồ sơ?"
+                      description="Danh sách đã gửi vẫn tiếp tục được kiểm tra."
+                      onConfirm={() => closeApplicationsMutation.mutate()}
+                      okText="Đóng nhận hồ sơ"
+                      cancelText="Hủy"
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Button
+                        size="small"
+                        danger
+                        icon={<StopOutlined />}
+                        loading={closeApplicationsMutation.isPending}
+                      >
+                        Đóng nhận hồ sơ
+                      </Button>
+                    </Popconfirm>
+                  </>
+                )}
+
+                {campaign.applicationStatus === "PAUSED" && (
+                  <>
+                    <Button
+                      size="small"
+                      type="primary"
+                      icon={<PlayCircleOutlined />}
+                      onClick={() => {
+                        const now = new Date();
+                        if (campaign.applicationEnd && new Date(campaign.applicationEnd) <= now) {
+                          setReopenApplicationOpen(true);
+                        } else {
+                          resumeApplicationsMutation.mutate();
+                        }
+                      }}
+                      loading={resumeApplicationsMutation.isPending}
+                      className="bg-teal-600 hover:bg-teal-500"
+                    >
+                      Tiếp tục nhận hồ sơ
+                    </Button>
+                    <Popconfirm
+                      title="Đóng cổng tiếp nhận hồ sơ?"
+                      description="Danh sách đã gửi vẫn tiếp tục được kiểm tra."
+                      onConfirm={() => closeApplicationsMutation.mutate()}
+                      okText="Đóng nhận hồ sơ"
+                      cancelText="Hủy"
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Button
+                        size="small"
+                        danger
+                        icon={<StopOutlined />}
+                        loading={closeApplicationsMutation.isPending}
+                      >
+                        Đóng nhận hồ sơ
+                      </Button>
+                    </Popconfirm>
+                  </>
+                )}
+
+                {campaign.applicationStatus === "CLOSED" && (
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<RedoOutlined />}
+                    onClick={() => setReopenApplicationOpen(true)}
+                    loading={resumeApplicationsMutation.isPending}
+                    className="bg-teal-600 hover:bg-teal-500"
+                  >
+                    Mở lại nhận hồ sơ
+                  </Button>
+                )}
+              </Space>
+            )}
+            {campaign.status === "CLOSED" && (
+              <div className="text-xs text-slate-400 italic">Chiến dịch đã đóng chính thức toàn bộ.</div>
+            )}
+          </div>
+        </Col>
+      </Row>
+    </Card>
+  );
+
   return (
     <div className="flex flex-col gap-5 w-full pb-10 min-w-0">
       <AdminPageHero
@@ -458,7 +744,7 @@ export default function CampaignDetailPage() {
             )}
             {campaign.status !== "DRAFT" && campaign.applicationStatus && (
               <Tag color={APPLICATION_STATUS_COLORS[campaign.applicationStatus]} className="text-xs px-2.5 py-0.5 rounded-full m-0">
-                Hồ sơ: {APPLICATION_STATUS_LABELS[campaign.applicationStatus] || "Chưa mở"}
+                {isSchoolCampaign ? "Đề cử" : "Hồ sơ"}: {APPLICATION_STATUS_LABELS[campaign.applicationStatus] || "Chưa mở"}
               </Tag>
             )}
           </div>
@@ -472,7 +758,10 @@ export default function CampaignDetailPage() {
             </Link>
             <Button
               icon={<ReloadOutlined spin={isFetching} />}
-              onClick={() => refetch()}
+              onClick={() => {
+                void refetch();
+                if (isSchoolCampaign) void queryClient.invalidateQueries({ queryKey: nominationKeys.adminOverview(campaign.id) });
+              }}
               className="rounded-xl"
             >
               Làm mới
@@ -480,7 +769,9 @@ export default function CampaignDetailPage() {
 
             {campaign.status === "DRAFT" && scheduleComplete && (
               <>
-                <Button onClick={() => openScheduleModal(false)} className="rounded-xl">Sửa lịch</Button>
+                {isSchoolCampaign
+                  ? <Link to={`${ROUTES.ADMIN.CREATE_CAMPAIGN}?draftId=${campaign.id}`}><Button>Sửa bản nháp</Button></Link>
+                  : <Button onClick={() => openScheduleModal(false)} className="rounded-xl">Sửa lịch</Button>}
                 <Popconfirm
                   title="Phát hành chiến dịch?"
                   description="Chiến dịch sẽ được chuyển sang trạng thái Đang gây quỹ và công khai để nhận tài trợ."
@@ -522,10 +813,12 @@ export default function CampaignDetailPage() {
                 <Button
                   type="primary"
                   icon={<RocketOutlined />}
-                  onClick={() => openScheduleModal(true)}
+                  onClick={() => isSchoolCampaign
+                    ? navigate(`${ROUTES.ADMIN.CREATE_CAMPAIGN}?draftId=${campaign.id}`)
+                    : openScheduleModal(true)}
                   className="bg-[#0D9488] hover:bg-[#0B746C] rounded-xl font-semibold shadow-xs"
                 >
-                  Cấu hình lịch và phát hành
+                  {isSchoolCampaign ? "Hoàn thiện bản nháp" : "Cấu hình lịch và phát hành"}
                 </Button>
                 <Popconfirm
                   title="Xóa chiến dịch nháp?"
@@ -581,6 +874,54 @@ export default function CampaignDetailPage() {
         }
       />
 
+      {isSchoolCampaign ? (
+        <AdminTableCard>
+          <div className="px-4 pb-5 sm:px-6">
+            <Tabs activeKey={activeTab} onChange={handleTabChange} items={[
+              {
+                key: "overview", label: "Tổng quan chiến dịch",
+                children: (
+                  <SchoolCampaignOverviewTab
+                    campaign={campaign}
+                    overview={nominationOverview.data}
+                    isOverviewError={nominationOverview.isError}
+                    onRetryOverview={() => nominationOverview.refetch()}
+                    lifecycleControls={lifecycleControls}
+                  />
+                ),
+              },
+              {
+                key: "donations", label: "Quyên góp", children: <div className="space-y-3 pt-2">
+                  <Space wrap>
+                    <Button onClick={() => setReconcileDetailOpen(true)}>Chi tiết nguồn quỹ</Button>
+                    <Button type="primary" disabled={!nominationOverview.data?.fundingEnded}
+                      onClick={() => setReconcileOpen(true)}>
+                      {campaign.fundingReconciledAt ? "Đối soát lại" : "Đối soát ngân sách"}
+                    </Button>
+                  </Space>
+                  {contributionTable}
+                </div>,
+              },
+              {
+                key: "quotas", label: "Phân bổ suất học bổng",
+                children: <NominationQuotaSection campaignId={campaign.id} />,
+              },
+              {
+                key: "nominations", label: "Danh sách đề cử",
+                children: <CampaignVerificationResultsPanel campaignId={campaign.id} embedded />,
+              },
+              {
+                key: "awards", label: "Cấp học bổng",
+                children: <CampaignNominationAwardPanel campaignId={campaign.id} campaign={campaign} />,
+              },
+              {
+                key: "transparency", label: "Báo cáo minh bạch",
+                children: <AdminCampaignTransparencyTab campaignId={campaign.id} onGoToAwards={() => setActiveTab("awards")} />,
+              },
+            ]} />
+          </div>
+        </AdminTableCard>
+      ) : <>
       {/* 4 Unified Admin KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <AdminKpiCard
@@ -756,236 +1097,7 @@ export default function CampaignDetailPage() {
                         </Card>
                       )}
 
-                      {campaign.status !== "DRAFT" && (
-                        <Card
-                          size="small"
-                          className="rounded-2xl border-[#D6E5E2] shadow-xs"
-                          title={
-                            <div className="flex items-center gap-2 text-slate-900 font-bold">
-                              <ClockCircleOutlined className="text-teal-700" />
-                              <span>Quản lý Vòng đời Gây quỹ & Tiếp nhận hồ sơ</span>
-                            </div>
-                          }
-                        >
-                          <Row gutter={[16, 16]}>
-                            <Col xs={24} md={12}>
-                              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3 h-full">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-bold text-slate-800 text-sm">Cổng Gây quỹ (Nhà tài trợ)</span>
-                                  <Tag color={FUNDING_STATUS_COLORS[campaign.fundingStatus || "NOT_STARTED"]} className="font-semibold">
-                                    {FUNDING_STATUS_LABELS[campaign.fundingStatus || "NOT_STARTED"]}
-                                  </Tag>
-                                </div>
-                                <div className="text-xs text-slate-500">
-                                  Thời hạn: {campaign.fundingStart ? new Date(campaign.fundingStart).toLocaleDateString("vi-VN") : "Chưa đặt"} - {campaign.fundingEnd ? new Date(campaign.fundingEnd).toLocaleDateString("vi-VN") : "Chưa đặt"}
-                                </div>
-                                {campaign.fundingPauseReason && (
-                                  <div className="text-xs text-amber-700 bg-amber-50 p-2 rounded border border-amber-200">
-                                    Lý do tạm dừng: {campaign.fundingPauseReason}
-                                  </div>
-                                )}
-                                {campaign.status === "OPEN_FOR_FUNDING" && (
-                                  <Space wrap size="small" className="pt-1">
-                                    {campaign.fundingStatus === "OPEN" && (
-                                      <>
-                                        <Button
-                                          size="small"
-                                          icon={<PauseCircleOutlined />}
-                                          onClick={() => pauseFundingMutation.mutate()}
-                                          loading={pauseFundingMutation.isPending}
-                                          className="text-amber-600 border-amber-300 hover:text-amber-500 hover:border-amber-400"
-                                        >
-                                          Tạm dừng gây quỹ
-                                        </Button>
-                                        <Popconfirm
-                                          title="Đóng cổng gây quỹ?"
-                                          description="Nhà tài trợ sẽ không thể quyên góp thêm cho chiến dịch này."
-                                          onConfirm={() => closeFundingMutation.mutate()}
-                                          okText="Đóng gây quỹ"
-                                          cancelText="Hủy"
-                                          okButtonProps={{ danger: true }}
-                                        >
-                                          <Button
-                                            size="small"
-                                            danger
-                                            icon={<StopOutlined />}
-                                            loading={closeFundingMutation.isPending}
-                                          >
-                                            Đóng gây quỹ
-                                          </Button>
-                                        </Popconfirm>
-                                      </>
-                                    )}
-
-                                    {campaign.fundingStatus === "PAUSED" && (
-                                      <>
-                                        <Button
-                                          size="small"
-                                          type="primary"
-                                          icon={<PlayCircleOutlined />}
-                                          onClick={() => {
-                                            const now = new Date();
-                                            if (campaign.fundingEnd && new Date(campaign.fundingEnd) <= now) {
-                                              setReopenFundingOpen(true);
-                                            } else {
-                                              resumeFundingMutation.mutate();
-                                            }
-                                          }}
-                                          loading={resumeFundingMutation.isPending}
-                                          className="bg-teal-600 hover:bg-teal-500"
-                                        >
-                                          Tiếp tục gây quỹ
-                                        </Button>
-                                        <Popconfirm
-                                          title="Đóng cổng gây quỹ?"
-                                          description="Nhà tài trợ sẽ không thể quyên góp thêm cho chiến dịch này."
-                                          onConfirm={() => closeFundingMutation.mutate()}
-                                          okText="Đóng gây quỹ"
-                                          cancelText="Hủy"
-                                          okButtonProps={{ danger: true }}
-                                        >
-                                          <Button
-                                            size="small"
-                                            danger
-                                            icon={<StopOutlined />}
-                                            loading={closeFundingMutation.isPending}
-                                          >
-                                            Đóng gây quỹ
-                                          </Button>
-                                        </Popconfirm>
-                                      </>
-                                    )}
-
-                                    {campaign.fundingStatus === "CLOSED" && (
-                                      <Button
-                                        size="small"
-                                        type="primary"
-                                        icon={<RedoOutlined />}
-                                        onClick={() => setReopenFundingOpen(true)}
-                                        loading={resumeFundingMutation.isPending}
-                                        className="bg-teal-600 hover:bg-teal-500"
-                                      >
-                                        Mở lại gây quỹ
-                                      </Button>
-                                    )}
-                                  </Space>
-                                )}
-                                {campaign.status === "CLOSED" && (
-                                  <div className="text-xs text-slate-400 italic">Chiến dịch đã đóng chính thức toàn bộ.</div>
-                                )}
-                              </div>
-                            </Col>
-
-                            <Col xs={24} md={12}>
-                              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3 h-full">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-bold text-slate-800 text-sm">Cổng Tiếp nhận Hồ sơ (Học sinh)</span>
-                                  <Tag color={APPLICATION_STATUS_COLORS[campaign.applicationStatus || "NOT_STARTED"]} className="font-semibold">
-                                    {APPLICATION_STATUS_LABELS[campaign.applicationStatus || "NOT_STARTED"]}
-                                  </Tag>
-                                </div>
-                                <div className="text-xs text-slate-500">
-                                  Thời hạn: {campaign.applicationStart ? new Date(campaign.applicationStart).toLocaleDateString("vi-VN") : "Chưa đặt"} - {campaign.applicationEnd ? new Date(campaign.applicationEnd).toLocaleDateString("vi-VN") : "Chưa đặt"}
-                                </div>
-                                {campaign.applicationPauseReason && (
-                                  <div className="text-xs text-amber-700 bg-amber-50 p-2 rounded border border-amber-200">
-                                    Lý do tạm dừng: {campaign.applicationPauseReason}
-                                  </div>
-                                )}
-                                {campaign.status === "OPEN_FOR_FUNDING" && (
-                                  <Space wrap size="small" className="pt-1">
-                                    {campaign.applicationStatus === "OPEN" && (
-                                      <>
-                                        <Button
-                                          size="small"
-                                          icon={<PauseCircleOutlined />}
-                                          onClick={() => pauseApplicationsMutation.mutate()}
-                                          loading={pauseApplicationsMutation.isPending}
-                                          className="text-amber-600 border-amber-300 hover:text-amber-500 hover:border-amber-400"
-                                        >
-                                          Tạm dừng nhận hồ sơ
-                                        </Button>
-                                        <Popconfirm
-                                          title="Đóng cổng tiếp nhận hồ sơ?"
-                                          description="Học sinh mới sẽ không thể nộp hồ sơ. Các hồ sơ đã nộp vẫn được xét duyệt bình thường."
-                                          onConfirm={() => closeApplicationsMutation.mutate()}
-                                          okText="Đóng nhận hồ sơ"
-                                          cancelText="Hủy"
-                                          okButtonProps={{ danger: true }}
-                                        >
-                                          <Button
-                                            size="small"
-                                            danger
-                                            icon={<StopOutlined />}
-                                            loading={closeApplicationsMutation.isPending}
-                                          >
-                                            Đóng nhận hồ sơ
-                                          </Button>
-                                        </Popconfirm>
-                                      </>
-                                    )}
-
-                                    {campaign.applicationStatus === "PAUSED" && (
-                                      <>
-                                        <Button
-                                          size="small"
-                                          type="primary"
-                                          icon={<PlayCircleOutlined />}
-                                          onClick={() => {
-                                            const now = new Date();
-                                            if (campaign.applicationEnd && new Date(campaign.applicationEnd) <= now) {
-                                              setReopenApplicationOpen(true);
-                                            } else {
-                                              resumeApplicationsMutation.mutate();
-                                            }
-                                          }}
-                                          loading={resumeApplicationsMutation.isPending}
-                                          className="bg-teal-600 hover:bg-teal-500"
-                                        >
-                                          Tiếp tục nhận hồ sơ
-                                        </Button>
-                                        <Popconfirm
-                                          title="Đóng cổng tiếp nhận hồ sơ?"
-                                          description="Học sinh mới sẽ không thể nộp hồ sơ. Các hồ sơ đã nộp vẫn được xét duyệt bình thường."
-                                          onConfirm={() => closeApplicationsMutation.mutate()}
-                                          okText="Đóng nhận hồ sơ"
-                                          cancelText="Hủy"
-                                          okButtonProps={{ danger: true }}
-                                        >
-                                          <Button
-                                            size="small"
-                                            danger
-                                            icon={<StopOutlined />}
-                                            loading={closeApplicationsMutation.isPending}
-                                          >
-                                            Đóng nhận hồ sơ
-                                          </Button>
-                                        </Popconfirm>
-                                      </>
-                                    )}
-
-                                    {campaign.applicationStatus === "CLOSED" && (
-                                      <Button
-                                        size="small"
-                                        type="primary"
-                                        icon={<RedoOutlined />}
-                                        onClick={() => setReopenApplicationOpen(true)}
-                                        loading={resumeApplicationsMutation.isPending}
-                                        className="bg-teal-600 hover:bg-teal-500"
-                                      >
-                                        Mở lại nhận hồ sơ
-                                      </Button>
-                                    )}
-                                  </Space>
-                                )}
-                                {campaign.status === "CLOSED" && (
-                                  <div className="text-xs text-slate-400 italic">Chiến dịch đã đóng chính thức toàn bộ.</div>
-                                )}
-                              </div>
-                            </Col>
-                          </Row>
-                        </Card>
-                      )}
+                      {lifecycleControls}
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="space-y-4">
@@ -1049,36 +1161,7 @@ export default function CampaignDetailPage() {
                         </div>
                       </div>
 
-                      <div className="space-y-3 pt-2">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-base font-bold text-slate-800 m-0">
-                            Danh sách đóng góp tài trợ ({campaign.contributionCount || totalContributions})
-                          </h3>
-                        </div>
-                        <div className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
-                          <Table<SponsorContribution>
-                            size="middle"
-                            scroll={{ x: "max-content" }}
-                            columns={sponsorColumns}
-                            dataSource={contributions}
-                            rowKey="id"
-                            loading={isLoadingContributions}
-                            locale={{ emptyText: "Chưa có lượt đóng góp tài trợ nào." }}
-                            pagination={{
-                              current: contribPage,
-                              pageSize: contribPageSize,
-                              total: totalContributions,
-                              showSizeChanger: true,
-                              pageSizeOptions: ["10", "20", "50"],
-                              onChange: (p, ps) => {
-                                setContribPage(p);
-                                setContribPageSize(ps);
-                              },
-                              showTotal: (t) => `Tổng cộng ${t} giao dịch tài trợ`,
-                            }}
-                          />
-                        </div>
-                      </div>
+                      {contributionTable}
                     </div>
                   ),
                 },
@@ -1211,6 +1294,11 @@ export default function CampaignDetailPage() {
                             ),
                           },
                           {
+                            key: "nominationQuotas",
+                            label: "Hạn mức đề cử",
+                            children: <NominationQuotaSection campaignId={campaign.id} />,
+                          },
+                          {
                             key: "assignments",
                             label: "Phân công hồ sơ",
                             children: <CampaignAssignmentsSection campaignId={campaign.id} />,
@@ -1279,6 +1367,7 @@ export default function CampaignDetailPage() {
           </AdminTableCard>
         );
       })()}
+      </>}
 
       {/* Modal: Chi tiết tài chính & nguồn quỹ */}
       <Modal

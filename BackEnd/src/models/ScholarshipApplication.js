@@ -159,6 +159,37 @@ const scholarshipApplicationSchema = new Schema(
     latestPaperReceiptId: { type: Schema.Types.ObjectId, ref: "PaperDossierReceipt", default: null },
     paperDispatch: { type: paperDispatchSchema, default: () => ({ declaredSent: false }) },
     intakeAdminId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    // Dossier nominated by a school/agency (VERIFIER org). Students no longer apply themselves.
+    nomination: {
+      type: new Schema(
+        {
+          organizationId: { type: Schema.Types.ObjectId, ref: "VerificationOrganization", required: true },
+          nominatedByUserId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+          // true = the student account was created by this nomination (PENDING until Admin accepts)
+          studentAccountCreated: { type: Boolean, default: false },
+          credentialsIssuedAt: { type: Date, default: null },
+          accountLinkStatus: {
+            type: String,
+            enum: [
+              "NEW_PENDING_ACCOUNT",
+              "PENDING_STUDENT_CONFIRMATION",
+              "VERIFIED",
+              "NEEDS_ACCOUNT_VERIFICATION",
+            ],
+            default: "VERIFIED",
+          },
+          accountLinkReason: { type: String, trim: true, default: null },
+          candidateUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+          accountVerifiedAt: { type: Date, default: null },
+          accountVerifiedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+          accountActivatedAt: { type: Date, default: null },
+          activationIssueCount: { type: Number, default: 0, min: 0 },
+          lastActivationIssuedAt: { type: Date, default: null },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
 
     // 3-Actor Review & 4-Eyes Principle
     screenedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
@@ -262,6 +293,8 @@ scholarshipApplicationSchema.index(
   { unique: true, partialFilterExpression: { applicationCode: { $type: "string" } } }
 );
 scholarshipApplicationSchema.index({ campaignId: 1, status: 1, submittedAt: -1 });
+scholarshipApplicationSchema.index({ campaignId: 1, "nomination.organizationId": 1 });
+scholarshipApplicationSchema.index({ studentCccdHash: 1 });
 scholarshipApplicationSchema.index({
   campaignId: 1,
   "applicantInfo.residenceProvinceCode": 1,

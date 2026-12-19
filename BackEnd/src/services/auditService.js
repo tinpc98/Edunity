@@ -8,10 +8,11 @@ const audit = async (
   const finalActorType = !actorAdminId || actorType === "SYSTEM"
     ? "SYSTEM"
     : ["ADMIN", "VERIFIER"].includes(actorType) ? actorType : "ADMIN";
-  await AuditLog.create(
+  const entries = await AuditLog.create(
     [{ actorAdminId, actorType: finalActorType, action, targetType, targetId, beforeState, afterState }],
     { session }
   );
+  return entries?.[0]?._id;
 };
 
 module.exports = { audit };

@@ -18,7 +18,10 @@ const sessionContentSchema = new Schema(
     fileName: { type: String, default: null },
     mimeType: { type: String, default: null },
     size: { type: Number, default: null },
+    uploadedAt: Date,
     order: { type: Number, required: true, min: 1 },
+    learningMaterial: Boolean,
+    draft: Boolean,
   },
   { _id: true }
 );
@@ -99,6 +102,21 @@ const rescheduleMetadataSchema = new Schema(
   { _id: false }
 );
 
+const learningContentSchema = new Schema({
+  title: { type: String, maxlength: 200 },
+  curriculumUnitId: { type: Schema.Types.ObjectId, ref: "CurriculumUnit", default: null },
+  content: { type: String, maxlength: 12000 },
+  preparation: { type: String, maxlength: 3000 },
+  review: { type: String, maxlength: 3000 },
+  publishedAt: Date,
+}, { _id: false });
+
+const classroomAssessmentSchema = new Schema({
+  assessmentId: { type: Schema.Types.ObjectId, ref: "Assessment", required: true },
+  startedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  startedAt: { type: Date, required: true },
+}, { _id: false });
+
 const sessionSchema = new Schema(
   {
     classId: { type: Schema.Types.ObjectId, ref: "Class", required: true },
@@ -118,6 +136,10 @@ const sessionSchema = new Schema(
     description: String, // mô tả/tổng quan buổi học
 
     contents: { type: [sessionContentSchema], default: [] },
+    learningDraft: { type: learningContentSchema, select: false },
+    publishedLearning: { type: learningContentSchema, select: false },
+    learningRevision: { type: Number, select: false, default: 0 },
+    classroomAssessment: { type: classroomAssessmentSchema, default: null },
 
     startDatetime: { type: Date, required: true },
     endDatetime: { type: Date, required: true },

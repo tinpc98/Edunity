@@ -1,6 +1,5 @@
 import type { NewsItem, StatItem, Testimonial } from "../types/home";
 
-export const LOGO_URL = "https://lh3.googleusercontent.com/aida-public/AB6AXuB8J3cE2D-jqio5ErG4GcmCBJ3_LphYBmN3fr-vy0vNEPUU7Qz_HUMqjpdoJ8-pESfWgaDlTpnE5LM16zwXsbPOIqpq6Dhv_AHmUTNSP2LWnYvm5Nk2FAN8I9Ui8NV3dxlywxVM5Sxq9IZjqSNNDO8mrDUi50cZm5vIS8RS-T33XAY7S3v_0y--5Hpybu_7wPFKUIlqcOBWhYf8gQ6BnPHewR2ZM7Sr05AHscClqqkO7RNgqq4b6DXr";
 export const HERO_BANNER_URL = "https://lh3.googleusercontent.com/aida-public/AB6AXuA6MkSB_fYEquFuNn8hfzOPN_A0gMncQ46DgAvEvRy53XdlqtgsdauRRaoWH3rQRHChbeL3oXl9LwyHM9SVdimVKlxLsGVQwizadBDYJLmdj4JcK7bHz0L1p5WN87MbAqorprypZVNXzKV1ALsUGuxgaj7Q1JJskioORHVKVl9D3k18t89yVvp2VU5PqdCxS80GQ65-b26JRwR9kpOhk1dDXK6W2Ojc3YbQXPtKZIylQCPVyLNrdWXu";
 
 export const STATS_ITEMS: StatItem[] = [

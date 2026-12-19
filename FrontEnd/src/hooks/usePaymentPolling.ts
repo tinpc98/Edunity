@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { gatewayPaymentService, paymentKeys } from "../services/gatewayPayment.service";
 import { FetchError } from "../api/apiClient";
 import type { Payment, PaymentUiState } from "../types/payment";
+import { useAuthStore } from "../stores/auth.store";
 
 export const PAYMENT_POLL_INTERVAL_MS = 3000;
 
@@ -175,7 +176,7 @@ export interface UsePaymentPollingOptions {
 
 /**
  * Unified TanStack Query hook to poll GET /api/payments/:id every ~3 seconds
- * for both STUDENT (TUITION) and SPONSOR (DONATION) payment flows.
+ * for tuition checkout and scholarship contributions.
  * - Automatically stops polling on terminal or reconciliation states.
  * - Pauses polling when browser tab is hidden (`refetchIntervalInBackground: false`).
  * - Immediately refetches when user focuses window (`refetchOnWindowFocus: true`).
@@ -188,9 +189,11 @@ export function usePaymentPolling({
   pollIntervalMs = PAYMENT_POLL_INTERVAL_MS,
 }: UsePaymentPollingOptions) {
   const queryClient = useQueryClient();
+  const userId = useAuthStore((state) => state.user?.userId);
+  const queryKey = [...paymentKeys.detail(paymentId || ""), userId];
 
   const query = useQuery<Payment, Error>({
-    queryKey: paymentKeys.detail(paymentId || ""),
+    queryKey,
     queryFn: () => gatewayPaymentService.getPaymentById(paymentId!),
     enabled: Boolean(paymentId) && enabled,
     refetchInterval: (q) => {
@@ -226,7 +229,7 @@ export function usePaymentPolling({
 
   const stopPolling = () => {
     if (paymentId) {
-      queryClient.cancelQueries({ queryKey: paymentKeys.detail(paymentId) });
+      queryClient.cancelQueries({ queryKey });
     }
   };
 

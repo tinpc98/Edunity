@@ -8,6 +8,12 @@ const documentFileSchema = new Schema(
     side: { type: String, enum: ["FRONT", "BACK", "SINGLE"], required: true },
     storageKey: { type: String, required: true }, // private object storage key — never a public URL
     mimeType: String,
+    // Optional for legacy files; new teacher verification submissions classify each qualification file.
+    qualificationEvidenceType: {
+      type: String,
+      enum: ["GRADUATION_DIPLOMA", "PROFESSIONAL_CERTIFICATE"],
+      default: undefined,
+    },
   },
   { _id: false }
 );

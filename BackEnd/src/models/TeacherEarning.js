@@ -15,6 +15,9 @@ const teacherEarningSchema = new Schema(
     commissionAmount: { type: Schema.Types.Decimal128, required: true }, // grossAmount * commissionRate
     netAmount: { type: Schema.Types.Decimal128, required: true }, // grossAmount - commissionAmount
     status: { type: String, enum: ["PENDING", "AVAILABLE", "PAID_OUT", "CANCELLED", "HELD"], default: "PENDING" },
+    sourcePaymentId: { type: Schema.Types.ObjectId, ref: "Payment", default: null },
+    transferredFromEnrollmentId: { type: Schema.Types.ObjectId, ref: "Enrollment", default: null },
+    transferredFromEarningId: { type: Schema.Types.ObjectId, ref: "TeacherEarning", default: null },
 
     // V3 Settlement Gate (TIN-FIN-PR7/PR10): All new earnings default to requiring settlement hold (fail-closed)
     settlementHoldRequired: { type: Boolean, default: true },

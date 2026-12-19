@@ -24,7 +24,7 @@ const authTokenService = require("./authTokenService");
 const tokenRevocationService = require("./tokenRevocationService");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
-const ROLES = ["STUDENT", "TEACHER", "SPONSOR", "ADMIN"];
+const ROLES = ["STUDENT", "TEACHER", "SPONSOR", "ADMIN", "PARENT", "VERIFIER"];
 const USER_STATUSES = ["ACTIVE", "PENDING", "SUSPENDED", "BANNED"];
 const SETTABLE_STATUSES = ["ACTIVE", "SUSPENDED", "BANNED"];
 
@@ -119,6 +119,8 @@ const listUsers = async (query, paging) => {
       { email: pattern },
       { "studentProfile.fullName": pattern },
       { "teacherProfile.fullName": pattern },
+      { "parentProfile.fullName": pattern },
+      { "parentProfile.displayName": pattern },
       { "sponsorProfile.representativeName": pattern },
       { "sponsorProfile.organizationName": pattern },
     ];

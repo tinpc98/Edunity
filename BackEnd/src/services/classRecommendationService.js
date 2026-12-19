@@ -2,7 +2,14 @@
 const mongoose = require("mongoose");
 const { Class, Course, Enrollment, Review, User } = require("../models");
 const { CLASS_NOT_FOUND, FORBIDDEN } = require("../utils/errors");
-const { hasEnrollmentPolicy, isEnrollmentClosed, HOUR_MS } = require("../utils/classEnrollmentPolicy");
+const {
+  hasEnrollmentPolicy,
+  isEnrollmentClosed,
+  isV4Class,
+  isV4AutoCancelEnabled,
+  getBatchSeatMetrics,
+  HOUR_MS,
+} = require("../utils/classEnrollmentPolicy");
 const { toPublic } = require("../utils/publicView");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
@@ -102,7 +109,12 @@ const describeReputation = ({ ratingAverage, ratingCount }) => ({
 // --- P2-01A: eligibility --------------------------------------------------------------------
 
 /** Every reason a class cannot be shown on Home right now; empty = eligible. Mirrors createEnrollment's checks. */
-const ineligibilityReasons = (cls, { courseActive, teacherActive }, now = new Date()) => {
+const ineligibilityReasons = (
+  cls,
+  { courseActive, teacherActive },
+  now = new Date(),
+  { includeUpcomingEnrollment = false } = {}
+) => {
   const reasons = [];
   if (cls.isDeleted || cls.status === "CANCELLED") reasons.push("CANCELLED");
   else if (["IN_PROGRESS", "COMPLETED"].includes(cls.status)) reasons.push("STARTED");
@@ -110,9 +122,14 @@ const ineligibilityReasons = (cls, { courseActive, teacherActive }, now = new Da
   if (cls.status === "OPEN" && cls.enrollmentPlan?.action === "CANCEL" && ["CHOSEN", "PENDING", "APPROVED"].includes(cls.enrollmentPlan.status)) {
     reasons.push("ENROLLMENT_SUSPENDED");
   }
+  if (isV4Class(cls) && !isV4AutoCancelEnabled()) {
+    reasons.push("V4_ENROLLMENT_NOT_READY");
+  }
   if (!courseActive) reasons.push("COURSE_INACTIVE");
   if (!teacherActive) reasons.push("TEACHER_INACTIVE");
-  if (cls.enrollmentStart && now < new Date(cls.enrollmentStart)) reasons.push("ENROLLMENT_NOT_STARTED");
+  if (!includeUpcomingEnrollment && cls.enrollmentStart && now < new Date(cls.enrollmentStart)) {
+    reasons.push("ENROLLMENT_NOT_STARTED");
+  }
   if (isEnrollmentClosed(cls, now)) reasons.push("ENROLLMENT_CLOSED");
   if (!(Number(cls.enrolledCount) < Number(cls.capacity))) reasons.push("FULL");
   if (!cls.schedule?.length || toTime(cls.startDate) === null) reasons.push("INVALID_SCHEDULE");
@@ -162,41 +179,33 @@ const compareRanked = (a, b) =>
   (toTime(a.cls.startDate) ?? Infinity) - (toTime(b.cls.startDate) ?? Infinity) ||
   String(a.cls._id).localeCompare(String(b.cls._id));
 
-/** Same count as classEnrollmentService.confirmedCountOf, batched for many classes. */
-const getConfirmedCounts = async (classes) => {
-  const withPolicy = classes.filter(hasEnrollmentPolicy);
-  if (!withPolicy.length) return new Map();
-  const rows = await Enrollment.aggregate([
-    { $match: { classId: { $in: withPolicy.map((c) => c._id) }, enrollmentStatus: "CONFIRMED" } },
-    { $group: { _id: { classId: "$classId", version: "$scheduleVersion" }, count: { $sum: 1 } } },
-  ]);
-  const counts = new Map();
-  for (const cls of withPolicy) {
-    const own = rows.filter((row) => row._id.classId.equals(cls._id));
-    const relevant = cls.scheduleVersion > 0 ? own.filter((row) => row._id.version === cls.scheduleVersion) : own;
-    counts.set(cls._id.toString(), relevant.reduce((sum, row) => sum + row.count, 0));
-  }
-  return counts;
-};
+// Home explicitly prioritizes the teacher's real review average, then the number of valid reviews.
+const compareHomePriority = (a, b) =>
+  (b.reputation?.ratingAverage || 0) - (a.reputation?.ratingAverage || 0) ||
+  (b.reputation?.ratingCount || 0) - (a.reputation?.ratingCount || 0) ||
+  compareRanked(a, b);
+
+const rankForHome = (ranked) => [...ranked].sort(compareHomePriority);
 
 /** Eligibility + scores for every class given, in 4 queries regardless of how many classes (no N+1). */
-const evaluateClasses = async (classes, now = new Date()) => {
+const evaluateClasses = async (classes, now = new Date(), options = {}) => {
   if (!classes.length) return [];
-  const [activeCourseIds, activeTeachers, ratingStats, confirmedCounts] = await Promise.all([
+  const [activeCourseIds, activeTeachers, ratingStats, seatMetricsMap] = await Promise.all([
     Course.distinct("_id", { _id: { $in: classes.map((c) => c.courseId) }, status: "ACTIVE", ...NOT_DELETED }),
     User.distinct("_id", {
       _id: { $in: classes.map((c) => c.teacherId) }, role: "TEACHER", status: "ACTIVE",
       "teacherProfile.verificationStatus": "VERIFIED", ...NOT_DELETED,
     }),
     getTeacherRatingStats(classes.map((c) => c.teacherId)),
-    getConfirmedCounts(classes),
+    getBatchSeatMetrics(Enrollment, classes, now),
   ]);
   const courseSet = new Set(activeCourseIds.map(String));
   const teacherSet = new Set(activeTeachers.map(String));
 
   return classes.map((cls) => {
     const reputation = describeReputation(ratingStats.get(String(cls.teacherId)) || { ratingAverage: 0, ratingCount: 0 });
-    const confirmedCount = confirmedCounts.get(String(cls._id));
+    const seatMetrics = seatMetricsMap.get(String(cls._id));
+    const confirmedCount = seatMetrics ? seatMetrics.confirmedCount : null;
     const { parts, total } = scoreBreakdown({
       reputation: reputation.reputationScore,
       urgency: urgencyScore(cls.enrollmentEnd, now),
@@ -205,10 +214,16 @@ const evaluateClasses = async (classes, now = new Date()) => {
     });
     return {
       cls,
-      reasons: ineligibilityReasons(cls, { courseActive: courseSet.has(String(cls.courseId)), teacherActive: teacherSet.has(String(cls.teacherId)) }, now),
+      reasons: ineligibilityReasons(
+        cls,
+        { courseActive: courseSet.has(String(cls.courseId)), teacherActive: teacherSet.has(String(cls.teacherId)) },
+        now,
+        options
+      ),
       reputation,
       reputationScore: reputation.reputationScore,
       confirmedCount: confirmedCount ?? null,
+      seatMetrics,
       parts,
       recommendationScore: total,
     };
@@ -219,10 +234,10 @@ const evaluateClasses = async (classes, now = new Date()) => {
  * Eligible classes matching `query`, ranked best first. Ranking happens on the full set, before any limit or page.
  * shortcut: loads every OPEN class matching the query into memory; move scoring into an aggregation if OPEN classes reach the tens of thousands.
  */
-const rankEligibleClasses = async (query = {}, now = new Date()) => {
+const rankEligibleClasses = async (query = {}, now = new Date(), options = {}) => {
   // The caller's own status filter may narrow further; eligibility still requires OPEN
   const classes = await Class.find({ status: "OPEN", ...NOT_DELETED, ...query }).lean();
-  const evaluated = await evaluateClasses(classes, now);
+  const evaluated = await evaluateClasses(classes, now, options);
   return evaluated.filter((item) => item.reasons.length === 0).sort(compareRanked);
 };
 
@@ -231,30 +246,66 @@ const selectRecommended = (ranked, { limit = RECOMMENDATION_CONFIG.homeLimit, pe
   const selected = [];
   const capped = new Set();
   const perTeacherCount = new Map();
-  for (const item of ranked) {
-    if (selected.length >= limit) break;
+  const selectedIds = new Set();
+  const selectedSubjects = new Set();
+  const selectedGrades = new Set();
+  const originalOrder = new Map(ranked.map((item, index) => [String(item.cls._id), index]));
+
+  const canSelect = (item) => (perTeacherCount.get(String(item.cls.teacherId)) || 0) < perTeacher;
+  const select = (item) => {
+    const id = String(item.cls._id);
+    if (selectedIds.has(id) || selected.length >= limit) return false;
     const teacherId = String(item.cls.teacherId);
     const used = perTeacherCount.get(teacherId) || 0;
-    if (used >= perTeacher) {
-      capped.add(String(item.cls._id));
-      continue;
-    }
+    if (used >= perTeacher) return false;
+    selectedIds.add(id);
     perTeacherCount.set(teacherId, used + 1);
+    if (item.cls.subjectId) selectedSubjects.add(String(item.cls.subjectId));
+    if (item.cls.gradeLevel) selectedGrades.add(String(item.cls.gradeLevel));
     selected.push(item);
+    return true;
+  };
+
+  // If both price types are available, reserve one of each before filling the remaining slots.
+  for (const classType of ["FREE", "PAID"]) {
+    const candidate = ranked.find((item) => item.cls.classType === classType && !selectedIds.has(String(item.cls._id)) && canSelect(item));
+    if (candidate) select(candidate);
   }
+
+  // Prefer new teachers, subjects and grades before allowing repeats in those dimensions.
+  for (const item of ranked) {
+    if (selected.length >= limit) break;
+    const subjectId = item.cls.subjectId ? String(item.cls.subjectId) : null;
+    const gradeLevel = item.cls.gradeLevel ? String(item.cls.gradeLevel) : null;
+    const addsVariety = !perTeacherCount.has(String(item.cls.teacherId)) ||
+      (subjectId && !selectedSubjects.has(subjectId)) ||
+      (gradeLevel && !selectedGrades.has(gradeLevel));
+    if (!selectedIds.has(String(item.cls._id)) && canSelect(item) && addsVariety) select(item);
+  }
+
+  // Fill any remaining slots while retaining the per-teacher limit.
+  for (const item of ranked) {
+    if (selected.length >= limit) break;
+    if (selectedIds.has(String(item.cls._id))) continue;
+    if (canSelect(item)) select(item);
+    else capped.add(String(item.cls._id));
+  }
+
+  selected.sort((a, b) => originalOrder.get(String(a.cls._id)) - originalOrder.get(String(b.cls._id)));
   return { selected, capped };
 };
 
 // Public card fields: the teacher's real rating only. Internal scores never leave the server here.
 const toPublicRanked = (item) => ({
   ...toPublic(item.cls),
+  ...(item.seatMetrics || {}),
   confirmedCount: item.confirmedCount ?? undefined,
   teacherRatingAverage: item.reputation.ratingAverage,
   teacherRatingCount: item.reputation.ratingCount,
 });
 
 const getRecommendedClasses = async (now = new Date()) => {
-  const { selected } = selectRecommended(await rankEligibleClasses({}, now));
+  const { selected } = selectRecommended(rankForHome(await rankEligibleClasses({}, now, { includeUpcomingEnrollment: true })));
   return { items: selected.map(toPublicRanked), total: selected.length };
 };
 
@@ -267,11 +318,13 @@ const getClassRecommendationStatus = async (teacherId, classId, now = new Date()
   if (!cls) throw CLASS_NOT_FOUND();
   if (String(cls.teacherId) !== String(teacherId)) throw FORBIDDEN();
 
-  const [own] = await evaluateClasses([cls], now);
+  const [own] = await evaluateClasses([cls], now, { includeUpcomingEnrollment: true });
   let state = "INELIGIBLE";
   let notSelectedReason = null;
   if (own.reasons.length === 0) {
-    const { selected, capped } = selectRecommended(await rankEligibleClasses({}, now));
+    const { selected, capped } = selectRecommended(
+      rankForHome(await rankEligibleClasses({}, now, { includeUpcomingEnrollment: true }))
+    );
     if (selected.some((item) => String(item.cls._id) === String(cls._id))) state = "RECOMMENDED";
     else {
       state = "ELIGIBLE_NOT_SELECTED";
@@ -321,6 +374,7 @@ module.exports = {
   freshnessScore,
   scoreBreakdown,
   compareRanked,
+  rankForHome,
   evaluateClasses,
   rankEligibleClasses,
   selectRecommended,

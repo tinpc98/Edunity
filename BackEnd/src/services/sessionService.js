@@ -20,6 +20,7 @@ const presenceService = require("./sessionPresenceService");
 const earlyEnd = require("./sessionEarlyEndService");
 const demoAccess = require("./demoAccess");
 const { runInTeacherScheduleTx } = require("../utils/teacherScheduleLock");
+const { authorizeLearning, loadLearningClass } = require("./learningAccess");
 
 const JOIN_WINDOW_BEFORE_MS = 10 * 60 * 1000; // 10 minutes pre-open waiting room window (TIN-05D)
 const LATE_AFTER_SECONDS = 5 * 60; // 5 minutes (300s) student late threshold (TIN-05D)
@@ -458,16 +459,16 @@ const replanSessions = async (teacherId, classId) => {
     // What the teacher added to the old sessions (names, materials) moves to the new ones in the same order
     const previous = await Session.find({ classId: cls._id, status: "SCHEDULED" })
       .sort({ startDatetime: 1 })
-      .select("title contents")
+      .select("title description contents +learningDraft +publishedLearning +learningRevision")
       .session(dbSession)
       .lean();
-    await Session.deleteMany({ classId: cls._id, status: "SCHEDULED" }, { session: dbSession });
-    if (!cls.startDate || !cls.endDate || !Array.isArray(cls.schedule) || cls.schedule.length === 0) {
-      return { generatedCount: 0, sessions: [] };
-    }
-
     const now = new Date();
-    const occurrences = computePlannedOccurrences(cls, { maxOccurrences: 366 }).filter((occ) => occ.startDatetime > now);
+    const hasSchedule = cls.startDate && cls.endDate && Array.isArray(cls.schedule) && cls.schedule.length > 0;
+    const occurrences = hasSchedule ? computePlannedOccurrences(cls, { maxOccurrences: 366 }).filter((occ) => occ.startDatetime > now) : [];
+    const retained = previous.slice(occurrences.length).filter((lesson) => lesson.learningDraft || lesson.publishedLearning || lesson.contents?.length)
+      .map(({ _id }) => _id);
+    if (retained.length) await Session.updateMany({ _id: { $in: retained } }, { $set: { status: "CANCELLED", lifecycleState: "CANCELLED" } }, { session: dbSession });
+    await Session.deleteMany({ classId: cls._id, status: "SCHEDULED", _id: { $nin: retained } }, { session: dbSession });
     let nextNumber = await getNextSessionNumber(cls._id, dbSession);
     const docs = occurrences.map((occ, index) => {
       assertSessionTimes(cls, occ.startDatetime, occ.endDatetime, `planned[${index}]`, now);
@@ -478,6 +479,9 @@ const replanSessions = async (teacherId, classId) => {
         teacherId: cls.teacherId,
         title: previous[index] && !/^Buổi \d+$/.test(previous[index].title) ? previous[index].title : `Buổi ${sessionNumber}`,
         contents: previous[index] ? previous[index].contents || [] : [],
+        description: previous[index]?.description,
+        learningDraft: previous[index]?.learningDraft,
+        publishedLearning: previous[index]?.publishedLearning,
         sessionNumber,
         scheduleSource: "SCHEDULE_GENERATED",
         startDatetime: occ.startDatetime,
@@ -489,6 +493,23 @@ const replanSessions = async (teacherId, classId) => {
       await assertNoTeacherOverlap(cls.teacherId, docs.map((doc, index) => ({ ...doc, label: `Buổi ${doc.sessionNumber || index + 1}` })), null, dbSession);
     }
     const created = docs.length ? await Session.insertMany(docs, { session: dbSession }) : [];
+    // Prompt 06 & 07: Keep class-scoped assignments & assessments intact when draft sessions are replanned
+    const { Assignment, Assessment } = require("../models");
+    for (let index = 0; index < previous.length; index += 1) {
+      const oldSessionId = previous[index]._id;
+      const newSession = created[index];
+      const nextSessionId = newSession ? newSession._id : null;
+      await Assignment.updateMany(
+        { classId: cls._id, sessionId: oldSessionId, isDeleted: { $ne: true } },
+        { $set: { sessionId: nextSessionId } },
+        { session: dbSession }
+      );
+      await Assessment.updateMany(
+        { classId: cls._id, sessionId: oldSessionId, isDeleted: { $ne: true } },
+        { $set: { sessionId: nextSessionId } },
+        { session: dbSession }
+      );
+    }
     return { generatedCount: created.length, sessions: created.map((doc) => doc.toObject()) };
   });
 };
@@ -496,25 +517,27 @@ const replanSessions = async (teacherId, classId) => {
 const MAX_SESSION_MATERIALS = 10;
 const MATERIALS_LOCKED_CLASS_STATUSES = ["REJECTED", ...CLOSED_CLASS_STATUSES];
 
-const presentMaterial = (content) => {
-  const signed = content.storageKey ? storage.createSignedUrl(content.storageKey, { fileName: content.fileName || content.title }) : null;
-  return {
-    id: String(content._id),
-    title: content.title,
-    type: content.type,
-    fileName: content.fileName || null,
-    mimeType: content.mimeType || null,
-    size: content.size || null,
-    order: content.order,
-    url: signed ? signed.url : null,
-    urlExpiresAt: signed ? signed.expiresAt : null,
-  };
-};
+const presentMaterial = (content, lesson, user, studentId) => ({
+  id: String(content._id),
+  title: content.title,
+  type: content.type,
+  fileName: content.fileName || null,
+  mimeType: content.mimeType || null,
+  size: content.size || null,
+  uploadedAt: content.uploadedAt || null,
+  order: content.order,
+  url: null,
+  urlExpiresAt: null,
+  draft: Boolean(content.draft),
+  downloadPath: content.storageKey ? `/sessions/${lesson._id}/materials/${content._id}/download${user.role === "PARENT" ? `?studentId=${encodeURIComponent(studentId)}` : ""}` : null,
+});
 
-const materialsOf = (session) => [...(session.contents || [])].sort((a, b) => a.order - b.order).map(presentMaterial);
+const visibleMaterials = (session, user) => (session.contents || []).filter((content) => content.type === "MATERIAL" && (user.role === "TEACHER" || !content.draft));
+const materialsOf = (session, user, studentId) => visibleMaterials(session, user).sort((a, b) => a.order - b.order)
+  .map((content) => presentMaterial(content, session, user, studentId));
 
 /** Admins, the class teacher and its enrolled students can read the session materials. */
-const listSessionMaterials = async (user, sessionId) => {
+const sessionMaterialAccess = async (user, sessionId, studentId) => {
   if (!mongoose.isValidObjectId(sessionId)) throw sessionNotFound();
   const session = await Session.findById(sessionId).select("teacherId classId contents isDemo").lean();
   if (!session) throw sessionNotFound();
@@ -524,10 +547,27 @@ const listSessionMaterials = async (user, sessionId) => {
   } else if (user.role === "STUDENT") {
     const enrolled = await demoAccess.studentEligible(session, user.id, { allowCompleted: true });
     if (!enrolled) throw new AppError("Not enrolled in this class", "NOT_ENROLLED", 403);
+    await require("./rolePermissionService").assertPermission("student.learning", user.role);
+  } else if (user.role === "PARENT") {
+    await authorizeLearning(user, await loadLearningClass(session.classId), { studentId, lesson: session });
   } else if (user.role !== "ADMIN") {
     throw FORBIDDEN("Only admins, the class's teacher and its students can read its materials");
   }
-  return materialsOf(session);
+  return session;
+};
+
+const listSessionMaterials = async (user, sessionId, studentId) => materialsOf(await sessionMaterialAccess(user, sessionId, studentId), user, studentId);
+
+const downloadSessionMaterial = async (user, sessionId, materialId, studentId) => {
+  const session = await sessionMaterialAccess(user, sessionId, studentId);
+  const file = visibleMaterials(session, user).find((item) => String(item._id) === materialId);
+  if (!file || storage.parsePrivateKey(file.storageKey)?.purpose !== "SESSION_MATERIAL") throw new AppError("Không tìm thấy tài liệu.", "MATERIAL_NOT_FOUND", 404);
+  try {
+    return { ...await storage.readPrivateFile(file.storageKey), fileName: file.fileName || file.title };
+  } catch (error) {
+    if (error.code === "ENOENT") throw new AppError("Không tìm thấy tài liệu.", "MATERIAL_NOT_FOUND", 404);
+    throw error;
+  }
 };
 
 const getOwnEditableSession = async (teacherId, sessionId) => {
@@ -560,18 +600,31 @@ const addSessionMaterial = async (teacherId, sessionId, body = {}) => {
   // The count is part of the write, so two uploads at once cannot go past the limit
   const order = Math.max(0, ...(session.contents || []).map((content) => content.order)) + 1;
   const updated = await Session.findOneAndUpdate(
-    { _id: session._id, [`contents.${MAX_SESSION_MATERIALS - 1}`]: { $exists: false } },
+    { _id: session._id, status: { $ne: "CANCELLED" }, "contents.storageKey": { $ne: storageKey }, [`contents.${MAX_SESSION_MATERIALS - 1}`]: { $exists: false } },
     {
       $push: {
-        contents: { title, type: "MATERIAL", storageKey, fileName, mimeType: storage.mimeTypeOf(storageKey), size, order },
+        contents: { title, type: "MATERIAL", storageKey, fileName, mimeType: storage.mimeTypeOf(storageKey), size, order, uploadedAt: new Date(),
+          ...(body.draft === true && { draft: true, learningMaterial: true }) },
       },
     },
     { returnDocument: "after" }
   ).lean();
   if (!updated) {
+    if (await Session.exists({ _id: session._id, "contents.storageKey": storageKey })) throw new AppError("This file is already attached to the session", "MATERIAL_ALREADY_ATTACHED", 409);
     throw new AppError(`A session holds at most ${MAX_SESSION_MATERIALS} materials`, "TOO_MANY_MATERIALS", 409);
   }
-  return materialsOf(updated);
+  return materialsOf(updated, { role: "TEACHER" });
+};
+
+const renameSessionMaterial = async (teacherId, sessionId, materialId, title) => {
+  const session = await getOwnEditableSession(teacherId, sessionId);
+  if (typeof title !== "string" || !title.trim() || title.trim().length > 200) throw validationError("Nhập tên tài liệu từ 1 đến 200 ký tự.");
+  if (!mongoose.isObjectIdOrHexString(materialId)) throw new AppError("Không tìm thấy tài liệu.", "MATERIAL_NOT_FOUND", 404);
+  const updated = await Session.findOneAndUpdate({ _id: session._id, status: { $ne: "CANCELLED" },
+    contents: { $elemMatch: { _id: materialId, type: "MATERIAL" } } },
+  { $set: { "contents.$.title": title.trim() } }, { returnDocument: "after" }).lean();
+  if (!updated) throw new AppError("Không tìm thấy tài liệu có thể chỉnh sửa.", "MATERIAL_NOT_FOUND", 404);
+  return materialsOf(updated, { role: "TEACHER" });
 };
 
 const removeSessionMaterial = async (teacherId, sessionId, materialId) => {
@@ -584,7 +637,7 @@ const removeSessionMaterial = async (teacherId, sessionId, materialId) => {
     { $pull: { contents: { _id: materialId } } },
     { returnDocument: "after" }
   ).lean();
-  return materialsOf(updated);
+  return materialsOf(updated, { role: "TEACHER" });
 };
 
 const BUSY_RANGE_MAX_MS = 400 * 24 * 60 * 60 * 1000;
@@ -614,6 +667,10 @@ const listBusySessions = async (teacherId, query = {}) => {
 };
 
 const updateSession = async (teacherId, sessionId, body = {}) => {
+  if (body.learning !== undefined) {
+    if (Object.keys(body).some((key) => key !== "learning")) throw validationError("Lưu nội dung và thay đổi lịch học trong các thao tác riêng.");
+    return require("./classLearningService").saveSessionLearning(teacherId, sessionId, body.learning);
+  }
   await getVerifiedTeacher(teacherId);
   const preSession = await getOwnSession(teacherId, sessionId);
   if (preSession.isDemo) throw FORBIDDEN("Lịch demo được quản lý trong Demo Mode.");
@@ -743,6 +800,7 @@ const joinSession = async (user, sessionId) => {
     // BR-12: Enrollment phải tồn tại (CONFIRMED) trước khi Join Session
     const enrollment = await demoAccess.studentEligible(session, user.id, { schedule: true });
     if (!enrollment) throw new AppError("Not enrolled in this class", "NOT_ENROLLED", 403);
+    if (await require("./scheduleRefundService").hasApprovedLeave(session, user.id)) throw FORBIDDEN("Bạn đã được duyệt nghỉ riêng buổi này.");
     role = "PARTICIPANT";
   }
 
@@ -762,14 +820,18 @@ const joinSession = async (user, sessionId) => {
 
   // BR-14: Session Room chi truy cap duoc trong thoi gian cho phep
   const now = new Date();
-  const windowStart = new Date(session.startDatetime.getTime() - JOIN_WINDOW_BEFORE_MS);
+  const rawStartMs = session.startDatetime ? new Date(session.startDatetime).getTime() : NaN;
+  const rawEndMs = session.endDatetime ? new Date(session.endDatetime).getTime() : NaN;
+  if (!Number.isFinite(rawStartMs) || !Number.isFinite(rawEndMs)) {
+    throw new AppError("Session schedule time is invalid", "SESSION_NOT_JOINABLE", 409);
+  }
+  const windowStart = new Date(rawStartMs - JOIN_WINDOW_BEFORE_MS);
   // The Teacher keeps access during the post-end grace period (overtime) of a running Session
   const joinWindowEnd =
     role === "HOST" && ["IN_PROGRESS", "INTERRUPTED"].includes(session.status)
-      ? new Date(session.endDatetime.getTime() + presenceService.POST_END_GRACE_PERIOD_MS)
-      : session.endDatetime;
-  const demoWaitingHost = session.isDemo && role === "HOST" && session.status === "WAITING";
-  if (!demoWaitingHost && (now < windowStart || now > joinWindowEnd)) {
+      ? new Date(rawEndMs + presenceService.POST_END_GRACE_PERIOD_MS)
+      : new Date(rawEndMs);
+  if (now < windowStart || now > joinWindowEnd) {
     throw new AppError(
       `Session is not joinable now. Starts at ${session.startDatetime.toISOString()}`,
       "SESSION_NOT_JOINABLE",
@@ -944,11 +1006,9 @@ const joinSession = async (user, sessionId) => {
   }
 
   // NFR-12: token het han khi buoi hoc ket thuc; Teacher: het grace period de co the day qua gio
-  const expiresAt =
-    demoWaitingHost ? new Date(nowMs + session.demoDurationMinutes * 60_000)
-      : role === "HOST"
-      ? new Date(session.endDatetime.getTime() + presenceService.POST_END_GRACE_PERIOD_MS)
-      : session.endDatetime;
+  const expiresAt = role === "HOST"
+    ? new Date(session.endDatetime.getTime() + presenceService.POST_END_GRACE_PERIOD_MS)
+    : session.endDatetime;
   const firstJoinDeadlineAt =
     !session.isDemo && role === "PARTICIPANT" && !hasVerifiedPriorJoin
       ? new Date(Math.min(endMs, startMs + STUDENT_FIRST_JOIN_DEADLINE_SECONDS * 1000))
@@ -1088,7 +1148,7 @@ const endPreparedSession = async (teacherId, sessionDoc, body) => {
       if (!current || !canEndSession(current)) {
         throw new AppError("Only an IN_PROGRESS session can be ended", "SESSION_NOT_IN_PROGRESS", 409);
       }
-      const earlyEndPolicy = earlyEnd.validate(current.endDatetime, now, body.reason);
+      const earlyEndPolicy = current.isDemo ? null : earlyEnd.validate(current.endDatetime, now, body.reason);
 
       current.status = "COMPLETED";
       current.roomState = "ENDED";
@@ -1107,7 +1167,7 @@ const endPreparedSession = async (teacherId, sessionDoc, body) => {
 
       // 3. Lay danh sach dang ky CONFIRMED va danh sach da diem danh (tuan tu de an toan voi dbSession)
       const enrollments = await demoAccess.attendanceRoster(current, dbSession);
-      await earlyEnd.record(current, cls, enrollments, earlyEndPolicy, dbSession);
+      if (!current.isDemo) await earlyEnd.record(current, cls, enrollments, earlyEndPolicy, dbSession);
 
       const existingAttendances = await SessionAttendance.find({ sessionId: current._id })
         .select("studentId attendanceStatus")
@@ -1182,7 +1242,7 @@ const endPreparedSession = async (teacherId, sessionDoc, body) => {
 };
 
 // FR-TEA-13: attendance list of a session for the owning Teacher
-const getSessionAttendance = async (teacherId, sessionId) => {
+const getSessionAttendance = async (teacherId, sessionId, includeRoster = false) => {
   await getVerifiedTeacher(teacherId);
   const session = await getOwnSession(teacherId, sessionId, true);
   const rows = await SessionAttendance.find({ sessionId: session._id })
@@ -1190,10 +1250,20 @@ const getSessionAttendance = async (teacherId, sessionId) => {
     .populate("studentId", "email studentProfile.fullName studentProfile.avatarUrl")
     .lean();
   const ended = session.status === "COMPLETED" || (session.status === "INTERRUPTED" && session.roomState === "ENDED");
-  return rows.map((row) => ({
+  const recorded = rows.map((row) => ({
     ...row,
+    ...(includeRoster && !row.finalizedAt && !session.attendanceFinalizedAt && { attendanceStatus: null }),
     canRequestCorrection: ended && Boolean(session.attendanceFinalizedAt || row.finalizedAt),
   }));
+  if (!includeRoster || session.isDemo || session.status === "CANCELLED") return recorded;
+  const recordedIds = new Set(rows.map((row) => String(row.studentId?._id)));
+  const rosterIds = ended
+    ? (await require("./sessionEvaluationService").resolveSessionRoster({ _id: session.classId }, session)).studentIds
+    : (await Enrollment.find({ classId: session.classId, enrollmentStatus: "CONFIRMED" }).select("studentId").lean()).map(({ studentId }) => String(studentId));
+  const missingIds = rosterIds.filter((id) => !recordedIds.has(id));
+  const users = await User.find({ _id: { $in: missingIds } }).select("email studentProfile.fullName studentProfile.avatarUrl").lean();
+  return [...recorded, ...users.map((studentId) => ({ _id: `unrecorded:${studentId._id}`, sessionId: session._id,
+    classId: session.classId, studentId, attendanceStatus: null }))];
 };
 
 const handleLiveKitWebhook = async (event) => {
@@ -1216,12 +1286,14 @@ const handleLiveKitWebhook = async (event) => {
 };
 
 module.exports = {
+  downloadSessionMaterial,
   createSessions,
   generateSessionsFromSchedule,
   replanSessions,
   listBusySessions,
   listSessionMaterials,
   addSessionMaterial,
+  renameSessionMaterial,
   removeSessionMaterial,
   updateSession,
   deleteSession,

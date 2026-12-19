@@ -6,7 +6,6 @@
 const BOOTABLE_ENVS = ["development", "production"]; // "test" only ever runs through supertest, never as a server
 const MIN_SECRET_LENGTH = 32;
 const PLACEHOLDER = /change-?me|edunity-dev|your[-_]?secret|example/i;
-
 const parseCorsOrigins = (value) =>
   String(value || "")
     .split(",")
@@ -41,15 +40,23 @@ const validateEnv = (env = process.env) => {
   if (origins.includes("*")) problems.push("CORS_ORIGIN must list explicit origins, not *");
   const invalid = origins.filter((origin) => origin !== "*" && !isOrigin(origin));
   if (invalid.length) problems.push(`CORS_ORIGIN contains an invalid origin: ${invalid.join(", ")}`);
+  if (env.PARENT_LOGIN_OTP_MODE === "terminal" && env.NODE_ENV !== "development") {
+    problems.push("PARENT_LOGIN_OTP_MODE=terminal is only available in development");
+  }
 
   if (env.NODE_ENV !== "production") return problems;
 
   if (origins.length === 0) problems.push("CORS_ORIGIN is required in production");
 
   const required = ["JWT_SECRET", "FILE_URL_SECRET", "PAYMENT_WEBHOOK_SECRET", "PII_ENCRYPTION_KEY"];
+  if (env.PARENT_NOTIFICATION_MODE === "local") problems.push("Local parent OTP inbox is unavailable in production");
+  if (env.PARENT_NOTIFICATION_MODE === "twilio" && env.PARENT_SMS_ENABLED === "true") required.push("PARENT_OTP_HMAC_SECRET");
   const liveKit = ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"].filter((name) => env[name]);
   if (liveKit.length > 0 && liveKit.length < 3) problems.push("LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set together");
   if (liveKit.length === 0) required.push("ROOM_TOKEN_SECRET"); // only signs classroom tokens when LiveKit is off
+  if (String(env.AI_ENABLED || "").trim().toLowerCase() === "true" && !env.ANTHROPIC_API_KEY) {
+    problems.push("ANTHROPIC_API_KEY is required when AI_ENABLED=true");
+  }
 
   required.forEach((name) => checkSecret(env, name, problems));
 

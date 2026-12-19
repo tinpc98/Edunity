@@ -42,7 +42,7 @@ const submit = async (name, identityBody) =>
     .send({
       documents: [
         { documentType: "IDENTITY", files: [{ side: "FRONT", storageKey: await upload(name, "IDENTITY") }, { side: "BACK", storageKey: await upload(name, "IDENTITY") }] },
-        { documentType: "QUALIFICATION", files: [{ storageKey: await upload(name, "QUALIFICATION") }] },
+        { documentType: "QUALIFICATION", files: [{ storageKey: await upload(name, "QUALIFICATION"), qualificationEvidenceType: "GRADUATION_DIPLOMA" }] },
       ],
       identity: identityBody,
     });

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Upload } from "antd";
+import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Upload } from "antd";
 import type { UploadFile } from "antd";
 import { PlusOutlined, UploadOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
@@ -51,6 +51,7 @@ export default function VerificationEditModal({
   const [form] = Form.useForm<EditValues>();
   const [newIdentityFiles, setNewIdentityFiles] = useState<Partial<Record<"FRONT" | "BACK", File>>>({});
   const [removedQualifications, setRemovedQualifications] = useState<string[]>([]);
+  const [newDiplomaFile, setNewDiplomaFile] = useState<UploadFile[]>([]);
   const [newQualifications, setNewQualifications] = useState<UploadFile[]>([]);
   const [editIdentity, setEditIdentity] = useState(false);
   const [editTeaching, setEditTeaching] = useState(Boolean(dossier.teachingProfile));
@@ -66,6 +67,7 @@ export default function VerificationEditModal({
     .filter((doc) => doc.documentType === "QUALIFICATION")
     .flatMap((doc) => doc.files) ?? [];
   const keptQualifications = qualifications.filter((file) => file.url && !removedQualifications.includes(file.storageKey));
+  const hasKeptDiploma = keptQualifications.some((file) => file.qualificationEvidenceType === "GRADUATION_DIPLOMA");
   const oldIdentityFile = (side: "FRONT" | "BACK") => identityFiles.find((file) => file.side === side && file.url);
   const needsIdentity = !dossier.identity || cccdSides.some(({ side }) => newIdentityFiles[side] || !oldIdentityFile(side));
   const showIdentity = needsIdentity || editIdentity;
@@ -85,11 +87,16 @@ export default function VerificationEditModal({
 
   const mutation = useMutation({
     mutationFn: async (values: EditValues) => {
-      const upload = async (purpose: DocumentType, file: File, side: FileSide) => {
+      const upload = async (
+        purpose: DocumentType,
+        file: File,
+        side: FileSide,
+        qualificationEvidenceType?: "GRADUATION_DIPLOMA" | "PROFESSIONAL_CERTIFICATE",
+      ) => {
         const { storageKey, mimeType } = await teacherVerificationService.uploadPrivateFile(
           purpose, file, pending ? revision : undefined
         );
-        return { storageKey, mimeType, side };
+        return { storageKey, mimeType, side, ...(qualificationEvidenceType ? { qualificationEvidenceType } : {}) };
       };
       const cccd = await Promise.all(cccdSides.map(async ({ side, label }) => {
         const replacement = newIdentityFiles[side];
@@ -98,8 +105,11 @@ export default function VerificationEditModal({
         if (!original) throw new Error(`Vui lòng tải lên ${label.toLocaleLowerCase("vi")}.`);
         return { storageKey: original.storageKey, side, mimeType: original.mimeType };
       }));
-      const added = await Promise.all(newQualifications.map(({ originFileObj }) =>
-        upload("QUALIFICATION", originFileObj!, "SINGLE")
+      const addedDiploma = newDiplomaFile[0]?.originFileObj
+        ? await upload("QUALIFICATION", newDiplomaFile[0].originFileObj, "SINGLE", "GRADUATION_DIPLOMA")
+        : null;
+      const addedCertificates = await Promise.all(newQualifications.map(({ originFileObj }) =>
+        upload("QUALIFICATION", originFileObj!, "SINGLE", "PROFESSIONAL_CERTIFICATE")
       ));
       const payload: SubmitVerificationRequest = {
         verificationRevision: pending || rejected ? revision : undefined,
@@ -108,8 +118,11 @@ export default function VerificationEditModal({
           {
             documentType: "QUALIFICATION",
             files: [
-              ...keptQualifications.map(({ storageKey, side, mimeType }) => ({ storageKey, side, mimeType })),
-              ...added,
+              ...keptQualifications.map(({ storageKey, side, mimeType, qualificationEvidenceType }) => ({
+                storageKey, side, mimeType, qualificationEvidenceType,
+              })),
+              ...(addedDiploma ? [addedDiploma] : []),
+              ...addedCertificates,
             ],
           },
         ],
@@ -141,7 +154,8 @@ export default function VerificationEditModal({
 
   const title = pending ? "Chỉnh sửa hồ sơ chờ duyệt" : rejected ? "Cập nhật và nộp lại hồ sơ" : "Nộp hồ sơ xác minh";
   const hasRequiredFiles = cccdSides.every(({ side }) => newIdentityFiles[side] || oldIdentityFile(side)) &&
-    keptQualifications.length + newQualifications.length > 0;
+    (hasKeptDiploma || newDiplomaFile.length > 0) &&
+    keptQualifications.length + newDiplomaFile.length + newQualifications.length > 0;
 
   return (
     <Modal
@@ -226,14 +240,19 @@ export default function VerificationEditModal({
         </section>
 
         <section className="mb-5 space-y-3 rounded-xl border border-slate-200 p-4">
-          <h3 className="font-semibold text-slate-800">Bằng cấp và chứng chỉ</h3>
-          <p className="text-sm text-slate-600">Giữ lại tệp còn đúng. Bỏ tệp cần thay và tải tệp mới lên. Cần ít nhất một tệp bằng cấp hoặc chứng chỉ.</p>
+          <h3 className="font-semibold text-slate-800">Bằng tốt nghiệp và chứng chỉ bổ sung</h3>
+          <p className="text-sm text-slate-600">Bằng tốt nghiệp là minh chứng bắt buộc về trình độ học vấn. Chứng chỉ chuyên môn chỉ là tài liệu bổ sung; thẻ sinh viên không thay thế bằng tốt nghiệp. Các giấy tờ lịch sử được giữ nguyên.</p>
           {qualifications.map((file, index) => {
             if (!file.url) return null;
             const removed = removedQualifications.includes(file.storageKey);
+            const fileTitle = file.qualificationEvidenceType === "GRADUATION_DIPLOMA"
+              ? "Bằng tốt nghiệp"
+              : file.qualificationEvidenceType === "PROFESSIONAL_CERTIFICATE"
+                ? "Chứng chỉ chuyên môn"
+                : `Giấy tờ lịch sử chưa phân loại ${index + 1}`;
             return (
               <div key={file.storageKey} className="flex flex-wrap items-center gap-2">
-                {!removed && <div className="min-w-0 flex-1"><PrivateDocumentCard file={file} title={`Giấy tờ chuyên môn ${index + 1}`} variant="row" /></div>}
+                {!removed && <div className="min-w-0 flex-1"><PrivateDocumentCard file={file} title={fileTitle} variant="row" /></div>}
                 <Button size="small" danger={!removed} onClick={() => setRemovedQualifications((keys) => removed
                   ? keys.filter((key) => key !== file.storageKey)
                   : [...keys, file.storageKey])}>
@@ -242,6 +261,23 @@ export default function VerificationEditModal({
               </div>
             );
           })}
+          {!hasKeptDiploma && (
+            <Alert
+              type="warning"
+              showIcon
+              title="Cần bổ sung bằng tốt nghiệp"
+              description="Hồ sơ đang lưu chưa có tệp được phân loại là bằng tốt nghiệp. Tải bằng tốt nghiệp lên để gửi; giấy tờ cũ vẫn được bảo toàn trong lịch sử."
+            />
+          )}
+          <Upload
+            accept={PRIVATE_DOCUMENT_ACCEPT}
+            maxCount={1}
+            fileList={newDiplomaFile}
+            beforeUpload={(file) => checkFile(file) ? false : Upload.LIST_IGNORE}
+            onChange={({ fileList }) => setNewDiplomaFile(fileList.slice(-1))}
+          >
+            <Button icon={<UploadOutlined />}>{hasKeptDiploma ? "Thay / bổ sung bằng tốt nghiệp" : "Tải bằng tốt nghiệp lên"}</Button>
+          </Upload>
           <Upload
             multiple
             accept={PRIVATE_DOCUMENT_ACCEPT}
@@ -249,7 +285,7 @@ export default function VerificationEditModal({
             beforeUpload={(file) => checkFile(file) ? false : Upload.LIST_IGNORE}
             onChange={({ fileList }) => setNewQualifications(fileList)}
           >
-            <Button icon={<UploadOutlined />}>Tải bằng cấp hoặc chứng chỉ lên</Button>
+            <Button icon={<UploadOutlined />}>Tải chứng chỉ chuyên môn bổ sung lên</Button>
           </Upload>
         </section>
 

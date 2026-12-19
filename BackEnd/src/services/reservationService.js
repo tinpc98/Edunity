@@ -1,8 +1,7 @@
 const mongoose = require("mongoose");
 const Enrollment = require("../models/Enrollment");
 const Class = require("../models/Class");
-const ScholarshipUsage = require("../models/ScholarshipUsage");
-const Scholarship = require("../models/Scholarship");
+const { releasePendingScholarshipHold } = require("./scholarshipBalanceService");
 
 /**
  * Releases a reservation for an enrollment by updating its status,
@@ -45,30 +44,8 @@ const releaseReservation = async (enrollmentId, targetStatus, options = {}) => {
       { session: sess }
     );
 
-    // 3. Release any pending scholarship usage
-    const usages = await ScholarshipUsage.find({
-      enrollmentId: enrollment._id,
-      status: "PENDING"
-    }).session(sess);
-
-    for (const usage of usages) {
-      usage.status = "RELEASED";
-      await usage.save({ session: sess });
-
-      const sch = await Scholarship.findById(usage.scholarshipId).session(sess);
-      if (sch && sch.status !== "REVOKED") {
-        const isExpired = sch.status === "EXPIRED" || (sch.expiresAt && sch.expiresAt < new Date());
-        const newStatus = isExpired ? "EXPIRED" : "ACTIVE";
-        await Scholarship.updateOne(
-          { _id: usage.scholarshipId, status: { $in: ["ACTIVE", "EXHAUSTED", "EXPIRED"] } },
-          {
-            $inc: { remainingAmount: usage.amount },
-            $set: { status: newStatus },
-          },
-          { session: sess }
-        );
-      }
-    }
+    // 3. Release any pending scholarship usage via canonical balance service
+    await releasePendingScholarshipHold(enrollment._id, { session: sess, now: new Date() });
 
     return true;
   };

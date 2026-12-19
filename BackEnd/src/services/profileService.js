@@ -3,11 +3,12 @@ const { AppError } = require("../utils/errors");
 const { validationError, parseDate, isBlank, parseImageUrl } = require("../utils/http");
 const { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH, hashPasswordAsync, verifyPasswordAsync } = require("../utils/password");
 const { getAccessTtl } = require("../utils/jwt");
+const { parentName } = require("../utils/parentName");
 const storage = require("./storageService");
 const authTokenService = require("./authTokenService");
 const { savePendingProfile } = require("./teacherVerificationService");
 
-const PROFILE_KEY = { STUDENT: "studentProfile", TEACHER: "teacherProfile", SPONSOR: "sponsorProfile" };
+const PROFILE_KEY = { STUDENT: "studentProfile", PARENT: "parentProfile", TEACHER: "teacherProfile", SPONSOR: "sponsorProfile" };
 const SPONSOR_TYPES = ["INDIVIDUAL", "ORGANIZATION"];
 
 const getUser = async (userId) => {
@@ -29,6 +30,9 @@ const present = (user) => {
   if (user.role === "STUDENT") {
     const profile = user.studentProfile || {};
     return { ...base, fullName: profile.fullName, dateOfBirth: profile.dateOfBirth || null, avatarUrl: profile.avatarUrl || null, bio: profile.bio || null };
+  }
+  if (user.role === "PARENT") {
+    return { ...base, fullName: parentName(user.parentProfile?.fullName), avatarUrl: user.parentProfile?.avatarUrl || null };
   }
   if (user.role === "TEACHER") {
     const profile = user.teacherProfile || {};
@@ -77,7 +81,10 @@ const getMyProfile = async (userId) => present(await getUser(userId));
 const ensureProfile = (user) => {
   const key = PROFILE_KEY[user.role];
   if (!key) throw new AppError("This account has no editable profile", "PROFILE_NOT_EDITABLE", 400);
-  if (!user[key]) user[key] = user.role === "SPONSOR" ? { sponsorType: "INDIVIDUAL" } : { fullName: user.email };
+  if (!user[key]) {
+    if (user.role === "SPONSOR") user[key] = { sponsorType: "INDIVIDUAL" };
+    else user[key] = user.role === "PARENT" ? {} : { fullName: user.email };
+  }
   return { key, profile: user[key] };
 };
 
@@ -100,6 +107,12 @@ const updateMyProfile = async (userId, body) => {
       const dateOfBirth = parseDate(body.dateOfBirth, "dateOfBirth");
       if (dateOfBirth && dateOfBirth > new Date()) throw validationError("dateOfBirth must be in the past");
       profile.dateOfBirth = dateOfBirth || undefined;
+    }
+  } else if (user.role === "PARENT") {
+    if (body.fullName !== undefined) {
+      const name = parentName(body.fullName);
+      if (!name) throw validationError("Nhập họ tên thật của phụ huynh.");
+      profile.fullName = name;
     }
   } else if (user.role === "TEACHER") {
     const editsDossier = ["fullName", "biography", "qualificationSummary"].some((field) => body[field] !== undefined);

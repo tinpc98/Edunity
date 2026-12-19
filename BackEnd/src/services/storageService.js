@@ -8,7 +8,7 @@ const { getSecret } = require("../utils/secrets");
 /**
  * File storage (mục 11.8) on the local disk, split in two areas:
  *  - private/: identity, qualification and scholarship documents. Never served directly —
- *    only through a short-lived signed URL (NFR-04, NFR-14).
+ *    through a resource-authorized download or a short-lived signed URL (NFR-04, NFR-14).
  *  - public/: avatars and cover images, served as static files under /uploads.
  * Files are addressed by a storage key, so the driver can later be swapped for an object
  * storage (S3...) without changing what is stored in the database.
@@ -21,12 +21,15 @@ const PRIVATE_PURPOSES = [
   "IDENTITY",
   "QUALIFICATION",
   "SCHOLARSHIP_PROOF",
+  "FAMILY_REFUND_IDENTITY",
   "INCIDENT_EVIDENCE",
   "SESSION_MATERIAL",
+  "ASSIGNMENT_ATTACHMENT",
+  "SUBMISSION_FILE",
   "VERIFICATION_DOCUMENT",
   "REFUND_PROOF",
 ];
-const PUBLIC_PURPOSES = ["AVATAR", "COVER_IMAGE", "CAMPAIGN_ACTIVITY"];
+const PUBLIC_PURPOSES = ["AVATAR", "COVER_IMAGE", "CAMPAIGN_ACTIVITY", "CAMPAIGN_COVER"];
 const MAX_PRIVATE_SIZE = 10 * 1024 * 1024;
 const MAX_PUBLIC_SIZE = 5 * 1024 * 1024;
 // Slides with pictures are bigger than scanned documents
@@ -46,8 +49,15 @@ const OFFICE_TYPES = {
 };
 const MATERIAL_TYPES = { ...DOCUMENT_TYPES, ...OFFICE_TYPES };
 const typesFor = (purpose) =>
-  purpose === "INCIDENT_EVIDENCE" ? PRIVATE_TYPES : purpose === "SESSION_MATERIAL" ? MATERIAL_TYPES : DOCUMENT_TYPES;
-const sizeFor = (purpose) => (purpose === "SESSION_MATERIAL" ? MAX_MATERIAL_SIZE : MAX_PRIVATE_SIZE);
+  purpose === "FAMILY_REFUND_IDENTITY"
+    ? IMAGE_TYPES
+    : purpose === "INCIDENT_EVIDENCE"
+      ? PRIVATE_TYPES
+      : ["SESSION_MATERIAL", "ASSIGNMENT_ATTACHMENT", "SUBMISSION_FILE"].includes(purpose)
+        ? MATERIAL_TYPES
+        : DOCUMENT_TYPES;
+const sizeFor = (purpose) =>
+  ["SESSION_MATERIAL", "ASSIGNMENT_ATTACHMENT"].includes(purpose) ? MAX_MATERIAL_SIZE : MAX_PRIVATE_SIZE;
 const MIME_BY_EXTENSION = {
   jpg: "image/jpeg",
   png: "image/png",
@@ -144,6 +154,15 @@ const savePublicFile = async (purpose, file) => {
 };
 
 const getBaseUrl = () => (process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, "");
+const CAMPAIGN_COVER_PATTERN = /^\/uploads\/campaign_cover\/([a-f0-9-]{36}\.(?:jpg|png|webp))$/;
+const getCampaignCoverUrl = (filePath) => typeof filePath === "string" && CAMPAIGN_COVER_PATTERN.test(filePath)
+  ? `${getBaseUrl()}${filePath}` : null;
+const assertCampaignCover = async (filePath) => {
+  const match = typeof filePath === "string" && filePath.match(CAMPAIGN_COVER_PATTERN);
+  if (!match || !await exists(`public/campaign_cover/${match[1]}`)) {
+    throw validationError("Ảnh chiến dịch phải được tải lên Edunity");
+  }
+};
 
 const parsePrivateKey = (storageKey) => {
   const match = typeof storageKey === "string" ? storageKey.match(PRIVATE_KEY_PATTERN) : null;
@@ -185,6 +204,8 @@ const readPrivateFile = async (storageKey) => {
 
 const getUrlSecret = () => getSecret("FILE_URL_SECRET");
 const getUrlTtlMs = () => (parseInt(process.env.FILE_URL_TTL_SECONDS, 10) || 300) * 1000;
+const requiresAuthenticatedDownload = (purpose) =>
+  ["FAMILY_REFUND_IDENTITY", "SESSION_MATERIAL", "ASSIGNMENT_ATTACHMENT", "SUBMISSION_FILE"].includes(purpose);
 
 // Without a name the signed text is unchanged, so URLs issued before names existed stay valid
 const sign = (storageKey, expires, name = "") =>
@@ -215,13 +236,14 @@ const withSignedUrls = (documents) =>
 
 /**
  * Validates a signed download request and returns the file to stream.
- * The signature is the only credential: whoever was given the URL can read the file until it expires.
+ * The signature is the credential for legacy signed purposes. Protected resources use their own download route.
  */
 const resolveSignedDownload = async ({ key, expires, signature, name = "" }) => {
   const denied = () => new AppError("Invalid or expired file URL", "INVALID_FILE_URL", 403);
   const parsed = parsePrivateKey(key);
   const expiresAt = Number(expires);
   if (!parsed || !Number.isFinite(expiresAt) || typeof signature !== "string") throw denied();
+  if (requiresAuthenticatedDownload(parsed.purpose)) throw denied();
 
   if (typeof name !== "string") throw denied();
   const expected = sign(key, expiresAt, name);
@@ -242,7 +264,10 @@ module.exports = {
   savePrivateFile,
   saveContractPdf,
   savePublicFile,
+  getCampaignCoverUrl,
+  assertCampaignCover,
   parsePrivateKey,
+  privateFileExists: (storageKey) => Boolean(parsePrivateKey(storageKey)) && exists(storageKey),
   assertOwnedKeys,
   readPrivateFile,
   createSignedUrl,
@@ -251,5 +276,6 @@ module.exports = {
     return parsed ? MIME_BY_EXTENSION[parsed.extension] : null;
   },
   withSignedUrls,
+  requiresAuthenticatedDownload,
   resolveSignedDownload,
 };

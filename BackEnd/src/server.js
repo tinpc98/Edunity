@@ -14,9 +14,14 @@ require("./config/env").assertEnv();
 
 const app = require("./app");
 const connectDB = require("./config/db");
+const { initializeFamilyIndexes } = require("./config/familyIndexes");
 const { startJob } = require("./jobs/expireEnrollmentsJob");
 const { startSessionLifecycleJob } = require("./jobs/sessionLifecycleJob");
 const { startMaintenanceJob, stopFinancialOutboxWorker } = require("./jobs/maintenanceJob");
+const { startAiJobs } = require("./jobs/aiJobs");
+const { startParentNotificationJobs } = require("./jobs/parentNotificationJobs");
+const { startAssessmentAutoSubmitJob } = require("./jobs/assessmentAutoSubmitJob");
+const messageRealtime = require("./services/messageRealtimeService");
 
 const PORT = process.env.PORT || 3000;
 
@@ -29,17 +34,29 @@ const startServer = async () => {
     console.error("Failed to connect to MongoDB:", error.message);
     process.exit(1);
   }
+  try {
+    await initializeFamilyIndexes();
+  } catch (error) {
+    console.error("Failed to initialize MongoDB indexes:", error.message);
+    process.exit(1);
+  }
 
   startJob();
   startSessionLifecycleJob();
   startMaintenanceJob();
+  startAiJobs();
+  startParentNotificationJobs();
+  startAssessmentAutoSubmitJob();
 
-  const server = app.listen(PORT, "0.0.0.0", () => {
+  const localOtp = process.env.PARENT_LOGIN_OTP_MODE === "terminal";
+  const host = localOtp ? "127.0.0.1" : "0.0.0.0";
+  const server = app.listen(PORT, host, () => {
     console.log(`Server running on port ${PORT}`);
   });
 
   const handleShutdown = () => {
     stopFinancialOutboxWorker();
+    messageRealtime.closeAll();
     server.close(() => {
       process.exit(0);
     });

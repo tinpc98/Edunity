@@ -8,9 +8,11 @@ import {
   CheckCircleOutlined,
 } from "@ant-design/icons";
 import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
-import { getEnrollmentBlock } from "../../../utils/classEnrollmentWindow";
+import { describeStudentEnrollmentStatus } from "../../../utils/classEnrollmentWindow";
 import { useClassEnrollment } from "../hooks/useClassEnrollment";
 import { useEnrollmentBlock } from "../hooks/useEnrollmentBlock";
+import { useNow } from "../../../hooks/useNow";
+import { Tag } from "antd";
 
 interface ClassCardProps {
   item: ClassDiscoveryItem;
@@ -48,13 +50,22 @@ export default function ClassCard({ item }: ClassCardProps) {
     ratingAverage,
     ratingCount,
   } = item;
+  const displayedRatingAverage = item.teacherRatingAvailable === false
+    ? null
+    : item.teacherRatingAverage ?? ratingAverage;
+  const displayedRatingCount = item.teacherRatingAvailable === false
+    ? null
+    : item.teacherRatingCount ?? ratingCount;
 
   const isFree = classType === "FREE";
   const nearlyFull = seatsLeft > 0 && seatsLeft <= 3;
+  const nowMs = useNow(30_000);
+  const studentStatus = describeStudentEnrollmentStatus(item, nowMs);
+  const confirmed = item.confirmedCount ?? 0;
 
   const handleRegister = (e: React.MouseEvent) => {
     e.stopPropagation();
-    handleEnrollClass({ ...item, canEnroll: getEnrollmentBlock(item, Date.now()) === null });
+    handleEnrollClass({ ...item, canEnroll: enrollmentBlock === null });
   };
 
   const handleViewDetail = () => {
@@ -116,9 +127,9 @@ export default function ClassCard({ item }: ClassCardProps) {
           </div>
 
           <div className="flex items-center gap-1 text-xs font-semibold text-slate-500 shrink-0">
-            <StarFilled className="text-amber-400 text-xs" />
-            <span>{ratingAverage.toFixed(1)}</span>
-            <span className="text-[10px] text-slate-400">({ratingCount})</span>
+            {displayedRatingCount === null ? <span className="text-[10px] text-amber-700">Đánh giá chưa khả dụng</span> : displayedRatingCount === 0
+              ? <span className="text-[10px] text-slate-400">Chưa có đánh giá</span>
+              : <><StarFilled className="text-amber-400 text-xs" /><span>{displayedRatingAverage!.toFixed(1)}</span><span className="text-[10px] text-slate-400">({displayedRatingCount})</span></>}
           </div>
         </div>
 
@@ -155,7 +166,7 @@ export default function ClassCard({ item }: ClassCardProps) {
           >
             <TeamOutlined className="shrink-0" />
             {isFull ? (
-              <span>Đã đủ chỗ ({capacity}/{capacity})</span>
+              <span>Đã hết chỗ ({capacity}/{capacity})</span>
             ) : (
               <span>
                 {nearlyFull && "Sắp hết chỗ • "}
@@ -163,6 +174,26 @@ export default function ClassCard({ item }: ClassCardProps) {
               </span>
             )}
           </div>
+          <div className="flex items-center justify-between gap-1 pt-0.5 flex-wrap">
+            <Tag color={studentStatus.color} className="!m-0 text-[10px] font-semibold leading-4">
+              {studentStatus.label}
+            </Tag>
+            {item.minimumEnrollment != null && (
+              <span className="text-[10.5px] text-slate-500 font-medium">
+                Đã xác nhận: {confirmed}/{item.minimumEnrollment}
+              </span>
+            )}
+          </div>
+          {studentStatus.code === "NOT_OPEN_YET" && item.enrollmentStart && (
+            <div className="text-[10px] font-semibold text-amber-700">
+              Mở đăng ký: {new Date(item.enrollmentStart).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+            </div>
+          )}
+          {item.enrollmentEnd && (
+            <div className="text-[10px] text-slate-500">
+              Hạn đăng ký: {new Date(item.enrollmentEnd).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+            </div>
+          )}
         </div>
 
         {/* Price & Actions Row */}

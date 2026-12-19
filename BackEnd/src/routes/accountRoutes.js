@@ -7,12 +7,14 @@ const router = express.Router();
 const admin = [authMiddleware, requireRole("ADMIN")];
 const teacher = [authMiddleware, requireRole("TEACHER")];
 const student = [authMiddleware, requireRole("STUDENT")];
+const reviewUser = [authMiddleware, requireRole("STUDENT", "PARENT")];
+const studentReviewUser = [authMiddleware, requireRole("STUDENT")];
 
 // Reviews (Class-level) & Moderation
-router.post("/classes/:id/reviews", student, controller.createReview);
+router.post("/classes/:id/reviews", studentReviewUser, controller.createReview);
 router.get("/classes/:id/reviews", controller.getClassReviews);
 router.get("/teachers/:id/reviews", controller.getTeacherReviews);
-router.get("/me/reviews", student, controller.getMyReviews);
+router.get("/me/reviews", reviewUser, controller.getMyReviews);
 router.get("/admin/reviews", admin, controller.adminListReviews);
 router.get("/admin/reviews/:id", admin, controller.adminGetReviewDetail);
 router.post("/admin/reviews/:id/hide", admin, controller.hideReview);

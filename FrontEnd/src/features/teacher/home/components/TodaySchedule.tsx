@@ -4,7 +4,6 @@ import {
   ArrowRightOutlined, 
   LoginOutlined, 
   EyeOutlined,
-  CheckCircleOutlined
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import type { Session } from "../../../../types/session";
@@ -13,14 +12,14 @@ import { VERIFICATION_REQUIRED_MESSAGE } from "../../../../hooks/useTeacherVerif
 const { Title, Text } = Typography;
 
 interface TodayScheduleProps {
-  todaySessions: Session[];
+  sessions: Session[];
   onEnterLiveClass: (session: Session) => void;
   isVerified?: boolean;
   verificationMessage?: string;
 }
 
 export default function TodaySchedule({
-  todaySessions = [],
+  sessions = [],
   onEnterLiveClass,
   isVerified = false,
   verificationMessage = VERIFICATION_REQUIRED_MESSAGE,
@@ -31,7 +30,9 @@ export default function TodaySchedule({
     if (!isoString) return "--:--";
     try {
       const d = new Date(isoString);
-      return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      return new Intl.DateTimeFormat("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      }).format(d);
     } catch {
       return "--:--";
     }
@@ -42,9 +43,9 @@ export default function TodaySchedule({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <CalendarOutlined className="text-teal-600 text-[20px]" />
-          <Title level={4} style={{ margin: 0, fontSize: '16px' }}>Lịch dạy hôm nay</Title>
+          <Title level={4} style={{ margin: 0, fontSize: '16px' }}>Lịch giảng dạy sắp tới</Title>
           <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[12px] font-bold text-teal-600 ml-1">
-            {todaySessions.length} ca
+            {sessions.length} ca
           </span>
         </div>
         <Tooltip title={!isVerified ? verificationMessage : undefined}>
@@ -59,19 +60,17 @@ export default function TodaySchedule({
         </Tooltip>
       </div>
 
-      {todaySessions.length === 0 ? (
-        <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm text-center flex flex-col items-center justify-center">
-          <CheckCircleOutlined className="text-3xl text-emerald-500 mb-2" />
-          <Text strong className="text-[14px] text-gray-700">Hôm nay không có lịch dạy trực tuyến</Text>
-          <Text type="secondary" className="text-[12px] mt-1">
+      {sessions.length === 0 ? (
+        <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
+          <Text className="text-[13px] text-gray-600">
             {isVerified
-              ? "Thầy/Cô có thể nghỉ ngơi hoặc kiểm tra lịch các ngày tiếp theo trong tuần."
+              ? "Chưa có buổi học sắp tới."
               : verificationMessage}
           </Text>
         </div>
       ) : (
         <List
-          dataSource={todaySessions}
+          dataSource={sessions}
           renderItem={(session) => {
             const isInProgress = session.status === "IN_PROGRESS";
             const isCompleted = session.status === "COMPLETED";

@@ -3,6 +3,10 @@ import { useNavigate, Link } from "react-router-dom";
 import { AdminPageHero, AdminFilterBar, AdminFilterField, AdminTableCard } from "../../../../components/admin";
 import AdminKpiCard from "../../../../components/admin/AdminKpiCard";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { nominationKeys, scholarshipNominationService } from "../../../../services/scholarshipNomination.service";
+import { DocumentPreviewModal, type PreviewableFile } from "../../../../components/common/DocumentPreviewModal";
+import { SchoolNominationPanel } from "./SchoolNominationPanel";
+import { campaignKeys, campaignService } from "../../../../services/campaign.service";
 import {
   Tabs,
   Table,
@@ -63,7 +67,20 @@ export interface CampaignVerificationResultsPanelProps {
   onGoToAwards?: () => void;
 }
 
-export const CampaignVerificationResultsPanel: React.FC<CampaignVerificationResultsPanelProps> = ({
+export function CampaignVerificationResultsPanel(props: CampaignVerificationResultsPanelProps) {
+  const campaign = useQuery({
+    queryKey: campaignKeys.adminDetail(props.campaignId),
+    queryFn: () => campaignService.adminGetCampaign(props.campaignId),
+  });
+  if (campaign.isPending) return <Spin />;
+  if (campaign.isError) return <Alert type="error" showIcon title="Không tải được chiến dịch"
+    action={<Button onClick={() => campaign.refetch()}>Thử lại</Button>} />;
+  return campaign.data.verificationWorkflow === "LEGACY_DIRECT"
+    ? <LegacyVerificationResultsPanel {...props} />
+    : <SchoolNominationPanel campaignId={props.campaignId} />;
+}
+
+const LegacyVerificationResultsPanel: React.FC<CampaignVerificationResultsPanelProps> = ({
   campaignId,
   embedded = false,
   onGoToAwards,
@@ -125,6 +142,7 @@ export const CampaignVerificationResultsPanel: React.FC<CampaignVerificationResu
     refetch();
     refetchReadiness();
     refetchBatches();
+    void queryClient.invalidateQueries({ queryKey: nominationKeys.quotas(campaignId || "") });
   };
 
   const acceptItemMutation = useMutation({
@@ -169,10 +187,26 @@ export const CampaignVerificationResultsPanel: React.FC<CampaignVerificationResu
   const bulkAcceptBatchMutation = useMutation({
     mutationFn: (batchId: string) => verificationReviewService.bulkAcceptBatch(batchId),
     onSuccess: (res) => {
-      message.success(`Đã chấp nhận ${res.successCount}/${res.totalRequested} hồ sơ trong đợt.`);
+      if (res.failedCount > 0) {
+        message.warning(`Đã chấp nhận ${res.successCount}/${res.totalRequested} hồ sơ. Vui lòng kiểm tra các hồ sơ còn lại.`);
+      } else {
+        message.success(res.totalRequested === 0 ? "Đã chấp nhận danh sách 0 học sinh."
+          : `Đã chấp nhận ${res.successCount}/${res.totalRequested} hồ sơ trong đợt.`);
+      }
       invalidateAdminResultCaches();
     },
     onError: (err: any) => message.error(err.message || "Lỗi khi duyệt hàng loạt"),
+  });
+  const [confirmationPreview, setConfirmationPreview] = useState<PreviewableFile | null>(null);
+  const [emptyRevision, setEmptyRevision] = useState<{ id: string; reason: string } | null>(null);
+  const reviewBatch = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
+      scholarshipNominationService.reviewBatch(id, reason ? "REQUEST_REVISION" : "START", reason),
+    onSuccess: () => {
+      setEmptyRevision(null);
+      invalidateAdminResultCaches();
+    },
+    onError: (err: Error) => message.error(err.message),
   });
 
   if (isLoading) {
@@ -604,6 +638,31 @@ export const CampaignVerificationResultsPanel: React.FC<CampaignVerificationResu
                         ),
                       },
                       {
+                        title: "Văn bản xác nhận",
+                        key: "confirmationDocument",
+                        width: 160,
+                        render: (_: any, r: any) =>
+                          r.confirmationDocument?.storageKey ? (
+                            <Button
+                              size="small"
+                              onClick={async () => {
+                                try {
+                                  const { url } = await scholarshipNominationService.getFileUrl(r.confirmationDocument.storageKey);
+                                  setConfirmationPreview({
+                                    url, fileName: r.confirmationDocument.originalFileName || "Công văn xác nhận.pdf",
+                                  });
+                                } catch (err: any) {
+                                  message.error(err?.message || "Không mở được văn bản");
+                                }
+                              }}
+                            >
+                              Xem văn bản
+                            </Button>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          ),
+                      },
+                      {
                         title: "Trạng thái",
                         dataIndex: "status",
                         key: "status",
@@ -617,15 +676,27 @@ export const CampaignVerificationResultsPanel: React.FC<CampaignVerificationResu
                       {
                         title: "Thao tác",
                         key: "actions",
-                        width: 200,
+                        width: 300,
                         fixed: "right",
                         align: "right",
                         render: (_: any, r: any) => (
-                          <Space size="small">
+                          <Space size="small" wrap>
                             <Link to={`/admin/verification-batches/${r._id}`}>
                               <Button size="small">Xem chi tiết</Button>
                             </Link>
-                            {r.status === "SUBMITTED_TO_ADMIN" && (
+                            {r.status === "SUBMITTED_TO_ADMIN" && r.confirmationDocument?.storageKey && (
+                              <Button size="small" loading={reviewBatch.isPending}
+                                onClick={() => reviewBatch.mutate({ id: r._id })}>Bắt đầu kiểm tra</Button>
+                            )}
+                            {["SUBMITTED_TO_ADMIN", "ADMIN_REVIEWING"].includes(r.status) &&
+                              r.nominationSubmission?.nomineeCount === 0 && (
+                                <Button size="small" onClick={() => setEmptyRevision({ id: r._id, reason: "" })}>
+                                  Yêu cầu chỉnh sửa
+                                </Button>
+                              )}
+                            {(["SUBMITTED_TO_ADMIN", "ADMIN_REVIEWING"].includes(r.status) ||
+                              (r.status === "PARTIALLY_ACCEPTED" &&
+                                r.acceptedCount + r.revisionRequiredCount < r.totalIncludedCount)) && (
                               <Button
                                 type="primary"
                                 size="small"
@@ -734,6 +805,20 @@ export const CampaignVerificationResultsPanel: React.FC<CampaignVerificationResu
       />
 
       {/* Modal: Detail & Evidence Viewer */}
+      <DocumentPreviewModal file={confirmationPreview} onClose={() => setConfirmationPreview(null)} />
+      <Modal
+        title="Yêu cầu chỉnh sửa danh sách 0 học sinh"
+        open={Boolean(emptyRevision)}
+        onCancel={() => setEmptyRevision(null)}
+        onOk={() => { if (emptyRevision) reviewBatch.mutate(emptyRevision); }}
+        okText="Gửi yêu cầu"
+        okButtonProps={{ disabled: (emptyRevision?.reason.trim().length ?? 0) < 5 }}
+        confirmLoading={reviewBatch.isPending}
+      >
+        <Input.TextArea aria-label="Lý do yêu cầu chỉnh sửa" placeholder="Lý do yêu cầu chỉnh sửa"
+          rows={3} maxLength={1000} value={emptyRevision?.reason || ""}
+          onChange={(event) => setEmptyRevision((current) => current && { ...current, reason: event.target.value })} />
+      </Modal>
       <Modal
         title={
           <span className="font-bold text-slate-800">

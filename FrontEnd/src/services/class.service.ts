@@ -14,6 +14,9 @@ import type {
   ClassStatus,
   ClassType,
   EnrollmentPlanAction,
+  TeacherEnrollmentPolicyConfig,
+  AdminEnrollmentMonitoringParams,
+  AdminEnrollmentMonitoringResponse,
 } from "../types/class";
 import {
   adaptClassFromApi,
@@ -36,10 +39,13 @@ export const classKeys = {
   courseClasses: (courseId: string, params?: Record<string, any>) =>
     ["classes", "course", courseId, params] as const,
   teacherList: (filters?: Record<string, any>) => ["classes", "teacher", filters] as const,
+  teacherPolicy: () => ["classes", "teacher", "enrollment-policy"] as const,
   teacherDetail: (id: string) => ["classes", "teacher", "detail", id] as const,
   teacherStudents: (id: string, status?: string) => ["classes", "teacher", "students", id, status] as const,
   adminPending: (filters?: Record<string, any>) => ["classes", "admin", "pending", filters] as const,
   adminList: (filters: AdminClassListParams) => ["classes", "admin", "list", filters] as const,
+  adminMonitoring: (filters: AdminEnrollmentMonitoringParams) =>
+    ["classes", "admin", "enrollment-monitoring", filters] as const,
   adminDetail: (id: string) => ["classes", "admin", "detail", id] as const,
   // Nested under each detail key, so invalidating the detail refreshes its readiness too
   teacherReadiness: (id: string) => ["classes", "teacher", "detail", id, "readiness"] as const,
@@ -126,6 +132,10 @@ export const classService = {
     return adaptClassFromApi(data);
   },
 
+  async getTeacherEnrollmentPolicy(): Promise<TeacherEnrollmentPolicyConfig> {
+    return apiClient<TeacherEnrollmentPolicyConfig>("/teacher/classes/enrollment-policy");
+  },
+
   async createClass(payload: CreateClassPayload): Promise<ClassWithSessionPlan> {
     const data = await apiClient<ApiClass & { sessionPlan?: SessionPlanResult }>("/teacher/classes", {
       method: "POST",
@@ -158,7 +168,7 @@ export const classService = {
   },
 
   async chooseEnrollmentPlan(classId: string, payload: {
-    action: EnrollmentPlanAction; reason?: string; proposedFirstSessionAt?: string; proposedEnrollmentEnd?: string;
+    action: EnrollmentPlanAction; reason?: string; proposedStartDate?: string;
   }) {
     return apiClient(`/teacher/classes/${classId}/enrollment-plan`, { method: "POST", body: JSON.stringify(payload) });
   },
@@ -243,5 +253,25 @@ export const classService = {
       method: "POST",
     });
     return adaptClassFromApi(data);
+  },
+
+  async getAdminEnrollmentMonitoring(
+    params: AdminEnrollmentMonitoringParams = {}
+  ): Promise<AdminEnrollmentMonitoringResponse> {
+    const qs = buildQueryString(params);
+    const data = await apiClient<{
+      items: ApiClass[];
+      total: number;
+      page: number;
+      pageSize: number;
+      totalPages?: number;
+      summary: AdminEnrollmentMonitoringResponse["summary"];
+      teachers: AdminEnrollmentMonitoringResponse["teachers"];
+    }>(`/admin/classes/enrollment-monitoring${qs}`);
+    return {
+      ...adaptClassListFromApi(data),
+      summary: data.summary,
+      teachers: data.teachers || [],
+    };
   },
 };

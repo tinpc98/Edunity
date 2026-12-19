@@ -123,8 +123,17 @@ export interface ClassDiscoveryItem {
   canEnroll: boolean;
   enrollmentStart?: string | null;
   enrollmentEnd?: string | null;
+  enrollmentPolicyVersion?: "V3" | "V4" | null;
   minimumEnrollment?: number | null;
   confirmedCount?: number;
+  reservedCount?: number;
+  occupiedCount?: number;
+  availableCount?: number;
+  missingToMinimum?: number;
+  isReadyToStart?: boolean;
+  enrollmentOpen?: boolean;
+  v4EnrollmentBlocked?: boolean;
+  enrollmentState?: string;
   scheduleVersion?: number;
   startDate: string;
   endDate?: string;
@@ -137,8 +146,9 @@ export interface ClassDiscoveryItem {
   timeOfDay: TimeOfDay;
   ratingAverage: number;
   ratingCount: number;
-  teacherRatingAverage?: number;
-  teacherRatingCount?: number;
+  teacherRatingAverage?: number | null;
+  teacherRatingCount?: number | null;
+  teacherRatingAvailable?: boolean;
   totalSessions?: number;
   description?: string;
 }

@@ -43,6 +43,8 @@ export function adaptEnrollment(api: ApiEnrollment): Enrollment {
       price: parseDecimal(rawClass.price),
       capacity: rawClass.capacity,
       enrolledCount: rawClass.enrolledCount,
+      enrollmentPolicyVersion: rawClass.enrollmentPolicyVersion,
+      enrollmentCancellation: rawClass.enrollmentCancellation || null,
     };
   }
 
@@ -53,7 +55,30 @@ export function adaptEnrollment(api: ApiEnrollment): Enrollment {
     teacherId,
     studentId,
     enrollmentStatus: api.enrollmentStatus,
+    cancellationReason: api.cancellationReason || null,
+    cancellationChoiceStatus: api.cancellationChoiceStatus || "NONE",
+    cancellationChoiceOpenedAt: api.cancellationChoiceOpenedAt || null,
+    cancellationChoiceDeadlineAt: api.cancellationChoiceDeadlineAt || null,
+    cancellationChosenAt: api.cancellationChosenAt || null,
+    transferRootEnrollmentId: resolveId(api.transferRootEnrollmentId) || null,
+    transferInFromEnrollmentId: resolveId(api.transferInFromEnrollmentId) || null,
+    transferOutToEnrollmentId: resolveId(api.transferOutToEnrollmentId) || null,
+    sourcePaymentId: resolveId(api.sourcePaymentId) || null,
+    cancellationRefundCaseId: resolveId(api.cancellationRefundCaseId) || null,
+    cancellationRefundSummary: api.cancellationRefundSummary
+      ? {
+          id: api.cancellationRefundSummary.id || null,
+          caseNumber: api.cancellationRefundSummary.caseNumber || null,
+          status: api.cancellationRefundSummary.status || null,
+          eligibleAmount: parseDecimal(api.cancellationRefundSummary.eligibleAmount),
+          recipientIsParent: api.cancellationRefundSummary.recipientIsParent,
+        }
+      : null,
+    transferredToClass: api.transferredToClass || null,
+    serverNow: api.serverNow || null,
     scheduleVersion: api.scheduleVersion,
+    tuitionPayerParentId: resolveId(api.tuitionPayerParentId) || undefined,
+    pendingScholarshipAmount: api.pendingScholarshipAmount,
     paymentSource: api.paymentSource,
     tuitionAmount: parseDecimal(api.tuitionAmount),
     amountPaidViaPayment: parseDecimal(api.amountPaidViaPayment),

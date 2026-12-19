@@ -77,7 +77,7 @@ export default function TeacherRevenuePage() {
   };
 
   const setSummary = settlementData?.summary;
-  const pendingHeld = setSummary?.pendingHeld ?? 0;
+  const pendingHeld = (setSummary?.pendingHeld ?? 0) + (setSummary?.heldSettlement ?? rawSummary.held ?? 0);
   const pendingMaturing = setSummary?.pendingMaturing ?? 0;
   const availableAmount = setSummary?.available ?? rawSummary.available;
   const inPayoutAmount = setSummary?.inPayout ?? 0;

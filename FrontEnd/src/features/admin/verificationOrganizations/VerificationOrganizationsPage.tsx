@@ -159,20 +159,22 @@ export default function VerificationOrganizationsPage() {
       ),
     },
     {
-      title: "Nhân sự",
+      title: "Quản lý (MANAGER)",
       key: "members",
-      width: 145,
+      width: 155,
       render: (_, record) => {
         const stats = record.memberStats || { activeMembers: 0, managers: 0, staff: 0, invited: 0 };
         return (
           <div className="text-xs space-y-0.5 whitespace-nowrap">
             <div className="flex items-center gap-1.5 font-semibold text-slate-800">
               <TeamOutlined className="text-[#0D9488]" />
-              <span>{stats.activeMembers} nhân sự</span>
+              <span>{stats.managers > 0 ? `${stats.managers} MANAGER` : "Chưa có MANAGER"}</span>
             </div>
-            <div className="text-[11px] text-slate-500">
-              {stats.managers} quản lý · {stats.staff} chuyên viên
-            </div>
+            {stats.managers > 1 && (
+              <div className="text-[11px] text-amber-600 font-semibold">
+                Cần rà soát ({stats.managers} MANAGER)
+              </div>
+            )}
           </div>
         );
       },

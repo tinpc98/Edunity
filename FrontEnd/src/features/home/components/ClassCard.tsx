@@ -28,13 +28,18 @@ export default function ClassCard({
     price,
     image,
     startDate,
+    enrollmentStart,
     schedule,
     seatsLeft,
     capacity,
+    confirmedCount,
+    minimumEnrollment,
   } = classItem;
 
   const nearlyFull = seatsLeft <= 3;
   const isFree = Number(price) === 0;
+  const enrollmentOpensAt = enrollmentStart ? new Date(enrollmentStart) : null;
+  const opensLater = Boolean(enrollmentOpensAt && enrollmentOpensAt.getTime() > Date.now());
 
   return (
     <Link to={`/classes/${id}`} className="group bg-white rounded-xl border border-[#D6E5E2] hover:border-[#0D9488] hover:shadow-md transition-all duration-300 overflow-hidden flex flex-col h-full">
@@ -89,6 +94,12 @@ export default function ClassCard({
           </div>
         </div>
 
+        {opensLater && enrollmentOpensAt && (
+          <div className="text-[10px] font-semibold text-amber-700">
+            Sắp mở đăng ký · {enrollmentOpensAt.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+          </div>
+        )}
+
         <h3 className="text-[13.5px] font-extrabold text-[#163B40] line-clamp-2 leading-5 group-hover:text-[#0D9488] transition-colors min-h-[40px]">
           {title}
         </h3>
@@ -112,6 +123,7 @@ export default function ClassCard({
             <span>
               {nearlyFull && seatsLeft > 0 && "Sắp đầy • "}
               Còn {seatsLeft}/{capacity} chỗ
+              {minimumEnrollment != null && ` · Đã XN ${confirmedCount ?? 0}/${minimumEnrollment}`}
             </span>
           </div>
         </div>

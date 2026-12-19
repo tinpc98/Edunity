@@ -3,7 +3,6 @@ const Class = require("../models/Class");
 const Enrollment = require("../models/Enrollment");
 const User = require("../models/User");
 const Course = require("../models/Course");
-const { getSetting } = require("../utils/settings");
 const {
   AppError,
   CLASS_FULL,
@@ -17,7 +16,13 @@ const {
 } = require("../utils/errors");
 const { releaseReservation } = require("./reservationService");
 const { notify, notifyTeacherOfEnrollment } = require("./notificationService");
-const { hasEnrollmentPolicy, isEnrollmentClosed } = require("../utils/classEnrollmentPolicy");
+const {
+  isEnrollmentClosed,
+  isV4Class,
+  isV4AutoCancelEnabled,
+  getBatchSeatMetrics,
+  V4_HOLD_MINUTES,
+} = require("../utils/classEnrollmentPolicy");
 
 /**
  * CUR-09 integration point (owner of the snapshot shape: Châu — coursePricingPolicyService).
@@ -71,6 +76,7 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
       await releaseReservation(activeEnrollment._id, "EXPIRED");
       return await createEnrollment(studentId, classId, true, scheduleVersion);
     }
+    if (activeEnrollment.enrollmentStatus === "PENDING_PAYMENT" && activeEnrollment.holdExpiresAt > new Date()) return activeEnrollment;
     const err = DUPLICATE_ENROLLMENT();
     err.details = {
       existingEnrollmentId: activeEnrollment._id.toString(),
@@ -108,6 +114,14 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
       if (targetClass.status !== "OPEN") {
         throw CLASS_NOT_OPEN();
       }
+      // Safety gate: do not accept real registrations for V4 classes before Prompt 03 transfer/refund flow is ready.
+      if (isV4Class(targetClass) && !isV4AutoCancelEnabled()) {
+        throw new AppError(
+          "Lớp học chưa mở nhận đăng ký do quy trình xử lý hoàn/chuyển học phí khi hủy lớp chưa được kích hoạt.",
+          "V4_ENROLLMENT_NOT_READY",
+          409
+        );
+      }
       if (targetClass.scheduleVersion > 0 && scheduleVersion !== targetClass.scheduleVersion) {
         throw new AppError("Lịch khai giảng đã đổi. Hãy mở lịch mới trước khi đăng ký.", "CLASS_SCHEDULE_CHANGED", 409);
       }
@@ -133,12 +147,7 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
         enrollmentStatus = "CONFIRMED";
         paymentSource = "FREE";
       } else {
-        // BR-38: keep seat for 10 mins (updated from 15 mins)
-        const seatHoldDuration = getSetting("SEAT_HOLD_DURATION") || 10 * 60 * 1000;
-        holdExpiresAt = new Date(now.getTime() + seatHoldDuration);
-        if (hasEnrollmentPolicy(targetClass) && targetClass.enrollmentEnd < holdExpiresAt) {
-          holdExpiresAt = targetClass.enrollmentEnd;
-        }
+        holdExpiresAt = new Date(now.getTime() + V4_HOLD_MINUTES * 60 * 1000);
       }
 
       // 4. Update capacity - atomic operation
@@ -199,15 +208,27 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
     return newEnrollment;
   } catch (err) {
     // Concurrent request lost the race at the DB unique-index level (both passed the
-    // pre-check above before either had saved yet) — apply the same expired-hold
-    // recovery here as a second line of defense.
-    if (err.code === "DUPLICATE_ENROLLMENT" && !retried) {
+    // pre-check above before either had saved yet) — apply expired-hold recovery cleanly once.
+    if (["DUPLICATE_ENROLLMENT", "CLASS_FULL"].includes(err.code) && !retried) {
       const existing = await Enrollment.findOne({ studentId, classId, enrollmentStatus: "PENDING_PAYMENT" });
       if (existing && existing.holdExpiresAt && existing.holdExpiresAt <= new Date()) {
         await releaseReservation(existing._id, "EXPIRED");
         // Try creating again after expiring the old one (only once)
         return await createEnrollment(studentId, classId, true, scheduleVersion);
       }
+      if (err.code === "CLASS_FULL") {
+        const expiredHold = await Enrollment.findOne({
+          classId,
+          enrollmentStatus: "PENDING_PAYMENT",
+          holdExpiresAt: { $lte: new Date() },
+        })
+          .select("_id")
+          .lean();
+        if (expiredHold && (await releaseReservation(expiredHold._id, "EXPIRED"))) {
+          return await createEnrollment(studentId, classId, true, scheduleVersion);
+        }
+      }
+      if (existing?.holdExpiresAt > new Date()) return existing;
       if (existing) {
         const err = DUPLICATE_ENROLLMENT();
         err.details = {
@@ -226,16 +247,25 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
 const getMyEnrollments = async (studentId, page = 1, limit = 20, includeClass = false) => {
   const skip = (page - 1) * limit;
   const total = await Enrollment.countDocuments({ studentId });
+  const now = new Date();
   const items = await Enrollment.find({ studentId })
     .sort({ createdAt: -1 })
     .skip(skip)
     .limit(limit)
-    .populate("classId", "className courseTitle teacherName subjectName coverImage classType price startDate endDate schedule status capacity enrolledCount")
+    .populate("classId", "className courseId courseTitle teacherName subjectName coverImage classType price startDate endDate schedule status capacity enrolledCount enrollmentPolicyVersion enrollmentCancellation.reason enrollmentCancellation.cancelledAt enrollmentCancellation.choiceDeadlineAt enrollmentCancellation.mode")
+    .populate({
+      path: "transferOutToEnrollmentId",
+      select: "classId enrollmentStatus",
+      populate: { path: "classId", select: "className teacherName startDate" },
+    })
+    .populate(
+      "cancellationRefundCaseId",
+      "caseNumber status eligibleAmount approvedAmount recipientUserId"
+    )
     .lean();
   
   if (includeClass) {
     const Session = require("../models/Session");
-    const now = new Date();
     for (const item of items) {
       if (item.classId) {
         item.class = {
@@ -262,6 +292,30 @@ const getMyEnrollments = async (studentId, page = 1, limit = 20, includeClass = 
           id: nextSession._id.toString()
         } : null;
       }
+    }
+  }
+
+  for (const item of items) {
+    item.serverNow = now;
+    if (item.transferOutToEnrollmentId && item.transferOutToEnrollmentId.classId) {
+      item.transferredToClass = {
+        enrollmentId: item.transferOutToEnrollmentId._id.toString(),
+        classId: item.transferOutToEnrollmentId.classId._id.toString(),
+        className: item.transferOutToEnrollmentId.classId.className,
+        teacherName: item.transferOutToEnrollmentId.classId.teacherName,
+        startDate: item.transferOutToEnrollmentId.classId.startDate,
+      };
+    }
+    if (item.cancellationRefundCaseId && typeof item.cancellationRefundCaseId === "object") {
+      const ref = item.cancellationRefundCaseId;
+      item.cancellationRefundSummary = {
+        id: ref._id ? ref._id.toString() : null,
+        caseNumber: ref.caseNumber || null,
+        status: ref.status || null,
+        eligibleAmount: ref.eligibleAmount ?? null,
+        recipientIsParent: Boolean(ref.recipientUserId && String(ref.recipientUserId) !== String(studentId)),
+      };
+      item.cancellationRefundCaseId = ref._id || item.cancellationRefundCaseId;
     }
   }
   
@@ -295,21 +349,33 @@ const cancelEnrollment = async (studentId, enrollmentId) => {
 
 const getClassAvailability = async (classId) => {
   if (!mongoose.isValidObjectId(classId)) throw CLASS_NOT_FOUND();
-  const targetClass = await Class.findById(classId);
+  const targetClass = await Class.findById(classId).lean();
   if (!targetClass) throw CLASS_NOT_FOUND();
 
   const now = new Date();
-  const enrollmentOpen = targetClass.status === "OPEN" &&
-    (!targetClass.enrollmentStart || targetClass.enrollmentStart <= now) &&
-    !isEnrollmentClosed(targetClass, now);
+  const metricsMap = await getBatchSeatMetrics(Enrollment, [targetClass], now);
+  const metrics = metricsMap.get(String(targetClass._id));
 
   return {
-    capacity: targetClass.capacity,
+    capacity: metrics.capacity,
     enrolledCount: targetClass.enrolledCount,
-    remaining: Math.max(0, targetClass.capacity - targetClass.enrolledCount),
-    enrollmentOpen,
+    confirmedCount: metrics.confirmedCount,
+    reservedCount: metrics.reservedCount,
+    occupiedCount: metrics.occupiedCount,
+    availableCount: metrics.availableCount,
+    remaining: metrics.availableCount,
+    minimumEnrollment: metrics.minimumEnrollment,
+    missingToMinimum: metrics.missingToMinimum,
+    isReadyToStart: metrics.isReadyToStart,
+    isFull: metrics.isFull,
+    enrollmentOpen: metrics.enrollmentOpen,
+    v4EnrollmentBlocked: metrics.v4EnrollmentBlocked,
+    enrollmentState: metrics.enrollmentState,
+    enrollmentPolicyVersion: metrics.enrollmentPolicyVersion,
+    enrollmentStart: targetClass.enrollmentStart || null,
+    enrollmentEnd: targetClass.enrollmentEnd || null,
     classType: targetClass.classType,
-    price: targetClass.price
+    price: targetClass.price,
   };
 };
 

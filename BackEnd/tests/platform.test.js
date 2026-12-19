@@ -7,7 +7,7 @@ process.env.ENABLE_PAYMENT_SANDBOX = "true"; // payments go through the determin
 const request = require("supertest");
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
-const app = require("../src/app");
+const app = require("./helpers/selfApplyApp"); // student self-apply routes are test-only now
 const {
   User,
   Category,
@@ -80,8 +80,8 @@ beforeEach(async () => {
     role: "TEACHER",
     teacherProfile: { fullName: "Teacher Two", verificationStatus: "VERIFIED" },
   });
-  student = await User.create({ email: "s1@test.com", passwordHash: "x", role: "STUDENT", studentProfile: { fullName: "Student One" } });
-  student2 = await User.create({ email: "s2@test.com", passwordHash: "x", role: "STUDENT", studentProfile: { fullName: "Student Two" } });
+  student = await User.create({ email: "s1@test.com", passwordHash: "x", role: "STUDENT", refundAdultVerification: { verifiedAt: new Date() }, studentProfile: { fullName: "Student One" } });
+  student2 = await User.create({ email: "s2@test.com", passwordHash: "x", role: "STUDENT", refundAdultVerification: { verifiedAt: new Date() }, studentProfile: { fullName: "Student Two" } });
   sponsor = await User.create({
     email: "sponsor@test.com",
     passwordHash: "x",
@@ -151,10 +151,12 @@ describe("Auth", () => {
   it("registers TEACHER and STUDENT, retires SPONSOR, never ADMIN", async () => {
     const t = await request(app).post("/api/auth/register").send({ fullName: "New Teacher", email: "nt@test.com", password: "secret12", role: "TEACHER" });
     expect(t.statusCode).toBe(201);
+    expect(t.body.data.authSession).toBeUndefined();
     const created = await User.findOne({ email: "nt@test.com" });
     expect(created.teacherProfile.verificationStatus).toBe("UNVERIFIED");
 
-    const stu = await request(app).post("/api/auth/register").send({ fullName: "New Student", email: "ns-stu@test.com", password: "secret12", role: "STUDENT" });
+    const stu = await request(app).post("/api/auth/register").send({ fullName: "New Student", email: "ns-stu@test.com", password: "secret12", role: "STUDENT",
+      dateOfBirth: "2012-06-15", schoolGrade: 8, parent: { phone: "0987000161", relationship: "GUARDIAN" } });
     expect(stu.statusCode).toBe(201);
     expect(stu.body.data.fullName).toBe("New Student");
 
@@ -167,7 +169,8 @@ describe("Auth", () => {
   });
 
   it("login issues a refresh token that rotates and can be revoked", async () => {
-    await request(app).post("/api/auth/register").send({ fullName: "Stu", email: "stu@test.com", password: "secret12", role: "STUDENT" });
+    await request(app).post("/api/auth/register").send({ fullName: "Stu", email: "stu@test.com", password: "secret12", role: "STUDENT",
+      dateOfBirth: "2012-06-15", schoolGrade: 8, parent: { phone: "0987000162", relationship: "GUARDIAN" } }).expect(201);
 
     const bad = await request(app).post("/api/auth/login").send({ email: "stu@test.com", password: "wrong" });
     expect(bad.statusCode).toBe(401);
@@ -426,7 +429,7 @@ describe("Teacher verification, class approval and classroom", () => {
               { side: "BACK", storageKey: await uploadDoc(newTeacher, "IDENTITY") },
             ],
           },
-          { documentType: "QUALIFICATION", files: [{ storageKey: await uploadDoc(newTeacher, "QUALIFICATION") }] },
+          { documentType: "QUALIFICATION", files: [{ storageKey: await uploadDoc(newTeacher, "QUALIFICATION"), qualificationEvidenceType: "GRADUATION_DIPLOMA" }] },
         ],
       });
     expect(submitted.statusCode).toBe(201);
@@ -640,6 +643,8 @@ describe("Teacher verification, class approval and classroom", () => {
     expect(afterEnd.body.error).toBe("SESSION_ENDED");
 
     // Reviews
+    await Session.updateOne({ _id: laterSessionId }, { $set: { status: "CANCELLED" } });
+    await Class.updateOne({ _id: classId }, { $set: { status: "COMPLETED", completedAt: new Date() } });
     const invalid = await request(app).post(`/api/classes/${classId}/reviews`).set(as(student)).send({ rating: 9 });
     expect(invalid.statusCode).toBe(400);
     const reviewed = await request(app).post(`/api/classes/${classId}/reviews`).set(as(student)).send({ rating: 4, comment: "Dễ hiểu" });
@@ -652,7 +657,7 @@ describe("Teacher verification, class approval and classroom", () => {
     const classReviews = await request(app).get(`/api/classes/${classId}/reviews`);
     expect(classReviews.body.data.total).toBe(1);
     expect(classReviews.body.data.ratingAverage).toBe(4);
-    expect(classReviews.body.data.items[0].student.fullName).toBe("Student One");
+    expect(classReviews.body.data.items[0].student).toEqual({ id: null, fullName: null, avatarUrl: null });
     const teacherReviews = await request(app).get(`/api/teachers/${newTeacher._id}/reviews`);
     expect(teacherReviews.body.data.ratingCount).toBe(1);
 
@@ -750,9 +755,9 @@ describe("Scholarship campaign, contribution, application and usage", () => {
     expect(detail.body.data.scopeDetail.courses[0].title).toBe("Toán 6");
     expect(await Transaction.countDocuments({ transactionType: "SPONSOR_CONTRIBUTION" })).toBe(1);
 
-    const retiredHistory = await request(app).get("/api/sponsor/contributions").set(as(sponsor));
-    expect(retiredHistory.statusCode).toBe(403);
-    expect(retiredHistory.body.error).toBe("SPONSOR_PORTAL_RETIRED");
+    const history = await request(app).get("/api/sponsor/contributions").set(as(sponsor));
+    expect(history.statusCode).toBe(200);
+    expect(history.body.data.items.every((row) => row.sponsorId === sponsor.id)).toBe(true);
     const publicFeed = await request(app).get(`/api/campaigns/${campaignId}/contributions`);
     expect(publicFeed.statusCode).toBe(200);
     expect(publicFeed.body.data.total).toBe(1);

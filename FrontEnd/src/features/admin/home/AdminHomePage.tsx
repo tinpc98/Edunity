@@ -1,4 +1,7 @@
-import { Row, Col, Skeleton, Alert, Button } from "antd";
+import { lazy, Suspense } from "react";
+import { Row, Col, Skeleton, Alert, Button, Collapse } from "antd";
+import { useLocation } from "react-router-dom";
+import { usePermissions } from "../../family/permissions";
 import { useQuery } from "@tanstack/react-query";
 import AdminWelcomeHero from "./components/AdminWelcomeHero";
 import AdminQuickActions from "./components/AdminQuickActions";
@@ -15,7 +18,11 @@ import {
   ReloadOutlined,
 } from "@ant-design/icons";
 
+const TeachingOverview = lazy(() => import("../../learning/TeachingOverview"));
+
 export default function AdminHomePage() {
+  const { can } = usePermissions();
+  const { hash } = useLocation();
   const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
     queryKey: adminDashboardKeys.all,
     queryFn: () => adminDashboardService.getDashboard(),
@@ -83,6 +90,12 @@ export default function AdminHomePage() {
         isRefreshing={isFetching}
       />
 
+      {can("admin.learning") && <section id="giam-sat-hoc-tap" className="scroll-mt-4">
+        <Collapse key={hash} defaultActiveKey={hash === "#giam-sat-hoc-tap" ? ["learning"] : []} items={[
+          { key: "learning", label: "Giám sát học tập", children: <Suspense fallback={<Skeleton active />}><TeachingOverview role="admin" /></Suspense> },
+        ]} />
+      </section>}
+
       {/* 4 KPI Metric Cards */}
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} xl={6}>
@@ -90,7 +103,7 @@ export default function AdminHomePage() {
             title="Người dùng toàn hệ thống"
             value={users ? users.total.toLocaleString("vi-VN") : "0"}
             icon={<TeamOutlined />}
-            trend={users && users.newThisMonth > 0 ? `+${users.newThisMonth} mới` : "+12.4%"}
+            trend={users && users.newThisMonth > 0 ? `+${users.newThisMonth} mới` : undefined}
             trendDirection="up"
             trendSubtext="tháng này"
             detail={users ? `${users.students} học viên • ${users.teachers} giáo viên` : undefined}
@@ -102,9 +115,6 @@ export default function AdminHomePage() {
             title="Giáo viên đã xác minh"
             value={users ? users.verifiedTeachers.toLocaleString("vi-VN") : "0"}
             icon={<SafetyCertificateOutlined />}
-            trend="+8.2%"
-            trendDirection="up"
-            trendSubtext="hồ sơ mới"
             detail={users ? `Tổng ${users.teachers} tài khoản giáo viên` : undefined}
             variant="mint"
           />
@@ -114,9 +124,6 @@ export default function AdminHomePage() {
             title="Lớp đang hoạt động"
             value={training ? training.activeClasses.toLocaleString("vi-VN") : "0"}
             icon={<BookOutlined />}
-            trend="94%"
-            trendDirection="neutral"
-            trendSubtext="tỷ lệ lịch dạy"
             detail={training ? `${training.upcomingClasses} lớp sắp khai giảng` : undefined}
             variant="sky"
           />

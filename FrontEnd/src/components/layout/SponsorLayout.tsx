@@ -6,6 +6,7 @@ import SponsorSidebar from "./sponsor/SponsorSidebar";
 import SponsorHeader from "./sponsor/SponsorHeader";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
+import AiChatWidget from "../../features/ai-chat/AiChatWidget";
 
 export default function SponsorLayout() {
   const [isMobile, setIsMobile] = useState(() =>
@@ -118,6 +119,7 @@ export default function SponsorLayout() {
           <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
             <Outlet />
           </main>
+          <AiChatWidget />
         </div>
       </div>
     </ConfigProvider>

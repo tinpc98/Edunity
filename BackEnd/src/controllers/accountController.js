@@ -7,10 +7,10 @@ const { handle, parsePaging } = require("../utils/http");
 const body = (req) => req.body || {};
 
 // Reviews
-exports.createReview = handle((req) => reviews.createReview(req.user.id, req.params.id, body(req)), 201);
+exports.createReview = handle((req) => reviews.createReview(req.user.id, req.params.id, body(req), req.user.role), 201);
 exports.getClassReviews = handle((req) => reviews.getClassReviews(req.params.id, parsePaging(req.query)));
-exports.getTeacherReviews = handle((req) => reviews.getTeacherReviews(req.params.id, parsePaging(req.query)));
-exports.getMyReviews = handle((req) => reviews.getMyReviews(req.user.id, parsePaging(req.query)));
+exports.getTeacherReviews = handle((req) => reviews.getTeacherReviews(req.params.id, parsePaging(req.query), req.query));
+exports.getMyReviews = handle((req) => reviews.getMyReviews(req.user.id, parsePaging(req.query), req.user.role));
 exports.adminListReviews = handle((req) => reviews.adminListReviews(req.query, parsePaging(req.query)));
 exports.adminGetReviewDetail = handle((req) => reviews.adminGetReviewDetail(req.params.id));
 exports.hideReview = handle((req) => reviews.hideReview(req.user.id, req.params.id, body(req).reason));

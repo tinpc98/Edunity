@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
-const { Category, Subject, Course, Class } = require("../models");
+const { Category, Subject, Course, Class, Enrollment } = require("../models");
+const { getBatchSeatMetrics } = require("../utils/classEnrollmentPolicy");
 const { GRADE_LEVELS, COURSE_LEVELS } = require("../models/constants");
 const { AppError } = require("../utils/errors");
 const { toPublic } = require("../utils/publicView");
@@ -352,6 +353,9 @@ const adminListSubjects = async (scope) => {
 
 const getSubject = async (subjectId, { admin = false } = {}) => {
   const subject = await getSubjectOrThrow(subjectId);
+  if (!admin && subject.status !== "ACTIVE") {
+    throw new AppError("Subject not found", "SUBJECT_NOT_FOUND", 404);
+  }
   const filter = admin ? { status: "ACTIVE", ...NOT_DELETED } : await getPublicCourseFilter();
   const courses = await Course.find({ ...filter, subjectId: subject._id })
     .select("title slug level gradeLevel")
@@ -389,6 +393,16 @@ const createSubject = async (adminId, body) => {
 
 const updateSubject = async (adminId, subjectId, body) => {
   const subject = await getSubjectOrThrow(subjectId);
+  if (body.addLearningSkill !== undefined) {
+    const name = typeof body.addLearningSkill === "string" ? body.addLearningSkill.trim() : "";
+    if (!name || name.length > 120) throw validationError("Tên kỹ năng phải có từ 1 đến 120 ký tự.");
+    if (subject.learningSkills?.some((skill) => skill.name.toLowerCase() === name.toLowerCase())) {
+      throw new AppError("Kỹ năng đã có trong môn học.", "LEARNING_SKILL_EXISTS", 409);
+    }
+    if ((subject.learningSkills?.length || 0) >= 100) throw validationError("Mỗi môn học hỗ trợ tối đa 100 kỹ năng.");
+    if (!subject.learningSkills) subject.learningSkills = [];
+    subject.learningSkills.push({ name });
+  }
   const renamed = typeof body.name === "string" && body.name.trim() !== subject.name;
 
   if (body.name !== undefined) {
@@ -598,6 +612,7 @@ const getPublicCourseFilter = async () => ({
   status: "ACTIVE",
   ...NOT_DELETED,
   categoryId: { $in: await Category.distinct("_id", { status: "ACTIVE", ...NOT_DELETED }) },
+  subjectId: { $in: await Subject.distinct("_id", { status: "ACTIVE", ...NOT_DELETED }) },
 });
 
 const searchCourses = async (query, paging) => {
@@ -611,7 +626,7 @@ const searchCourses = async (query, paging) => {
     if (query[field]) {
       if (!mongoose.isValidObjectId(query[field])) throw validationError(`${field} is invalid`);
       if (field === "categoryId") filter.$and = [{ categoryId: query.categoryId }];
-      else filter[field] = query[field];
+      else filter.subjectId = { $in: filter.subjectId.$in, $eq: query.subjectId };
     }
   }
   if (query.gradeLevel) {
@@ -656,7 +671,12 @@ const getCourseClasses = async (courseId, paging) => {
     Class.find(filter).sort({ startDate: 1, createdAt: -1 }).skip(paging.skip).limit(paging.pageSize).lean(),
     Class.countDocuments(filter),
   ]);
-  return paged(items.map(toPublic), total, paging);
+  const metricsMap = await getBatchSeatMetrics(Enrollment, items);
+  return paged(
+    items.map((cls) => ({ ...toPublic(cls), ...(metricsMap.get(String(cls._id)) || {}) })),
+    total,
+    paging
+  );
 };
 
 const assertCourseTitleAvailable = async (subjectId, title, excludeId) => {

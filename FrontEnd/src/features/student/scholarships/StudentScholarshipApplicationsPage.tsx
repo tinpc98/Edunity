@@ -809,26 +809,6 @@ export default function StudentScholarshipApplicationsPage() {
     currentPage * PAGE_SIZE,
   );
 
-  const handleOpenResubmit = (app: ScholarshipApplication) => {
-    setResubmitTarget(app);
-    const {
-      isDisadvantaged: legacyDisadvantaged,
-      hardshipCategories: legacyHardshipCategories,
-      ...schoolInfo
-    } = app.schoolInfo || {};
-    resubmitForm.setFieldsValue({
-      statement: app.statement,
-      submissionMode: "HYBRID",
-      hasPovertyCertificate: app.hasPovertyCertificate === true,
-      guardianInfo: app.guardianInfo ?? undefined,
-      schoolInfo: schoolInfo ?? undefined,
-      isDisadvantaged: app.isDisadvantaged ?? legacyDisadvantaged ?? false,
-      hardshipCategories:
-        app.hardshipCategories ?? legacyHardshipCategories ?? [],
-    });
-    setFileList([]);
-  };
-
   const handleCloseResubmit = () => {
     if (isResubmitting) return;
     setResubmitTarget(null);
@@ -1063,7 +1043,7 @@ export default function StudentScholarshipApplicationsPage() {
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
               allItems.length === 0
-                ? "Bạn chưa nộp hồ sơ xin học bổng nào."
+                ? "Bạn chưa có hồ sơ học bổng nào. Hồ sơ được tạo khi nhà trường / cơ quan đề cử bạn."
                 : "Không có hồ sơ nào ở trạng thái này."
             }
           >
@@ -1584,26 +1564,10 @@ export default function StudentScholarshipApplicationsPage() {
 
                   {/* Right: Actions */}
                   <div className="flex flex-col items-end gap-2 shrink-0">
-                    {isDraft && (
-                      <Link
-                        to={`${ROUTES.STUDENT.SCHOLARSHIP_EXPLORE}/${app.campaignId}?draftId=${encodeURIComponent(app.id)}`}
-                      >
-                        <Button
-                          type="primary"
-                          className="bg-teal-600 text-xs font-bold rounded-xl h-10 px-5 border-none shadow-2xs"
-                        >
-                          Tiếp tục hoàn thiện
-                        </Button>
-                      </Link>
-                    )}
-                    {isNeedMoreInfo && (
-                      <Button
-                        type="primary"
-                        onClick={() => handleOpenResubmit(app)}
-                        className="bg-amber-600 hover:bg-amber-500 text-xs font-bold rounded-xl h-10 px-5 border-none shadow-2xs"
-                      >
-                        Bổ sung hồ sơ & Gửi lại
-                      </Button>
+                    {(isDraft || isNeedMoreInfo) && (
+                      <span className="text-xs text-slate-500 max-w-[220px] text-right">
+                        Hồ sơ do nhà trường / cơ quan đề cử cập nhật và gửi.
+                      </span>
                     )}
 
                     {isApproved && (
@@ -1646,7 +1610,7 @@ export default function StudentScholarshipApplicationsPage() {
         </div>
       )}
 
-      {/* Resubmit Modal */}
+      {/* Resubmit Modal — shortcut: unreachable since students no longer resubmit (schools/agencies nominate); delete with its state when cleaning up */}
       <Modal
         open={Boolean(resubmitTarget)}
         onCancel={handleCloseResubmit}

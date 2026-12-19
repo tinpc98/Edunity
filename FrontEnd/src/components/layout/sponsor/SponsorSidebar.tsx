@@ -10,6 +10,8 @@ import {
   LeftOutlined,
 } from "@ant-design/icons";
 import { ROUTES } from "../../../routes/routePaths";
+import { usePermissions } from "../../../features/family/permissions";
+import BrandLogo from "../../branding/BrandLogo";
 
 interface SponsorSidebarProps {
   collapsed: boolean;
@@ -81,6 +83,7 @@ export default function SponsorSidebar({
   isMobile,
 }: SponsorSidebarProps) {
   const location = useLocation();
+  const { can } = usePermissions();
 
   const isItemActive = (path: string) => {
     if (path === ROUTES.SPONSOR.HOME) {
@@ -107,25 +110,13 @@ export default function SponsorSidebar({
       <div className="h-16 px-4 flex items-center justify-between border-b border-[#D6E5E2] bg-[#F0F8F6] shrink-0">
         {!collapsed ? (
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#0F766E] flex items-center justify-center text-white font-bold text-lg shadow-sm shadow-teal-900/30">
-              E
-            </div>
-            <div className="flex flex-col">
-              <span className="font-bold text-base text-[#163B40] tracking-tight leading-none">
-                Edunity
-              </span>
-              <span className="text-[11px] font-medium text-[#64748B] mt-0.5">
-                Nhà Tài Trợ
-              </span>
-            </div>
+            <BrandLogo className="w-36 h-auto object-contain shrink-0" />
             <span className="ml-1 text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-[#CCFBF1] text-[#0F766E] border border-[#99F6E4]">
               Tài trợ
             </span>
           </div>
         ) : (
-          <div className="w-9 h-9 mx-auto rounded-xl bg-[#0F766E] flex items-center justify-center text-white font-bold text-lg shadow-sm shadow-teal-900/30">
-            E
-          </div>
+          <BrandLogo variant="icon" className="w-9 h-9 mx-auto object-contain" />
         )}
 
         {!isMobile && (
@@ -154,7 +145,7 @@ export default function SponsorSidebar({
                 {group.groupTitle}
               </span>
             )}
-            {group.items.map((item) => {
+            {group.items.filter((item) => item.path !== ROUTES.SPONSOR.CONTRIBUTIONS || can("sponsor.contributions")).map((item) => {
               const active = isItemActive(item.path);
 
               const content = (
