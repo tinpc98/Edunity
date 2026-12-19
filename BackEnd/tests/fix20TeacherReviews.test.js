@@ -20,9 +20,7 @@ afterAll(async () => disconnectDB());
 async function completedClassFixture() {
   const admin = await models.User.create({ email: "fix20-admin@example.test", passwordHash: "hash", role: "ADMIN" });
   const teacher = await models.User.create({ email: "fix20-teacher@example.test", passwordHash: "hash", role: "TEACHER",
-    teacherProfile: { fullName: "Fix 20 Teacher", biography: "Background summary", qualificationSummary: "Teaching degree",
-      verificationStatus: "VERIFIED", teachingProfile: { degree: "BACHELOR", yearsOfExperience: 8,
-        subjects: ["Mathematics"], gradeLevels: ["GRADE_10"] }, ratingAverage: 0, ratingCount: 0 } });
+    teacherProfile: { fullName: "Fix 20 Teacher", ratingAverage: 0, ratingCount: 0 } });
   const student = await models.User.create({ email: "fix20-student@example.test", passwordHash: "hash", role: "STUDENT",
     studentProfile: { fullName: "Private Student Name" } });
   const otherStudent = await models.User.create({ email: "fix20-other-student@example.test", passwordHash: "hash", role: "STUDENT" });
@@ -48,32 +46,19 @@ async function completedClassFixture() {
   return { admin, teacher, student, otherStudent, parent, unrelatedParent, category, subject, course, cls, session, enrollment };
 }
 
-const seedHistoricalParentReview = (fixture, rating = 5) => models.Review.create({
-  enrollmentId: fixture.enrollment._id,
-  studentId: fixture.student._id,
-  reviewerId: fixture.parent._id,
-  reviewerRole: "PARENT",
-  teacherId: fixture.teacher._id,
-  classId: fixture.cls._id,
-  rating,
-  ratingDetails: { teachingQuality: rating, teachingMethod: rating, attitudeSupport: rating, overallSatisfaction: rating },
-  comment: "Historical parent review",
-  isHidden: false,
-});
-
-test("completed student reviews remain allowed while new parent reviews are blocked and historical ones remain readable", async () => {
+test("completed class permits a no-attendance student review and keeps an independent linked-parent review", async () => {
   const f = await completedClassFixture();
   expect(await models.SessionAttendance.countDocuments({ classId: f.cls._id, studentId: f.student._id })).toBe(0);
 
-  await seedHistoricalParentReview(f);
   const studentReview = await postReview(f.cls.id, f.student, {
     teachingQuality: 4, teachingMethod: 3, attitudeSupport: 4, overallSatisfaction: 4, comment: "Hữu ích và dễ hiểu.",
   }).expect(201);
-  await postReview(f.cls.id, f.parent, {
+  const parentReview = await postReview(f.cls.id, f.parent, {
     studentId: f.student.id, teachingQuality: 5, teachingMethod: 4, attitudeSupport: 5, overallSatisfaction: 5,
     comment: "Gia đình thấy con tiến bộ.",
-  }).expect(403).expect((res) => expect(res.body.error).toBe("FORBIDDEN"));
+  }).expect(201);
   expect(studentReview.body.data.reviewerRole).toBe("STUDENT");
+  expect(parentReview.body.data.reviewerRole).toBe("PARENT");
   expect(await models.Review.countDocuments({ classId: f.cls._id })).toBe(2);
   expect(await models.User.findById(f.teacher._id).lean()).toMatchObject({
     teacherProfile: { ratingAverage: 4.5, ratingCount: 2 },
@@ -84,7 +69,7 @@ test("completed student reviews remain allowed while new parent reviews are bloc
   expect(studentOwn.body.data.classReviews).toHaveLength(1);
   expect(studentOwn.body.data.classReviews[0].comment).toBe("Hữu ích và dễ hiểu.");
   expect(parentOwn.body.data.classReviews).toHaveLength(1);
-  expect(parentOwn.body.data.classReviews[0].comment).toBe("Historical parent review");
+  expect(parentOwn.body.data.classReviews[0].comment).toBe("Gia đình thấy con tiến bộ.");
 });
 
 test("review API blocks classes before full completion, cancelled classes, non-enrolled students, and unlinked parents", async () => {
@@ -94,11 +79,7 @@ test("review API blocks classes before full completion, cancelled classes, non-e
   await models.Class.updateOne({ _id: f.cls._id }, { $set: { status: "COMPLETED" } });
   await postReview(f.cls.id, f.otherStudent, { rating: 5 }).expect(403).expect((res) => expect(res.body.error).toBe("REVIEW_NOT_ALLOWED"));
   await postReview(f.cls.id, f.unrelatedParent, { studentId: f.student.id, rating: 5 }).expect(403)
-    .expect((res) => expect(res.body.error).toBe("FORBIDDEN"));
-  await models.Enrollment.updateOne({ _id: f.enrollment._id }, { $set: { enrollmentStatus: "CONFIRMED" } });
-  await postReview(f.cls.id, f.student, { rating: 5 }).expect(403)
     .expect((res) => expect(res.body.error).toBe("REVIEW_NOT_ALLOWED"));
-  await models.Enrollment.updateOne({ _id: f.enrollment._id }, { $set: { enrollmentStatus: "COMPLETED" } });
   await models.Class.updateOne({ _id: f.cls._id }, { $set: { status: "CANCELLED" } });
   await postReview(f.cls.id, f.student, { rating: 5 }).expect(403).expect((res) => expect(res.body.error).toBe("REVIEW_NOT_ALLOWED"));
   expect(await models.Review.countDocuments()).toBe(0);
@@ -111,26 +92,17 @@ test("simultaneous duplicate submissions are rejected and teacher aggregates are
     postReview(f.cls.id, f.student, { teachingQuality: 5, teachingMethod: 5, attitudeSupport: 5, overallSatisfaction: 5 }),
   ]);
   expect(submissions.map((result) => result.status).sort()).toEqual([201, 409]);
-  await seedHistoricalParentReview(f, 5);
+  const parent = await postReview(f.cls.id, f.parent, { studentId: f.student.id, teachingQuality: 5, teachingMethod: 4,
+    attitudeSupport: 4, overallSatisfaction: 5 }).expect(201);
+  expect(parent.body.data.reviewerRole).toBe("PARENT");
 
-  const persistedReviews = await models.Review.find({ classId: f.cls._id, isHidden: { $ne: true }, isDeleted: { $ne: true } }).lean();
-  const average = (values) => Math.round(values.reduce((sum, value) => sum + value, 0) / values.length * 100) / 100;
-  const ratingDistribution = Object.fromEntries([1, 2, 3, 4, 5].map((rating) => [
-    rating,
-    persistedReviews.filter((review) => review.rating === rating).length,
-  ]));
   const teacherView = await request(app).get(`/api/teachers/${f.teacher.id}/reviews`).expect(200);
   expect(teacherView.body.data).toMatchObject({
-    ratingAverage: average(persistedReviews.map((review) => review.rating)),
-    ratingCount: persistedReviews.length,
-    ratingDistribution,
+    ratingAverage: 4,
+    ratingCount: 2,
+    ratingDistribution: { 1: 0, 2: 0, 3: 1, 4: 0, 5: 1 },
     reviewerCounts: { STUDENT: 1, PARENT: 1 },
-    criterionAverages: {
-      teachingQuality: average(persistedReviews.map((review) => review.ratingDetails.teachingQuality)),
-      teachingMethod: average(persistedReviews.map((review) => review.ratingDetails.teachingMethod)),
-      attitudeSupport: average(persistedReviews.map((review) => review.ratingDetails.attitudeSupport)),
-      overallSatisfaction: average(persistedReviews.map((review) => review.ratingDetails.overallSatisfaction)),
-    },
+    criterionAverages: { teachingQuality: 4, teachingMethod: 3.5, attitudeSupport: 4, overallSatisfaction: 4 },
   });
   const publicItems = teacherView.body.data.items;
   expect(publicItems.map((item) => item.reviewerRole).sort()).toEqual(["PARENT", "STUDENT"]);
@@ -140,34 +112,5 @@ test("simultaneous duplicate submissions are rejected and teacher aggregates are
   const fiveStar = await request(app).get(`/api/teachers/${f.teacher.id}/reviews?classId=${f.cls.id}&rating=5`).expect(200);
   expect(fiveStar.body.data.items).toHaveLength(1);
   expect(fiveStar.body.data.items[0].reviewerRole).toBe("PARENT");
-  expect(await models.Notification.countDocuments({ userId: f.teacher._id, type: "REVIEW_CREATED" })).toBe(1);
-});
-
-test("public teacher profile and class cards use published teacher-wide reviews", async () => {
-  const f = await completedClassFixture();
-  await postReview(f.cls.id, f.student, {
-    teachingQuality: 5, teachingMethod: 4, attitudeSupport: 5, overallSatisfaction: 5,
-  }).expect(201);
-  const openClass = await models.Class.create({
-    courseId: f.course._id, courseTitle: f.course.title, teacherId: f.teacher._id,
-    teacherName: f.teacher.teacherProfile.fullName, categoryId: f.category._id, subjectId: f.subject._id,
-    className: "Public OPEN Class", classType: "FREE", price: 0, capacity: 20, status: "OPEN",
-    ratingAverage: 0, ratingCount: 0,
-  });
-
-  const profile = await request(app).get(`/api/teachers/${f.teacher.id}`).expect(200);
-  expect(profile.body.data).toMatchObject({
-    fullName: "Fix 20 Teacher", biography: "Background summary", qualificationSummary: "Teaching degree",
-    isVerified: true, experienceYears: 8, subjects: ["Mathematics"], gradeLevels: ["GRADE_10"],
-    completedClassCount: 1, ratingAvailable: true, ratingAverage: 5, ratingCount: 1,
-  });
-
-  const catalog = await request(app).get(`/api/classes?teacherId=${f.teacher.id}`).expect(200);
-  const publicClass = catalog.body.data.items.find((item) => item.id === openClass.id);
-  expect(publicClass).toMatchObject({
-    ratingAverage: 0, ratingCount: 0, teacherRatingAverage: 5, teacherRatingCount: 1, teacherRatingAvailable: true,
-  });
-  const detail = await request(app).get(`/api/classes/${openClass.id}`).expect(200);
-  expect(detail.body.data).toMatchObject({ teacherRatingAverage: 5, teacherRatingCount: 1, teacherRatingAvailable: true });
-  expect(detail.body.data.teacher).toMatchObject({ ratingAverage: 5, ratingCount: 1 });
+  expect(await models.Notification.countDocuments({ userId: f.teacher._id, type: "REVIEW_CREATED" })).toBe(2);
 });

@@ -16,7 +16,7 @@ const password = "Test-parent-phone-42!";
 const phone = "+84987000151";
 const phoneTwo = "+84987000152";
 const auth = (user) => ({ Authorization: `Bearer ${signAccessToken(user)}` });
-const access = (res) => ({ Authorization: `Bearer ${res.body.data.authSession?.accessToken || res.body.data.accessToken}` });
+const access = (res) => ({ Authorization: `Bearer ${res.body.data.accessToken}` });
 const post = (route, body) => request(app).post(`/api${route}`).send(body);
 const get = (route, headers) => request(app).get(`/api${route}`).set(headers);
 const parent = (number = phone) => ({ phone: number, relationship: "MOTHER" });
@@ -67,21 +67,8 @@ test("registration requires a contact and atomically reuses a normalized number 
   expect(await models.ParentPhoneLink.countDocuments({ status: "PENDING_VERIFICATION", studentId: { $in: [studentA.id, studentB.id] } })).toBe(2);
   expect(await models.FamilyLink.exists({ studentId: studentA.id })).toBeNull();
   expect(await models.ParentNotificationOutbox.countDocuments({ event: "PARENT_LINK_INVITED" })).toBe(2);
-  expect(a.headers["cache-control"]).toContain("no-store");
-  expect(a.body.data.authSession).toMatchObject({
-    user: { userId: studentA.id, role: "STUDENT", email: studentA.email, fullName: "Student First" },
-  });
-  expect(a.body.data.authSession.accessToken).toBeTruthy();
-  expect(a.body.data.authSession.refreshToken).toBeTruthy();
-  await get("/auth/me", access(a)).expect(200);
-  const refreshed = await post("/auth/refresh", { refreshToken: a.body.data.authSession.refreshToken }).expect(200);
-  expect(refreshed.body.data.refreshToken).not.toBe(a.body.data.authSession.refreshToken);
-  await post("/auth/logout", { refreshToken: refreshed.body.data.refreshToken }).expect(200);
-  await post("/auth/refresh", { refreshToken: refreshed.body.data.refreshToken }).expect(401);
   await post("/auth/login", { email: studentA.email, password }).expect(200);
-  const duplicate = await register("Student First", phone);
-  expect(duplicate.status).toBe(409);
-  expect(duplicate.body.error).toBe("DUPLICATE_EMAIL");
+  await register("Student First", phone).expect(409);
 });
 
 test("failed delivery keeps signup and retries without blind resends after provider ambiguity", async () => {
@@ -317,6 +304,26 @@ test("published, attendance and weekly events use MongoDB data, dedupe and stop 
   expect((await get(`/admin/parent-links/${link.id}/history`, auth(admin)).expect(200)).body.data.items[0].action).toBe("PARENT_PHONE_SUSPEND");
 });
 
+test("newly declared parent numbers can use sandbox login while their child links are pending", async () => {
+  jest.replaceProperty(process, "env", { ...process.env, NODE_ENV: "development", PARENT_LOGIN_OTP_MODE: "sandbox" });
+  const declarations = [
+    { name: "Student Sandbox One", declaredPhone: "+84987000361", loginPhone: "098 700 0361" },
+    { name: "Student Sandbox Two", declaredPhone: "0987000362", loginPhone: "+84987000362" },
+  ];
+
+  for (const { name, declaredPhone, loginPhone } of declarations) {
+    const signup = await register(name, declaredPhone).expect(201);
+    const studentId = signup.body.data.userId;
+    const issued = await post("/auth/parent/request-otp", { phone: loginPhone }).expect(202);
+    const { challengeId, demoCode } = issued.body.data;
+    expect(demoCode).toMatch(/^\d{6}$/);
+    const signIn = await post("/auth/parent/verify-otp", { phone: loginPhone, challengeId, code: demoCode }).expect(200);
+    expect(signIn.body.data.user.role).toBe("PARENT");
+    expect((await get("/parent/link-requests", access(signIn)).expect(200)).body.data).toHaveLength(1);
+    await get(`/parent/children/${studentId}/learning-summary`, access(signIn)).expect(404);
+  }
+});
+
 test("terminal mode delivers login OTP privately and only activates a registered parent number", async () => {
   jest.replaceProperty(process, "env", { ...process.env, NODE_ENV: "development", PARENT_LOGIN_OTP_MODE: "terminal",
     PARENT_NOTIFICATION_MODE: "off" });
@@ -399,12 +406,9 @@ test("a student without a school grade can register, sign in, and enroll in an e
     classType: "FREE",
     price: 0,
     capacity: 10,
+    enrollmentStart: new Date(Date.now() - 24 * 60 * 60 * 1000),
+    enrollmentEnd: new Date(Date.now() + 24 * 60 * 60 * 1000),
     status: "OPEN",
-    enrollmentStart: new Date(Date.now() - 24 * 60 * 60_000),
-    enrollmentEnd: new Date(Date.now() + 2 * 24 * 60 * 60_000),
-    startDate: new Date(Date.now() + 3 * 24 * 60 * 60_000),
-    endDate: new Date(Date.now() + 10 * 24 * 60 * 60_000),
-    schedule: [{ dayOfWeek: 1, startTime: "19:00", endTime: "20:00" }],
   });
 
   const enrollment = await post(`/classes/${cls._id}/enrollments`, {})

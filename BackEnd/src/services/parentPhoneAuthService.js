@@ -50,7 +50,9 @@ function loginContext(localRequest) {
     }
     return "terminal";
   }
-  return "";
+  if (process.env.PARENT_LOGIN_OTP_MODE !== "sandbox") return "";
+  if (!localRequest || !delivery.usesLocalDevelopmentInbox()) throw FORBIDDEN("OTP sandbox chỉ khả dụng trên môi trường demo cục bộ.");
+  return "sandbox";
 }
 
 const requestLogin = (body, ip, localRequest) => {

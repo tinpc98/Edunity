@@ -73,12 +73,19 @@ async function studentSource(studentId, session = null) {
     key: digest(revision._id, report.adminAcceptedAt, name, relation, phoneHash) };
 }
 
+const usesSandbox = (link) => sms.workspaceSandboxEnabled() && link.otpSandboxEnabled && !link.financialVerified &&
+  (link.refundVerification?.submission?.kind !== "VERIFIED" || link.refundVerification.submission.sandbox);
+
 async function verificationSource(link, session = null) {
-  return studentSource(link.studentId, session);
+  const source = await studentSource(link.studentId, session);
+  if (!usesSandbox(link)) return source;
+  const { phoneHash, phoneLast4 } = link.refundVerification?.declaration || {};
+  return { ...source, sandbox: true, sandboxPhoneHash: phoneHash, sandboxPhoneLast4: phoneLast4,
+    key: phoneHash ? digest("FAMILY_OTP_SANDBOX", link._id, phoneHash) : null };
 }
 
-const otpPhoneHash = (source) => source.phoneHash;
-const otpPhoneMasked = (source) => maskPhone(source.phone?.slice(-4));
+const otpPhoneHash = (source) => source.sandbox ? source.sandboxPhoneHash : source.phoneHash;
+const otpPhoneMasked = (source) => maskPhone(source.sandbox ? source.sandboxPhoneLast4 : source.phone?.slice(-4));
 
 function compare(declaration, source) {
   const relation = declaration.relationship;
@@ -95,6 +102,7 @@ function compare(declaration, source) {
 }
 
 function contactIssue(declaration, source) {
+  if (source.sandbox) return null;
   if (!source.phoneHash || !source.name || !source.relation) return { code: "FAMILY_VERIFIED_CONTACT_REQUIRED",
     message: "Hồ sơ học sinh chưa có đủ thông tin người giám hộ đã xác minh. Bạn có thể gửi yêu cầu kiểm tra." };
   if (!declaration.phoneHash) return null;
@@ -120,12 +128,13 @@ function viewState(link, source) {
   const rows = compare(declaration, source);
   const otpVerified = Boolean(source.key && otp.purpose === PURPOSE && otp.verifiedAt && otp.sourceKey === source.key &&
     otp.verifiedPhoneHash === otpPhoneHash(source) && declaration.phoneHash === otpPhoneHash(source));
-  const currentSubmission = submission?.kind === "VERIFIED" && submission.sandbox !== true &&
-    submission.sourceKey === source.key && otpVerified;
+  const currentSubmission = submission?.kind === "VERIFIED" && submission.sourceKey === source.key && otpVerified &&
+    Boolean(submission.sandbox) === Boolean(source.sandbox);
   const approved = Boolean(currentSubmission && decision.status === "APPROVED" && decision.identityChecked &&
-    +decision.submissionAt === +submission.submittedAt && link.financialVerified && rows.every(({ result }) => result === "MATCH"));
+    +decision.submissionAt === +submission.submittedAt &&
+    (source.sandbox || link.financialVerified && rows.every(({ result }) => result === "MATCH")));
   let stage = "NOT_SUBMITTED";
-  if (approved) stage = "APPROVED";
+  if (approved) stage = source.sandbox ? "SANDBOX_APPROVED" : "APPROVED";
   else if (decision.status === "APPROVED" || decision.status === "REVOKED" || submission?.kind === "VERIFIED" && !currentSubmission) stage = "REVERIFY";
   if (decision.status === "NEEDS_SUPPLEMENT") stage = "NEEDS_SUPPLEMENT";
   else if (decision.status === "REJECTED") stage = "REJECTED";
@@ -134,11 +143,11 @@ function viewState(link, source) {
   return { stage, approved, declaration, submission, otp, otpVerified, decision, rows };
 }
 
-function approvalIssue({ stage, rows }, bothSides) {
+function approvalIssue({ stage, rows }, sandbox, bothSides) {
   if (stage !== "PENDING_REVIEW") return "Cần hồ sơ đã nộp và OTP còn phù hợp.";
   if (!bothSides) return "Thiếu ảnh căn cước hợp lệ cho hai mặt.";
-  if (rows.some(({ result }) => result === "MISSING")) return "Hồ sơ thiếu dữ liệu đối chiếu.";
-  if (rows.some(({ result }) => result === "MISMATCH")) return "Thông tin đã khai chưa khớp hồ sơ học sinh.";
+  if (!sandbox && rows.some(({ result }) => result === "MISSING")) return "Hồ sơ thiếu dữ liệu đối chiếu.";
+  if (!sandbox && rows.some(({ result }) => result === "MISMATCH")) return "Thông tin đã khai chưa khớp hồ sơ học sinh.";
   return null;
 }
 
@@ -163,6 +172,7 @@ async function verificationSummary(link) {
 }
 
 async function parentVerificationAction(link, studentId) {
+  if (usesSandbox(link)) return null;
   const proof = link.refundVerification;
   const source = proof?.submission ? await studentSource(studentId) : {};
   const { stage, approved, declaration } = viewState(link, source);
@@ -187,6 +197,7 @@ async function statusForParent({ link, parent, student }, session = null) {
   const requested = Boolean(otp.deliveredAt && otp.challengeHash && otp.sourceKey === source.key &&
     declaration.phoneHash === otpPhoneHash(source));
   return { student, stage: approved && !completeApproval ? "REVERIFY" : stage, financialVerified: completeApproval && stage === "APPROVED",
+    otpSandbox: Boolean(source.sandbox),
     revision: link.revision, defaultName: parent.fullName, declaration: {
       fullName: declaration.fullName || null, relationship: declaration.relationship || null,
       phone: declaration.phoneCipher ? pii.decrypt(declaration.phoneCipher) : null,
@@ -225,7 +236,7 @@ async function saveDraft(parentId, studentId, body) {
       frontKey !== previous.frontKey || backKey !== previous.backKey;
     if (!changed && state.stage !== "REVERIFY") return statusForParent(context, session);
     if (body.revision !== link.revision) throw conflict();
-    if (["PENDING_REVIEW", "APPROVED", "REJECTED"].includes(state.stage)) throw conflict();
+    if (["PENDING_REVIEW", "APPROVED", "SANDBOX_APPROVED", "REJECTED"].includes(state.stage)) throw conflict();
     const set = { "refundVerification.declaration": { fullName, relationship, phoneHash, phoneCipher: pii.encrypt(phone),
       phoneLast4: phone.slice(-4), frontKey, backKey }, financialVerified: false, verifiedBy: null, verifiedAt: null };
     const unset = { "refundVerification.submission": "" };
@@ -241,16 +252,17 @@ async function saveDraft(parentId, studentId, body) {
   });
 }
 
-async function requestOtp(parentId, studentId, _options = {}, now = new Date()) {
+async function requestOtp(parentId, studentId, { localRequest = false } = {}, now = new Date()) {
   const { link } = await parentLink(parentId, studentId);
   const source = await verificationSource(link);
+  if (source.sandbox && !localRequest) throw FORBIDDEN("OTP sandbox chỉ khả dụng trên localhost.");
   const state = viewState(link, source);
   const { otp, declaration } = state;
   if (state.approved || ["PENDING_REVIEW", "REJECTED"].includes(state.stage)) throw conflict();
   const issue = contactIssue(declaration, source);
   if (issue) throw new AppError(issue.message, issue.code, 409);
   if (!declaration.phoneHash) throw VALIDATION_ERROR("Lưu thông tin phụ huynh trước khi nhận mã OTP.");
-  sms.assertConfiguration();
+  sms.assertConfiguration(source.sandbox);
   if (otp.lastSentAt && +otp.lastSentAt > +now - OTP_RESEND_MS) {
     throw new AppError("Vui lòng đợi một phút trước khi yêu cầu mã mới.", "OTP_RESEND_TOO_SOON", 429);
   }
@@ -267,15 +279,17 @@ async function requestOtp(parentId, studentId, _options = {}, now = new Date()) 
   } }, $inc: { revision: 1 } });
   if (!claimed.modifiedCount) throw conflict();
   const challengeFilter = { _id: link._id, status: "LINKED", "refundVerification.otp.challengeHash": challengeHash };
+  let delivery;
   try {
-    await sms.sendOtp(source.phone, code);
+    delivery = await sms.sendOtp(source.sandbox ? null : source.phone, code, source.sandbox);
   } catch (error) {
     await FamilyLink.updateOne(challengeFilter, { $unset: { "refundVerification.otp.challengeHash": "", "refundVerification.otp.expiresAt": "" } });
     throw error;
   }
   const delivered = await FamilyLink.updateOne(challengeFilter, { $set: { "refundVerification.otp.deliveredAt": now } });
   if (!delivered.modifiedCount) throw conflict();
-  return { sent: true, phoneMasked: otpPhoneMasked(source), expiresAt };
+  return { sent: true, phoneMasked: otpPhoneMasked(source), expiresAt,
+    ...(delivery?.demoCode ? { demoCode: delivery.demoCode } : {}) };
 }
 
 async function submit(parentId, studentId, body, now = new Date()) {
@@ -312,7 +326,7 @@ async function submit(parentId, studentId, body, now = new Date()) {
   const result = await connection.transaction(async (session) => {
     const updated = await FamilyLink.updateOne(linkFilter(link), {
       $set: { "refundVerification.submission": { kind: contactReview ? "CONTACT_REVIEW" : "VERIFIED", submittedAt,
-        sourceKey: source.key, sourceRevisionId: source.revisionId },
+        sourceKey: source.key, sourceRevisionId: source.revisionId, sandbox: Boolean(source.sandbox) },
       "refundVerification.decision": { status: "PENDING" },
       "refundVerification.otp.verifiedAt": contactReview ? null : now,
       "refundVerification.otp.verifiedPhoneHash": contactReview ? null : otpPhoneHash(source),
@@ -343,8 +357,9 @@ async function adminDetail(linkId) {
   const bothSides = evidence.FRONT && evidence.BACK && declaration.frontKey !== declaration.backKey;
   const stage = approved && !bothSides ? "REVERIFY" : currentStage;
   const submitted = Boolean(submission?.submittedAt);
-  return { id: link._id, student, parent, stage, reviewVersion: reviewVersion(link, source),
-    rows: submitted ? rows : compare({}, source), approvalIssue: approved && bothSides ? null : approvalIssue({ stage, rows }, bothSides),
+  const sandbox = Boolean(source.sandbox || submission?.sandbox);
+  return { id: link._id, student, parent, stage, sandbox, reviewVersion: reviewVersion(link, source),
+    rows: submitted ? rows : compare({}, source), approvalIssue: approved && bothSides ? null : approvalIssue({ stage, rows }, sandbox, bothSides),
     source: { label: source.label || null, approvedAt: source.approvedAt || null }, submittedAt: submission?.submittedAt || null,
     evidence: submitted ? evidence : { FRONT: false, BACK: false },
     otpVerifiedAt: otpVerified ? otp.verifiedAt : null,
@@ -391,7 +406,8 @@ async function decide(adminId, linkId, body, now = new Date()) {
       const { stage, decision, submission } = state;
       const version = reviewVersion(link, source);
       const approved = action === "APPROVE";
-      const financialVerified = approved;
+      const sandboxApproval = approved && Boolean(source.sandbox);
+      const financialVerified = approved && !sandboxApproval;
       const result = { id: link._id, decision: action, financialVerified };
       if (decision.status === next && decision.note === (note || null) && decision.reviewVersion &&
         (decision.reviewVersion === body.reviewVersion || version === body.reviewVersion || action === "REVOKE") &&
@@ -399,7 +415,7 @@ async function decide(adminId, linkId, body, now = new Date()) {
       if (version !== body.reviewVersion && !(action === "REVOKE" && body.reviewVersion === undefined)) throw conflict();
       if (action === "REVOKE" ? !link.financialVerified : !["PENDING_REVIEW", "CONTACT_REVIEW"].includes(stage)) throw conflict();
       if (approved) {
-        const issue = approvalIssue(state, await imagesComplete(link, state.declaration));
+        const issue = approvalIssue(state, sandboxApproval, await imagesComplete(link, state.declaration));
         if (issue || body.identityChecked !== true) {
           throw new AppError(issue || "Xác nhận đã đối chiếu cả hai ảnh căn cước.", "FAMILY_IDENTITY_NOT_MATCHED", 409);
         }
@@ -421,15 +437,16 @@ async function decide(adminId, linkId, body, now = new Date()) {
         "refundVerification.otp.verifiedPhoneHash": "" };
       const updated = await FamilyLink.updateOne(linkFilter(link), updates, { session });
       if (!updated.modifiedCount) throw conflict();
-      await audit({ actorAdminId: adminId, action: "FAMILY_REFUND_" + next,
+      await audit({ actorAdminId: adminId, action: sandboxApproval ? "FAMILY_REFUND_SANDBOX_APPROVED" : "FAMILY_REFUND_" + next,
         targetType: "FamilyLink", targetId: link._id,
         beforeState: { decision: stage }, afterState: { decision: next, reviewVersion: version, submissionAt: submission?.submittedAt,
           sourceRevisionId: source.revisionId, identityChecked: approved,
           evidenceFingerprint: approved ? digest(...imageKeys(state.declaration)) : null, note: note || null } }, session);
       const studentName = student.fullName || "học sinh đã liên kết";
-      await notify(link.parentId, financialVerified ? "Đã xác minh quyền hoàn tiền" : next === "REJECTED" ? "Hồ sơ xác minh bị từ chối" :
+      await notify(link.parentId, sandboxApproval ? "Đã duyệt hồ sơ sandbox" : financialVerified ? "Đã xác minh quyền hoàn tiền" : next === "REJECTED" ? "Hồ sơ xác minh bị từ chối" :
         next === "REVOKED" ? "Đã thu hồi quyền hoàn tiền" : "Hồ sơ cần bổ sung",
-      financialVerified ? "Quyền quyết định các yêu cầu hoàn tiền của " + studentName + " đã được cấp." : studentName + " · " + note,
+      sandboxApproval ? "Hồ sơ kiểm thử của " + studentName + " đã được duyệt." :
+        financialVerified ? "Quyền quyết định các yêu cầu hoàn tiền của " + studentName + " đã được cấp." : studentName + " · " + note,
       "FAMILY_REFUND_DOSSIER_DECISION", { targetId: link.studentId, session, throwOnError: true,
         dedupeKey: "family-refund-decision:" + link._id + ":" + (link.revision + 1) });
       return { ...result, reviewedAt: now };

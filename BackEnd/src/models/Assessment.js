@@ -100,6 +100,7 @@ const assessmentSchema = new Schema(
     },
     requireExactTenPoints: { type: Boolean, default: false },
     autoDistributePoints: { type: Boolean, default: false },
+    isDemo: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
@@ -109,6 +110,7 @@ assessmentSchema.plugin(softDeletePlugin);
 assessmentSchema.index({ classId: 1, status: 1, openAt: 1 });
 assessmentSchema.index({ status: 1, closeAt: 1 });
 assessmentSchema.index({ sessionId: 1, isDeleted: 1 });
+assessmentSchema.index({ isDemo: 1, isDeleted: 1 });
 
 const Assessment = mongoose.model("Assessment", assessmentSchema);
 Assessment.ASSESSMENT_TYPES = ASSESSMENT_TYPES;

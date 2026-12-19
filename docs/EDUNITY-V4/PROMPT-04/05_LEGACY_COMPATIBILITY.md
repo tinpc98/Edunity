@@ -1,0 +1,10 @@
+# 05. Chuyển tiếp V3 và quay lui
+
+1. Chuẩn bị cùng một bản Backend và Frontend trên các instance. Chạy `node scripts/familyV4Preflight.js` trong `BackEnd` với `MONGODB_URI` cấp riêng cho môi trường đích. Dry-run chỉ kiểm tra khả năng transaction, index và đếm dữ liệu. Kết quả chỉ chứa số lượng và tên index.
+2. Khi được duyệt vận hành, `node scripts/familyV4Preflight.js --apply` tạo index bổ sung và backfill chiều trên dữ liệu thiếu trường. Dùng quy tắc xác nhận database của script khi áp dụng vào production. Thao tác lặp được và giữ nguyên trạng thái các `FamilyLink`. Xác nhận dry-run lần nữa sau khi áp dụng.
+3. Chọn một mốc ISO UTC `FAMILY_LINK_V4_ACTIVATED_AT` và đặt giống nhau trên mọi Backend. Trước mốc, luồng V3 tiếp tục. Từ mốc, Backend dừng cấp mã V3. Mã V3 phát hành trước mốc dùng được đến hạn gốc, giới hạn thêm bởi cửa sổ chuyển tiếp. Yêu cầu cũ đang chờ giữ chiều V3 trong tối đa 7 ngày và vẫn cần phụ huynh quyết định. Mọi lần thiết lập liên kết từ mốc mới đều áp dụng trần hai phụ huynh.
+4. Sau mốc cộng 7 ngày, Backend hết quyền duyệt yêu cầu V3 ngay cả khi job chưa chạy. Job đóng yêu cầu tồn với `closedReason=FLOW_MIGRATED`. Liên kết `LINKED` đã có, kể cả trường hợp trên hai phụ huynh, vẫn sử dụng được.
+
+Nếu cần dừng luồng sau khi đã mở, giữ nguyên mốc UTC và đặt `FAMILY_LINK_V4_PAUSED=true` trên mọi instance. Thao tác này dừng cấp và nhận mã V4, còn yêu cầu đã gửi có thể xử lý tiếp đúng vai trò. Có thể quay lui sang bản đã có các chốt phân biệt chiều và mốc V4. Bản Backend trước Prompt 04 có thể áp chiều phụ huynh duyệt lên cả yêu cầu V4 nên việc dùng lại bản đó sau cutover sẽ bỏ chốt đồng ý của học sinh. Trước cutover có thể trở lại bản cũ vì mã theo chiều V4 chưa được phát hành. Không cần gỡ trường hay index đã thêm để quay lui.
+
+Mã liên kết gia đình mặc định chạy theo V3 khi biến mốc chưa được đặt. Việc kiểm thử bật V4 trong process cô lập. Không có migration hoặc thay đổi `.env` trên môi trường vận hành trong Prompt 04. Hai cờ `V4_ENROLLMENT_POLICY_ENABLED` và `V4_AUTO_CANCEL_48H_ENABLED` giữ cấu hình vận hành hiện có.

@@ -1,14 +1,30 @@
+const { connection } = require("mongoose");
 const { AppError } = require("../utils/errors");
 
-const assertConfiguration = () => {
+const LOCAL_OTP_DATABASE = "edunity_family_otp_demo";
+let localDemoEnabled = false;
+const canUseLocalDemo = () => process.env.NODE_ENV === "development" &&
+  connection.readyState === 1 && connection.host === "127.0.0.1" && connection.name === LOCAL_OTP_DATABASE;
+const workspaceSandboxEnabled = () => process.env.NODE_ENV === "development" && process.env.FAMILY_OTP_MODE === "sandbox";
+const useSandboxDelivery = (sandbox) => sandbox ? workspaceSandboxEnabled() : localDemoEnabled && canUseLocalDemo();
+
+function enableLocalOtpDemo() {
+  if (!canUseLocalDemo()) throw new Error("Local OTP requires the isolated demo database on 127.0.0.1.");
+  localDemoEnabled = true;
+}
+
+const assertConfiguration = (sandbox = false) => {
+  if (useSandboxDelivery(sandbox)) return;
+  if (sandbox) throw new AppError("OTP sandbox chỉ khả dụng ở local.", "SMS_CONFIGURATION_MISSING", 503);
   const missing = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"].filter((key) => !process.env[key]);
   if (missing.length) {
     throw new AppError(`Thiếu cấu hình gửi SMS: ${missing.join(", ")}.`, "SMS_CONFIGURATION_MISSING", 503);
   }
 };
 
-async function sendOtp(phone, code) {
-  assertConfiguration();
+async function sendOtp(phone, code, sandbox = false) {
+  assertConfiguration(sandbox);
+  if (useSandboxDelivery(sandbox)) return { sent: true, demoCode: code };
   try {
     await sendText(phone, `Ma xac thuc Edunity: ${code}. Ma co hieu luc trong 5 phut.`, false);
   } catch {
@@ -50,4 +66,4 @@ async function sendText(phone, body, requireReceipt = true) {
   return { messageId: receipt.sid };
 }
 
-module.exports = { assertConfiguration, sendOtp, sendText };
+module.exports = { assertConfiguration, sendOtp, sendText, enableLocalOtpDemo, workspaceSandboxEnabled, LOCAL_OTP_DATABASE };

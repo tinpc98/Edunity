@@ -184,7 +184,8 @@ const notifyStudentAndParents = async ({
 };
 
 // Core gradebook matrix calculation (single source of truth from Prompt 06, 07, 08)
-const loadGradebookSources = async (classId, { studentIdFilter, session, publishedReviewsOnly = false }) => {
+const loadGradebookSources = async (classId, { studentIdFilter, session, isDemo, publishedReviewsOnly = false }) => {
+  const demoScope = isDemo ? {} : { isDemo: { $ne: true } };
   const read = async (queries) => {
     if (!session) return Promise.all(queries);
     const results = [];
@@ -205,6 +206,7 @@ const loadGradebookSources = async (classId, { studentIdFilter, session, publish
       Assignment.find({
         classId,
         status: { $in: ["PUBLISHED", "CLOSED", "ARCHIVED"] },
+        ...demoScope,
         ...NOT_DELETED,
       })
         .sort({ dueAt: 1, createdAt: 1 })
@@ -213,12 +215,13 @@ const loadGradebookSources = async (classId, { studentIdFilter, session, publish
       Assessment.find({
         classId,
         status: { $in: ["PUBLISHED", "CLOSED", "ARCHIVED"] },
+        ...demoScope,
         ...NOT_DELETED,
       })
         .sort({ openAt: 1, createdAt: 1 })
         .select("_id classId title assessmentType totalPoints openAt closeAt status scoringMethod publishedAt archivedAt sessionId")
         .lean(),
-      Session.find({ classId, status: "COMPLETED", isDemo: { $ne: true } })
+      Session.find({ classId, status: "COMPLETED", ...demoScope })
         .select("_id classId title sessionNumber startDatetime actualEndAt attendanceFinalizedAt endDatetime rescheduleMetadata.rescheduledToSessionId")
         .lean(),
       SessionAttendance.find({
@@ -229,12 +232,14 @@ const loadGradebookSources = async (classId, { studentIdFilter, session, publish
         .lean(),
       SessionEvaluation.find({
         classId,
+        ...demoScope,
         ...(studentIdFilter ? { studentId: studentIdFilter } : {}),
       })
         .select("classId sessionId studentId status masteryLevel needsReview skillsAchieved improvementAreas personalComment publishedAt")
         .lean(),
       StudentProgressReview.find({
         classId,
+        ...demoScope,
         ...(publishedReviewsOnly ? { status: { $in: ["PUBLISHED", "REVISED"] } } : {}),
         ...(studentIdFilter ? { studentId: studentIdFilter } : {}),
       })
@@ -250,6 +255,7 @@ const loadGradebookSources = async (classId, { studentIdFilter, session, publish
       ? AssignmentSubmission.find({
           classId,
           assignmentId: { $in: assignmentIds },
+          ...demoScope,
           ...(studentIdFilter ? { studentId: studentIdFilter } : {}),
         })
           .select(
@@ -261,6 +267,7 @@ const loadGradebookSources = async (classId, { studentIdFilter, session, publish
       ? AssessmentAttempt.find({
           classId,
           assessmentId: { $in: assessmentIds },
+          ...demoScope,
           ...(studentIdFilter ? { studentId: studentIdFilter } : {}),
         })
           .sort({ attemptNumber: 1 })
@@ -278,7 +285,7 @@ const computeClassGradebookData = async (cls, {
   includeDrafts = false, studentIdFilter = null, session = null, sources = null,
 } = {}) => {
   const now = clock.getNow();
-  const data = sources || await loadGradebookSources(cls._id, { studentIdFilter, session });
+  const data = sources || await loadGradebookSources(cls._id, { studentIdFilter, session, isDemo: cls.isDemo });
   const { configs, enrollments, assignments, assessments, sessions, attendances, evaluations, reviews, submissions, attempts } = data;
   const config = presentConfig(configs[0], cls._id, cls.teacherId);
 
@@ -768,6 +775,7 @@ const computeClassGradebookData = async (cls, {
       className: cls.className,
       courseTitle: cls.courseTitle,
       status: cls.status,
+      isDemo: Boolean(cls.isDemo),
     },
     config,
     columns,
@@ -1145,7 +1153,7 @@ const createOrUpdateProgressReview = async (teacherId, classId, body = {}) => {
         return;
       }
 
-      const contentFields = { ...reviewContent, metricsSnapshot: snapshot };
+      const contentFields = { ...reviewContent, metricsSnapshot: snapshot, isDemo: Boolean(cls.isDemo) };
 
       if (existing) {
         const prevScore = existing.metricsSnapshot?.finalScore10 ?? null;
@@ -1267,7 +1275,7 @@ const createOrUpdateProgressReview = async (teacherId, classId, body = {}) => {
     await dbSession.endSession();
   }
 
-  if (publishNow) {
+  if (publishNow && !cls.isDemo) {
     await notifyStudentAndParents({
       studentId: String(body.studentId),
       title:
@@ -1585,6 +1593,7 @@ const getStudentClassGrades = async (studentUser, classId) => {
   const publishedReviews = await StudentProgressReview.find({
     classId: cls._id,
     studentId: studentUser.id,
+    isDemo: { $ne: true },
     status: { $in: ["PUBLISHED", "REVISED"] },
   })
     .sort({ publishedAt: -1 })
@@ -1615,6 +1624,7 @@ const getParentChildClassGrades = async (parentUser, studentId, classId) => {
   const publishedReviews = await StudentProgressReview.find({
     classId: cls._id,
     studentId,
+    isDemo: { $ne: true },
     status: { $in: ["PUBLISHED", "REVISED"] },
   })
     .sort({ publishedAt: -1 })

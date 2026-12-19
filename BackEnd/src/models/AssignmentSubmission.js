@@ -90,6 +90,7 @@ const assignmentSubmissionSchema = new Schema(
     publishedAt: { type: Date, default: null },
     lastIdempotencyKey: { type: String, default: null, maxlength: 128 },
     version: { type: Number, default: 0, min: 0 },
+    isDemo: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

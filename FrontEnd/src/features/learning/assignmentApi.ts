@@ -86,6 +86,7 @@ export interface AssignmentItem {
   archivedAt: string | null;
   contentRevision: number;
   lockedForEdit: boolean;
+  isDemo: boolean;
   stats?: AssignmentStats;
 }
 

@@ -12,6 +12,7 @@ const Contact = new Schema({
   parentUserId: ref("User", false),
   accountStatus: { type: String, enum: ["CONTACT_ONLY", "PHONE_VERIFIED", "ACCOUNT_ACTIVATED", "SUSPENDED"], default: "CONTACT_ONLY" },
   preferences,
+  demoGroup: { type: String, select: false },
 }, { timestamps: true });
 Contact.index({ parentUserId: 1 }, { unique: true, partialFilterExpression: { parentUserId: { $type: "objectId" } } });
 
@@ -36,6 +37,7 @@ const Link = new Schema({
   revokedAt: Date,
   notificationConsentAt: Date,
   changeRequest: { reason: String, requestedAt: Date, reviewedAt: Date },
+  demoGroup: { type: String, select: false },
 }, { timestamps: true });
 Link.index({ studentId: 1, contactId: 1 }, { unique: true });
 Link.index({ studentId: 1 }, { unique: true, partialFilterExpression: { status: { $in: ["PENDING_VERIFICATION", "ACTIVE"] } } });

@@ -83,6 +83,7 @@ const schema = new Schema({
   financialVerified: { type: Boolean, default: false },
   verifiedBy: { type: Schema.Types.ObjectId, ref: "User" },
   verifiedAt: Date,
+  otpSandboxEnabled: { type: Boolean, default: false },
   refundVerification: {
     declaration: declarationSchema,
     submission: submissionSchema,

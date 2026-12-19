@@ -38,7 +38,7 @@ export function ParentOtpFields({ request, verify, startLabel = "Nhận mã OTP"
     const receivedAt = Date.now();
     setNow(receivedAt);
     setChallenge({ ...result, resendAt: receivedAt + result.resendAfterSeconds * 1000 });
-    setCode("");
+    setCode(result.demoCode ?? "");
     onChallenge?.();
   } });
   const submit = useMutation({ mutationFn: () => verify(challenge!.challengeId, code) });
@@ -52,6 +52,8 @@ export function ParentOtpFields({ request, verify, startLabel = "Nhận mã OTP"
   return <div className="space-y-3">
     <ParentPhoneError error={issue.error || submit.error} />
     {challenge && <>
+      {Boolean(expiresIn) && challenge.demoCode && <Alert type="info" showIcon
+        title={`Mã OTP sandbox · ${challenge.demoCode}`} />}
       {Boolean(expiresIn) && challenge.delivery === "terminal" && <Alert type="info" showIcon
         title="Mở cửa sổ terminal đang chạy backend Edunity để lấy mã OTP." />}
       <label className="block text-sm font-semibold" htmlFor="parent-otp-code">Mã xác thực 6 chữ số</label>

@@ -247,6 +247,7 @@ const presentAssessment = (doc, { unitMap, sessionMap, classMap } = {}) => {
     })),
     requireExactTenPoints: Boolean(doc.requireExactTenPoints),
     autoDistributePoints: Boolean(doc.autoDistributePoints),
+    isDemo: Boolean(doc.isDemo),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
@@ -567,6 +568,7 @@ const createAssessment = async (teacherId, classId, body = {}) => {
     showAnswersPolicy,
     requireExactTenPoints: true,
     status: "DRAFT",
+    isDemo: Boolean(cls.isDemo),
   });
 
   return presentAssessment(created);
@@ -885,7 +887,7 @@ const transitionAssessmentStatus = async (teacherId, assessmentId, action, paylo
     if (!["DRAFT", "CLOSED"].includes(assessment.status)) {
       throw new AppError("Trạng thái hiện tại không cho phép công bố đề.", "INVALID_ASSESSMENT_STATUS", 409);
     }
-    if (!ACTIVE_CLASS_STATUSES.includes(cls.status)) {
+    if (!ACTIVE_CLASS_STATUSES.includes(cls.status) && !cls.isDemo) {
       throw new AppError("Chỉ công bố bài kiểm tra khi lớp đang mở hoặc đang diễn ra.", "INVALID_CLASS_STATUS", 409);
     }
     const totals = await syncAssessmentQuestionTotals(assessment._id);
@@ -920,7 +922,7 @@ const transitionAssessmentStatus = async (teacherId, assessmentId, action, paylo
     );
     if (!updated) throw new AppError("Trạng thái đề vừa thay đổi.", "INVALID_ASSESSMENT_STATUS", 409);
 
-    if (!cls.isDemo) {
+    if (!cls.isDemo && !updated.isDemo) {
       const enrollments = await Enrollment.find({ classId: cls._id, enrollmentStatus: "CONFIRMED" }).select("studentId").lean();
       for (const enr of enrollments) {
         await notifyStudentAndParents({
@@ -1051,6 +1053,7 @@ const transitionAssessmentStatus = async (teacherId, assessmentId, action, paylo
               status: "DRAFT",
               versionNumber: (assessment.versionNumber || 1) + 1,
               clonedFromAssessmentId: assessment._id,
+              isDemo: assessment.isDemo,
             },
           ],
           { session: dbSession }
@@ -1629,9 +1632,10 @@ const listStudentAssessments = async (studentUser, query = {}, paging = { page: 
     };
   }
 
-  const classFilter = { _id: { $in: classIds }, status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] }, isDemo: { $ne: true }, ...NOT_DELETED };
+  const classFilter = { _id: { $in: classIds }, status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] }, ...NOT_DELETED };
+  if (!query.classId) classFilter.isDemo = { $ne: true };
 
-  const classes = await Class.find(classFilter).select("_id className courseTitle status").lean();
+  const classes = await Class.find(classFilter).select("_id className courseTitle status isDemo").lean();
   const classMap = new Map(classes.map((c) => [String(c._id), c]));
   const validClassIds = classes.map((c) => c._id);
   if (!validClassIds.length) {
@@ -1864,6 +1868,7 @@ const startOrResumeAttempt = async (studentUser, assessmentId, { idempotencyKey 
             maxScoreSnapshot,
             startIdempotencyKey: idempotencyKey || null,
             version: 1,
+            isDemo: Boolean(cls.isDemo),
           },
         ],
         { session: dbSession }
@@ -2204,6 +2209,7 @@ const listParentChildAssessments = async (parentUser, studentId, query = {}, pag
     classId: { $in: validClassIds },
     ...(query.sessionId && { sessionId: query.sessionId }),
     status: { $in: ["PUBLISHED", "CLOSED", "ARCHIVED"] },
+    isDemo: { $ne: true },
     ...NOT_DELETED,
   })
     .sort({ openAt: -1 })
@@ -2211,7 +2217,7 @@ const listParentChildAssessments = async (parentUser, studentId, query = {}, pag
 
   const ids = allAssessments.map((a) => a._id);
   const attempts = ids.length
-    ? await AssessmentAttempt.find({ assessmentId: { $in: ids }, studentId })
+    ? await AssessmentAttempt.find({ assessmentId: { $in: ids }, studentId, isDemo: { $ne: true } })
         .select("assessmentId status attemptNumber totalScore maxScoreSnapshot normalizedScore10 teacherFeedback publishedAt serverExpiresAt")
         .sort({ attemptNumber: 1 }).lean()
     : [];
@@ -2259,7 +2265,7 @@ const listParentChildAssessments = async (parentUser, studentId, query = {}, pag
 };
 
 const sendScheduledAssessmentOpenings = async (now = clock.getNow()) => {
-  const exams = await Assessment.find({ status: "PUBLISHED", ...NOT_DELETED,
+  const exams = await Assessment.find({ status: "PUBLISHED", isDemo: { $ne: true }, ...NOT_DELETED,
     publishedAt: { $type: "date" }, openAt: { $gt: new Date(+now - 86_400_000), $lte: now }, closeAt: { $gt: now },
     $expr: { $gt: ["$openAt", "$publishedAt"] },
   }).select("classId title openAt").lean();
@@ -2347,6 +2353,7 @@ const getPublishedAssessmentScores = async (classId, { studentId = null } = {}) 
   const assessments = await Assessment.find({
     classId: cls._id,
     status: { $in: ["PUBLISHED", "CLOSED", "ARCHIVED"] },
+    isDemo: { $ne: true },
     ...NOT_DELETED,
   })
     .select("_id title scoringMethod objectiveIds targetSkills")
@@ -2359,6 +2366,7 @@ const getPublishedAssessmentScores = async (classId, { studentId = null } = {}) 
     assessmentId: { $in: assessments.map((a) => a._id) },
     status: "PUBLISHED",
     totalScore: { $ne: null },
+    isDemo: { $ne: true },
   };
   if (studentId) attemptFilter.studentId = studentId;
 

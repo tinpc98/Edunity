@@ -380,6 +380,45 @@ browserTest("Chromium family portal scopes progress and refunds by child and sup
     await ui(parentPage.getByLabel("Họ tên theo căn cước")).toHaveValue("");
     await ui(parentPage.getByText("Tài khoản của tôi", { exact: true })).toBeVisible();
 
+    const sandboxEnv = jest.replaceProperty(process, "env", { ...process.env, NODE_ENV: "development", FAMILY_OTP_MODE: "sandbox",
+      PAYOS_ENABLED: "false", PAYOS_TUITION_ENABLED: "false", REAL_LOCAL_RUNTIME: "false", ENABLE_PAYMENT_SANDBOX: "true" });
+    try {
+      await FamilyLink.updateOne({ parentId: parent.id, studentId: secondStudent.id }, { $set: { otpSandboxEnabled: true } });
+      sms.send.mockImplementation(async (_destination, otp, sandbox) => {
+        expect(sandbox).toBe(true);
+        return { sent: true, demoCode: otp };
+      });
+      await parentPage.reload();
+      await parentPage.getByLabel("Họ tên theo căn cước").fill(parentName);
+      await parentPage.getByRole("combobox", { name: "Quan hệ với con" }).click();
+      await parentPage.getByRole("option", { name: "Mẹ", exact: true }).click();
+      await parentPage.getByLabel("Số điện thoại liên hệ").fill(phone);
+      await parentPage.getByLabel("Mặt trước căn cước", { exact: true }).setInputFiles(await image("Mặt trước sandbox"));
+      await parentPage.getByLabel("Mặt sau căn cước", { exact: true }).setInputFiles(await image("Mặt sau sandbox"));
+      await ui(parentPage.getByText("Đã tải lên", { exact: true })).toHaveCount(2);
+      await parentPage.getByRole("button", { name: "Nhận mã OTP" }).click();
+      const sandboxCode = parentPage.getByText(/^Mã OTP sandbox · \d{6}$/);
+      await ui(sandboxCode).toBeVisible();
+      await parentPage.getByLabel("Mã OTP", { exact: true }).fill((await sandboxCode.textContent()).slice(-6));
+      await parentPage.getByRole("button", { name: "Xác thực và gửi hồ sơ" }).click();
+      await ui(parentPage.getByText("Chờ xét duyệt", { exact: true })).toBeVisible();
+
+      await adminPage.reload();
+      const sandboxRow = adminPage.getByRole("row").filter({ hasText: secondStudent.studentProfile.fullName });
+      await sandboxRow.getByRole("button", { name: "Xem hồ sơ" }).click();
+      await ui(adminPage.getByText("Đã nhập đúng OTP sandbox", { exact: true })).toBeVisible();
+      const sandboxApprove = adminPage.getByRole("button", { name: "Duyệt hồ sơ sandbox", exact: true });
+      await ui(sandboxApprove).toBeDisabled();
+      await adminPage.getByRole("checkbox", { name: "Tôi đã đối chiếu cả hai ảnh căn cước với hồ sơ này" }).check();
+      await ui(sandboxApprove).toBeEnabled();
+      await sandboxApprove.click();
+      await ui(adminPage.getByText("Đã duyệt hồ sơ sandbox", { exact: true })).toBeVisible();
+      await parentPage.reload();
+      await ui(parentPage.getByText("Đã duyệt hồ sơ sandbox", { exact: true })).toBeVisible();
+
+    } finally {
+      sandboxEnv.restore();
+    }
 
     await parentPage.route(secondApi, (route) => route.fulfill({ status: 503, json: {
       success: false, error: "TEST_UNAVAILABLE", message: "Không tải được thông tin của con.",

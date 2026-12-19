@@ -118,7 +118,7 @@ async function curriculumOverview(user, classId, studentId, brief = false) {
   brief = brief && canReadDraft;
   const [snapshot, lessons] = await Promise.all([
     !brief && cls.syllabusVersionId ? readClassSnapshot(cls) : null,
-    Session.find({ classId, isDemo: { $ne: true },
+    Session.find({ classId, isDemo: cls.isDemo ? true : { $ne: true },
       ...(!brief && { status: { $ne: "CANCELLED" }, "rescheduleMetadata.rescheduledToSessionId": null }) })
       .select(sessionFields).sort({ startDatetime: 1, _id: 1 }).lean(),
   ]);
@@ -153,7 +153,7 @@ async function curriculumOverview(user, classId, studentId, brief = false) {
       assessmentsBySession.set(key, (assessmentsBySession.get(key) || 0) + 1);
     }
   }
-  const attendance = enrollment ? await SessionAttendance.find({ studentId: enrollment.studentId,
+  const attendance = enrollment && !cls.isDemo ? await SessionAttendance.find({ studentId: enrollment.studentId,
     sessionId: { $in: lessons.map(({ _id }) => _id) }, finalizedAt: { $type: "date" } }).select("sessionId attendanceStatus").lean() : [];
   const attendanceBySession = new Map(attendance.map((entry) => [String(entry.sessionId), entry.attendanceStatus]));
   const units = (snapshot?.units || []).map((unit) => ({ ...unit, sessions: [] }));
@@ -174,7 +174,7 @@ async function curriculumOverview(user, classId, studentId, brief = false) {
   });
   if (brief) return { sessions };
   return { syllabusVersion: snapshot ? { id: snapshot.syllabusVersionId, title: snapshot.title, versionNumber: snapshot.versionNumber, summary: snapshot.summary } : null,
-    units, unmappedSessions, progress: {
+    units, unmappedSessions, isDemo: Boolean(cls.isDemo), progress: cls.isDemo ? null : {
       total: sessions.length, completed: sessions.filter((lesson) => lesson.status === "COMPLETED").length,
     } };
 }

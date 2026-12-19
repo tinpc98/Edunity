@@ -650,6 +650,16 @@ describe("TIN-03A: Session Join, canJoin status & GET side effect regression sui
         endDatetime: new Date(Date.now() + 55 * 60 * 1000),
       });
     const join = (session, user) => request(app).post(`/api/sessions/${session._id}/join`).set(as(user));
+    const enrollToMinimum = async () => {
+      const additionalStudents = await User.create(Array.from({ length: 4 }, (_, index) => ({
+        email: "session-minimum-" + index + "@test.com", passwordHash: hashPassword("password123"), role: "STUDENT",
+        studentProfile: { fullName: "Student Minimum " + index },
+      })));
+      await Enrollment.insertMany(additionalStudents.map((user) => ({
+        classId: cls._id, courseId: cls.courseId, teacherId: teacher._id, studentId: user._id,
+        enrollmentStatus: "CONFIRMED", paymentSource: "FREE",
+      })));
+    };
 
     it.each(["SCHEDULED", "WAITING"])("Student cannot join a %s session and gets no token", async (status) => {
       const session = await makeSession(status);
@@ -670,6 +680,7 @@ describe("TIN-03A: Session Join, canJoin status & GET side effect regression sui
       // Teacher never came: the scheduler cancels (NO_SHOW), it never opens the room
       ["past its start by 30 minutes", -30, "SESSION_CANCELLED"],
     ])("session %s without Teacher Start: Student rejected", async (_label, offsetMin, code) => {
+      if (offsetMin === -30) await enrollToMinimum();
       const session = await Session.create({
         classId: cls._id,
         className: cls.className,
@@ -715,6 +726,7 @@ describe("TIN-03A: Session Join, canJoin status & GET side effect regression sui
     });
 
     it("full flow: Teacher join keeps WAITING, Student blocked, Teacher start → Student joins, leave keeps it live, Teacher end", async () => {
+      await enrollToMinimum();
       const session = await makeSession("SCHEDULED");
 
       expect((await join(session, teacher)).statusCode).toBe(200);

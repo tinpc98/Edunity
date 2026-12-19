@@ -75,7 +75,8 @@ async function request(phone, purpose, context = "", ip, { now = new Date(), del
     await ParentOtp.updateOne({ challengeId, status: "ISSUED" }, { $set: { status: "FAILED" }, $unset: { digest: "" } });
     throw error;
   }
-  return { challengeId, expiresAt, resendAfterSeconds: resend, ...(delivery === "terminal" && { delivery }) };
+  return { challengeId, expiresAt, resendAfterSeconds: resend,
+    ...(delivery === "sandbox" && { demoCode: code }), ...(delivery === "terminal" && { delivery }) };
 }
 
 async function verify(phone, purpose, context, body, now = new Date()) {

@@ -54,6 +54,7 @@ const assignmentSchema = new Schema(
     archivedAt: { type: Date, default: null },
     contentRevision: { type: Number, default: 1, min: 1 },
     lockedForEditAt: { type: Date, default: null },
+    isDemo: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
@@ -63,6 +64,7 @@ assignmentSchema.plugin(softDeletePlugin);
 assignmentSchema.index({ classId: 1, status: 1, dueAt: 1 });
 assignmentSchema.index({ sessionId: 1, isDeleted: 1 });
 assignmentSchema.index({ teacherId: 1, status: 1 });
+assignmentSchema.index({ isDemo: 1, isDeleted: 1 });
 
 const Assignment = mongoose.model("Assignment", assignmentSchema);
 Assignment.ASSIGNMENT_STATUSES = ASSIGNMENT_STATUSES;

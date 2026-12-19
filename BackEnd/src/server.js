@@ -48,7 +48,7 @@ const startServer = async () => {
   startParentNotificationJobs();
   startAssessmentAutoSubmitJob();
 
-  const localOtp = process.env.PARENT_LOGIN_OTP_MODE === "terminal";
+  const localOtp = ["sandbox", "terminal"].includes(process.env.PARENT_LOGIN_OTP_MODE);
   const host = localOtp ? "127.0.0.1" : "0.0.0.0";
   const server = app.listen(PORT, host, () => {
     console.log(`Server running on port ${PORT}`);

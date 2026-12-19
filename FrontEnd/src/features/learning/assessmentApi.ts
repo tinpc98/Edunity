@@ -199,6 +199,7 @@ export interface AssessmentItem {
   }>;
   requireExactTenPoints?: boolean;
   autoDistributePoints?: boolean;
+  isDemo: boolean;
   stats?: AssessmentStats;
 }
 

@@ -5,7 +5,7 @@ export type PhoneRelationship = "FATHER" | "MOTHER" | "GUARDIAN" | "OTHER";
 export const relationshipLabel: Record<PhoneRelationship, string> = { FATHER: "Bố", MOTHER: "Mẹ", GUARDIAN: "Người giám hộ", OTHER: "Khác" };
 export const relationshipOptions = Object.entries(relationshipLabel).map(([value, label]) => ({ value, label }));
 export type ParentDeclaration = { phone: string; relationship: PhoneRelationship; fullName?: string };
-export type ParentOtpChallenge = { challengeId: string; expiresAt: string; resendAfterSeconds: number; delivery?: "terminal" };
+export type ParentOtpChallenge = { challengeId: string; expiresAt: string; resendAfterSeconds: number; demoCode?: string; delivery?: "terminal" };
 export type ParentLinkStatus = "PENDING_VERIFICATION" | "ACTIVE" | "REJECTED" | "REVOKED" | "SUSPENDED";
 export type PendingParentChild = { fullName: string; schoolGrade: number | null; relationship: PhoneRelationship };
 type StudentLink = { id: string; fullName: string; phoneMasked: string; relationship: PhoneRelationship; status: ParentLinkStatus;

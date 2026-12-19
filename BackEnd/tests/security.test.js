@@ -155,6 +155,15 @@ describe("P0: startup configuration", () => {
     expect(validateEnv({ NODE_ENV: "development" })).toEqual([]);
   });
 
+  it("allows parent login sandbox for a dedicated loopback development database", () => {
+    const demo = { NODE_ENV: "development", PARENT_LOGIN_OTP_MODE: "sandbox", PARENT_NOTIFICATION_MODE: "local",
+      MONGODB_URI: "mongodb://127.0.0.1:27852/edunity_dev_parent_otp" };
+    expect(validateEnv(demo)).toEqual([]);
+    expect(validateEnv({ ...demo, MONGODB_URI: "mongodb://127.0.0.1:27852/edunity" }).join()).toMatch(/requires a loopback MongoDB/);
+    expect(validateEnv({ ...demo, MONGODB_URI: "mongodb://db.example.test/edunity_dev_parent_otp" }).join()).toMatch(/requires a loopback MongoDB/);
+    expect(problemsWith({ ...demo, NODE_ENV: "production" }).join()).toMatch(/PARENT_LOGIN_OTP_MODE=sandbox requires NODE_ENV=development/);
+    expect(problemsWith({ PARENT_LOGIN_OTP_MODE: "terminal" }).join()).toMatch(/PARENT_LOGIN_OTP_MODE=terminal is only available in development/);
+  });
 
   it.each([undefined, "", "test", "staging", "Production"])("refuses to boot with NODE_ENV=%s", (mode) => {
     expect(validateEnv({ ...PROD, NODE_ENV: mode }).join()).toMatch(/NODE_ENV must be/);

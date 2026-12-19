@@ -734,6 +734,7 @@ const getSessionEvaluationsForStaff = async (user, sessionId) => {
       status: session.status,
       endedAt,
       overdue24h,
+      isDemo: Boolean(cls.isDemo),
     },
     academicContext: {
       curriculumUnitId: academicCtx.curriculumUnitId,
@@ -832,6 +833,7 @@ const upsertSessionEvaluations = async (teacherId, sessionId, body = {}) => {
             attitudeLevel: null,
             needsReview: false,
             needsReviewReason: "",
+            isDemo: Boolean(cls.isDemo),
           },
           $inc: { version: 1 },
         },
@@ -889,6 +891,7 @@ const upsertSessionEvaluations = async (teacherId, sessionId, body = {}) => {
               status: "DRAFT",
               ...sanitized,
               draftSavedAt: now,
+              isDemo: Boolean(cls.isDemo),
             },
             $inc: { version: 1 },
           },
@@ -975,6 +978,7 @@ const upsertSessionEvaluations = async (teacherId, sessionId, body = {}) => {
         needsReviewReason: "",
         publishedAt: existing?.publishedAt || now,
         publishedBy: teacherId,
+        isDemo: Boolean(cls.isDemo),
       },
       $inc: { version: 1 },
     };
@@ -1178,7 +1182,7 @@ const getClassEvaluationsSummary = async (user, classId) => {
     throw FORBIDDEN("Bạn không có quyền xem tổng hợp đánh giá của lớp này.");
   }
 
-  const summaries = await loadEvaluationSummaries([cls]);
+  const summaries = await loadEvaluationSummaries([cls], { includeDemo: Boolean(cls.isDemo) });
   return summaries.get(String(cls._id));
 };
 
@@ -1192,12 +1196,13 @@ function groupBy(records, field) {
   return map;
 }
 
-const loadEvaluationSummaries = async (classes, { matchSession = {}, now = clock.getNow(), enrollments: suppliedRoster } = {}) => {
+const loadEvaluationSummaries = async (classes, { includeDemo = false, matchSession = {}, now = clock.getNow(), enrollments: suppliedRoster } = {}) => {
   if (!classes.length) return new Map();
   const classIds = classes.map((cls) => cls._id);
+  const real = includeDemo ? {} : { isDemo: { $ne: true } };
   const [sessions, enrollments] = await Promise.all([
     Session.find({ classId: { $in: classIds }, status: "COMPLETED", "rescheduleMetadata.rescheduledToSessionId": null,
-      isDemo: { $ne: true }, ...matchSession }).select("classId title sessionNumber startDatetime actualEndAt attendanceFinalizedAt endDatetime")
+      ...real, ...matchSession }).select("classId title sessionNumber startDatetime actualEndAt attendanceFinalizedAt endDatetime")
       .sort({ startDatetime: 1, _id: 1 }).lean(),
     suppliedRoster ?? Enrollment.find({ classId: { $in: classIds }, enrollmentStatus: { $in: ACTIVE_ENROLLMENT } })
       .select("classId studentId enrolledAt createdAt").lean(),
@@ -1205,7 +1210,7 @@ const loadEvaluationSummaries = async (classes, { matchSession = {}, now = clock
   const sessionIds = sessions.map(({ _id }) => _id);
   const [attendances, evaluations] = sessionIds.length ? await Promise.all([
     SessionAttendance.find({ sessionId: { $in: sessionIds } }).select("sessionId studentId attendanceStatus evaluationStatus").lean(),
-    SessionEvaluation.find({ sessionId: { $in: sessionIds } }).select("sessionId studentId status needsReview").lean(),
+    SessionEvaluation.find({ sessionId: { $in: sessionIds }, ...real }).select("sessionId studentId status needsReview").lean(),
   ]) : [[], []];
   const rosterByClass = groupBy(enrollments, "classId");
   const sessionsByClass = groupBy(sessions, "classId");
@@ -1257,6 +1262,7 @@ const summarizeEvaluations = (cls, sessions, enrollments, attendances, evaluatio
     const eligibleCount = studentIds.size - absentCount;
     const missingCount = Math.max(0, eligibleCount - publishedCount);
     const overdue24h =
+      !cls.isDemo &&
       Boolean(endedAt && now.getTime() - new Date(endedAt).getTime() >= OVERDUE_MS) &&
       missingCount > 0;
 
@@ -1287,6 +1293,7 @@ const summarizeEvaluations = (cls, sessions, enrollments, attendances, evaluatio
   return {
     classId: String(cls._id),
     className: cls.className,
+    isDemo: Boolean(cls.isDemo),
     summary: {
       completedSessionsCount: sessionRows.length,
       overdueSessionsCount,
@@ -1437,6 +1444,7 @@ const listParentChildEvaluations = async (parentUser, studentId, query = {}, pag
     studentId,
     ...(query.sessionId && { sessionId: query.sessionId }),
     status: { $in: ["PUBLISHED", "NOT_EVALUATED_ABSENT"] },
+    isDemo: { $ne: true },
   };
   if (query.classId) {
     assertId(query.classId, "Lớp học không hợp lệ.", "VALIDATION_ERROR");
@@ -1602,6 +1610,7 @@ const loadPublishedEvaluations = async (classIds, studentId) => {
   const filter = {
     classId: { $in: classIds },
     status: "PUBLISHED",
+    isDemo: { $ne: true },
   };
   if (studentId) filter.studentId = studentId;
 

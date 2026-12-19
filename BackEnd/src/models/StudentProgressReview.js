@@ -105,6 +105,7 @@ const studentProgressReviewSchema = new Schema(
     finalizedAt: { type: Date, default: null },
     version: { type: Number, default: 1, min: 1 },
     revisionHistory: { type: [revisionEntrySchema], default: [] },
+    isDemo: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

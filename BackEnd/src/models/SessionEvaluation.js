@@ -169,6 +169,7 @@ const sessionEvaluationSchema = new Schema(
     publishedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     editHistory: { type: [editHistoryEntrySchema], default: [] },
     version: { type: Number, default: 0, min: 0 },
+    isDemo: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

@@ -160,6 +160,7 @@ const userSchema = new Schema(
     passwordHash: { type: String, required() { return this.role !== "PARENT" || !this.phoneContactId; } },
     phoneContactId: { type: Schema.Types.ObjectId, ref: "ParentContact", default: undefined },
     pendingParentRegistration: { type: String, select: false, default: undefined },
+    demoGroup: { type: String, select: false, default: undefined },
     mustChangePassword: { type: Boolean, default: false },
     tokenVersion: { type: Number, default: 0 }, // bumped to invalidate every access token already issued
     passwordResetHash: { type: String, select: false },

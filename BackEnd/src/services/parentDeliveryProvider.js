@@ -4,12 +4,14 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { connection } = require("mongoose");
 const { AppError } = require("../utils/errors");
+const { isParentDemoDatabase } = require("../config/env");
 const sms = require("./smsService");
 const { ParentPhoneQuota } = require("../models/parentRegistrationModels");
 
 const mode = () => process.env.PARENT_NOTIFICATION_MODE || "off";
-const local = () => ["test", "development"].includes(process.env.NODE_ENV) &&
-  ["127.0.0.1", "localhost", "::1"].includes(connection.host);
+const local = () => process.env.NODE_ENV === "test"
+  ? ["127.0.0.1", "localhost", "::1"].includes(connection.host)
+  : process.env.NODE_ENV === "development" && isParentDemoDatabase(connection.host, connection.name);
 const usesLocalDevelopmentInbox = () => process.env.NODE_ENV === "development" && mode() === "local" && local();
 const usesLocalTerminal = () => process.env.NODE_ENV === "development" && process.stdout.isTTY === true;
 const unavailable = () => new AppError("Dịch vụ tin nhắn chưa sẵn sàng. Vui lòng liên hệ Edunity.", "PARENT_DELIVERY_UNAVAILABLE", 503);

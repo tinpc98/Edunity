@@ -24,6 +24,7 @@ export interface CurriculumOverview {
   syllabusVersion: { id: string; versionNumber: number; title: string; summary?: string } | null;
   units: (CurriculumUnit & { sessions: PlannedLearningSession[] })[];
   unmappedSessions: PlannedLearningSession[];
+  isDemo: boolean;
   progress: { total: number; completed: number } | null;
 }
 export interface SessionStudyContent {

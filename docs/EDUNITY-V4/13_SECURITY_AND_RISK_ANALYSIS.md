@@ -1,0 +1,54 @@
+# 13 — PHÂN TÍCH BẢO MẬT, ĐỒNG THỜI & RỦI RO HỒI QUY (SECURITY & RISK ANALYSIS)
+
+---
+
+## 1. Phân tích Bảo mật & Kiểm soát Lỗ hổng (OWASP / Domain Threats)
+
+| Mối đe dọa / Lỗ hổng | Bề mặt tấn công cụ thể trong V4 | Biện pháp phòng vệ bắt buộc tại BackEnd |
+|---|---|---|
+| **1. IDOR đọc điểm, bài nộp hoặc thông tin học sinh khác** | HS/PH sửa `:assignmentId`, `:submissionId`, `:attemptId`, `:studentId`, `:evaluationId` trên URL để đọc bài làm hoặc điểm bạn học cùng lớp/khác lớp | Mọi truy vấn dữ liệu cá nhân đều neo điều kiện sở hữu ngay trong query (`studentId: req.user.id` với HS; `familyLinkService.assertLinkedChild(parentId, studentId)` kiểm tra `status: "LINKED"` live với PH); GV bắt buộc kiểm tra `cls.teacherId === req.user.id`. File đính kèm đi qua `createSignedUrl` kiểm tra quyền sở hữu trước khi ký HMAC 300s. |
+| **2. Lộ đáp án đề kiểm tra trước giờ công bố (`Answer Leakage`)** | Inspect payload API JSON khi gọi `GET /assessments/:id`, `POST /attempts`, `PUT /answers` hoặc F12 network | `AssessmentQuestion` đặt `correctAnswerKey`, `sampleAnswerGuide`, `explanation` ở chế độ **`select: false`**. `AssessmentAttempt.questionSnapshot` **cấm tuyệt đối** lưu trường đáp án. API `GET /attempts/:id/result` chỉ giải mã đáp án sau khi kiểm tra nghiêm ngặt `status` đã nộp **và** điều kiện `showResultPolicy` (`AFTER_CLOSE` phải verify `now >= assessment.closeAt`, `AFTER_GRADE_PUBLISH` phải verify `resultsPublishedAt != null`). |
+| **3. Sửa đề sau khi đã có thí sinh làm bài (`Retroactive Exam Tampering`)** | GV vào đổi đáp án đúng hoặc đổi điểm câu hỏi trong lúc/sau khi HS đã thi | `Assessment.lockedForEditAt` được khóa ngay trong transaction tạo `AssessmentAttempt` đầu tiên. Mọi request `PATCH`/`DELETE` câu hỏi hoặc `durationMinutes` bị từ chối `409 ASSESSMENT_LOCKED_AFTER_ATTEMPT`. |
+| **4. Gian lận đồng hồ & Nộp trùng bài kiểm tra (`Timer Tampering / Double Submit`)** | Client sửa đồng hồ máy tính hoặc spam `POST /submit` đồng thời để tạo nhiều kết quả hoặc vượt thời gian | Chỉ dùng đồng hồ server: `serverExpiresAt = min(startedAt + durationMinutes, closeAt)`. Lưu nháp `PUT /answers` chặn khi `now > serverExpiresAt + 15s grace`. Nộp bài `POST /submit` dùng CAS nguyên tử `{ _id, status: "IN_PROGRESS" }` và partial unique index `{ assessmentId: 1, studentId: 1 }` (`status: "IN_PROGRESS"`). |
+| **5. Đoán mã liên kết / Lộ PII qua QR Gia đình** | PH (hoặc kẻ tấn công có tài khoản PH) dò brute-force mã 6 số để xem tên/email học sinh, hoặc giải mã QR lấy thông tin trẻ em | QR chỉ chứa token 24-byte ngẫu nhiên không có PII. Preview mã bị chặn brute-force bởi `FamilyInviteAttempt` (`max 10 lần / 10 phút / parentId` -> `429`) + IP rate limiter. Dữ liệu preview mask họ tên/email/tránh trả SĐT, CCCD, địa chỉ. |
+| **6. Truy cập lén học tập & Bảo mật ngân hàng phụ huynh (`OD-05`, `OD-06`)** | PH mở sẵn tab sau khi gỡ `FamilyLink`, PH tìm cách xem tài khoản ngân hàng/chứng từ của PH khác, hoặc `VERIFIER` truy cập điểm | Mọi API PH truy vấn live `FamilyLink` (`LINKED`). Tài liệu/số tài khoản ngân hàng/chứng từ hoàn tiền của `payerUserId !== currentParentId` bị **ẩn hoàn toàn** — kể cả khi user có `financialVerified: true`. Giới hạn tối đa 2 PH `LINKED` mới; chưa áp rule tuổi. `VERIFIER` & `SPONSOR` bị cô lập hoàn toàn. |
+| **7. Formula Injection & Path/File Spoofing khi nộp/xuất bài** | HS nộp file giả mạo phần mở rộng (`.exe` đổi tên `.pdf`), hoặc HS đặt tên/GV nhập nhận xét bắt đầu bằng `=CMD(...)` khi xuất Excel bảng điểm | Tái sử dụng kiểm tra magic-bytes của `storageService` (`matchesSignature`) + random UUID `storageKey`. Khi sinh Excel `.xlsx`, sanitize mọi giá trị text bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r` bằng tiền tố nháy đơn `'`. |
+
+---
+
+## 2. Phân tích Xung đột Đồng thời & Toàn vẹn Giao dịch Tài chính
+
+1. **Cuộc đua chỗ cuối khi nhiều học sinh chuyển lớp đồng thời (`Target Seat Race`):**
+   - *Rủi ro:* 2 học sinh lớp hủy A cùng bấm chuyển vào lớp đích B còn 1 chỗ cuối -> vượt trần 20/35.
+   - *Kiểm soát:* Thực thi trong MongoDB WiredTiger `withTransaction`: tăng `enrolledCount` trên `targetClass` bằng điều kiện nguyên tử `$expr: { $lt: ["$enrolledCount", "$capacity"] }`, đồng thời tạo `EnrollmentTransferRequest` có unique partial index `{ sourceEnrollmentId: 1 }` (`status: "COMPLETED"`).
+2. **Xung đột Chuyển lớp vs Chọn hoàn tiền vs Hết hạn 48h cố định (`OD-02`, `OD-04`):**
+   - *Rủi ro:* Ở phút 47:59, HS bấm "Chuyển lớp" trùng lúc cron 5 phút quét `EXPIRED_AUTO_REFUND`, hoặc request tới sau khi hết 48h nhưng cron 5 phút chưa kịp chạy!
+   - *Kiểm soát:* Mọi request từ client đều **kiểm tra trực tiếp `now < cancellationChoiceDeadlineAt`** ở Backend (không phụ thuộc cron, **không gia hạn** kể cả khi full slot). Đồng thời cả 3 luồng (Chuyển lớp, Chọn hoàn tiền, Cron hết hạn) dùng **cùng 1 điều kiện CAS duy nhất** trên `Enrollment` (`cancellationChoiceStatus: "PENDING_CHOICE"`) trong transaction -> chỉ 1 luồng thắng.
+3. **Chống cộng trùng PayOS, Trùng Doanh thu Giáo viên & Hoàn tiền 2 lần:**
+   - Khi chuyển lớp, **cấm** tạo `Payment` mới hoặc `Transaction` (`ENROLLMENT_PAYMENT`) mới -> `BankTransferEvent` và `Transaction` tiền vào vẫn là duy nhất.
+   - `TeacherEarning` lớp nguồn bắt buộc chuyển `CANCELLED` (`TRANSFERRED_OUT`) trong **cùng transaction** tạo `TeacherEarning` ở lớp đích (hoặc nếu lớp cũ đã lỡ `PAID_OUT` — trường hợp hiếm gần như 0 vì lớp chưa khai giảng nên luôn đang `PENDING` do chưa học buổi nào!).
+   - Unique index `originKey` trên `RefundCase` (`class-tuition:<paymentId>`) vẫn là lá chắn cuối cùng chống tạo 2 `RefundCase` cho cùng 1 giao dịch PayOS ngay cả khi HS chuyển lớp nhiều lần rồi hủy ở lớp B/C!
+4. **Thanh toán PayOS đến muộn sau khi lớp hủy:**
+   - Giữ nguyên logic `payosWebhookService` & `financialDispatchService`: `isPolicyCancelledEnrollment` ngăn tuyệt đối việc xác nhận vào lớp đã hủy, chuyển dòng tiền vào `UNAPPLIED_TUITION_RECEIPT` + `PaymentReconciliation` (`LATE_PAYMENT_REVIEW`) + `RefundCase` (`LATE_PAYMENT_AFTER_CANCELLATION`).
+
+---
+
+## 3. Phân tích Nguy cơ Hồi quy đối với 15 Phân hệ Hiện tại
+
+| Phân hệ hiện có (Bắt buộc bảo toàn) | Nguy cơ hồi quy từ V4 | Cơ chế cô lập & Bảo vệ |
+|---|---|---|
+| **1. Xác thực & Phân quyền (`RolePermission`, JWT stateful)** | Thêm 5 key LMS mới có thể làm fail `rolePermissionService.save()` hoặc UI `AdminPermissionsPage` nếu schema/validation không khớp | Cập nhật `actions`/`definitions` tập trung tại `rolePermissionService.js`; giữ `overrides?.[key] !== false` để không khóa người dùng cũ. |
+| **2. Xác minh Giáo viên & Hợp đồng điện tử** | Không đụng vào luồng KYC/Contract; gate tạo lớp V4 tiếp tục gọi kiểm tra `isVerified` + `hasSignedContract` hiện tại | Tái sử dụng nguyên vẹn `classCreationGateService.js`. |
+| **3. Môn học, Khóa học & Giáo trình (`SyllabusVersion`)** | Chỉnh UI Đề cương FE có thể làm gãy `CreateTeacherClassPage` đọc `units.length` | Không thay đổi schema trả về của `GET /courses/:id/syllabus`; chỉ mở rộng thêm quyền đọc cho PH ở `GET /classes/:id/syllabus`. |
+| **4. Quản lý Lớp & Buổi học (`Class`, `Session`, `MAKEUP`)** | Thêm điều kiện min 5 / max 20–35 có thể làm lỗi lớp `OPEN`/`IN_PROGRESS` cũ đang tuyển sinh/học hoặc chặn tạo buổi học bù | Cô lập qua `enrollmentPolicyVersion: "V4"`; chỉ áp cho lớp V4 mới; `MAKEUP` session giữ `scheduleSource: "MAKEUP"` và chuyển tiếp link LMS mượt mà. |
+| **5. LiveKit, Ghi hình & Điểm danh (`SessionAttendance`)** | Thêm hook tạo `SessionEvaluation` sau `endSession` nếu bị lỗi có thể làm rollback việc chốt buổi học & điểm danh! | **Quy tắc an toàn:** Đồng bộ tạo `SessionEvaluation` chạy sau hoặc tách try/catch an toàn (hoặc idempotent upsert với retry nếu lỗi phụ), **không bao giờ** làm thất bại `endSession` hay làm sai lệch điểm danh LiveKit! |
+| **6. Kiểm tra hiện diện & Kết thúc buổi sớm** | Không thay đổi logic tính overlap hoặc `SessionEarlyEnd` | Chỉ đọc trạng thái `SessionAttendance.attendanceStatus` sau khi đã finalize. |
+| **7. Thanh toán PayOS & Webhook** | Mở rộng chuyển lớp chạm vào liên kết `Enrollment <-> Payment` | Tuyệt đối không sửa logic signature HMAC, channel separation (`TUITION`/`DONATION`) hoặc `BankTransferEvent` fingerprint. |
+| **8. Doanh thu & Rút tiền giáo viên (`TeacherEarning`, `Payout`)** | Rủi ro 1: Nhân đôi `TeacherEarning` khi chuyển lớp.<br>Rủi ro 2: Hiểu nhầm sửa điểm sau tổng kết / thiếu đánh giá sẽ ảnh hưởng giải ngân.<br>Rủi ro 3: Tự ý bật `financialSettlementJob` ngoài dự kiến. | 1. Transaction chuyển lớp hủy `TeacherEarning` nguồn trước khi tạo mới.<br>2. Tách biệt hoàn toàn bảng điểm, sửa điểm (>7d mở khóa), đánh giá buổi học khỏi `settlementService` — không khóa rút tiền.<br>3. **Không** tự ý kích hoạt `financialSettlementJob` hay sửa cơ chế payout nếu chưa xác minh với nhóm BackEnd (`OD-09`). |
+| **9. Hoàn tiền & Đối soát 4-eyes (`RefundCase`, `BankProofRegistry`)** | Tách nhánh hoàn tiền lớp hủy 48h có thể vô tình bỏ qua bước xác minh tài khoản nguồn | Tái sử dụng 100% `refundService.queueClassCancellationRefund`, `refundSourceAccount.resolve`, `BankProofRegistry` và quy trình Four-Eyes `verifyAndCompleteRefund`. |
+| **10. Thanh toán thay của Phụ huynh** | Kiểm soát quyền `parent.payment` khi gộp chung màn hình tiến độ đa môn | Giữ tách biệt endpoint/gate `parent.payment` và `parent.learning`; nếu Admin tắt `parent.payment`, trang tiến độ vẫn xem được điểm mà chỉ ẩn phần số tiền. |
+| **11. Học bổng thiện nguyện & Đối tác xác minh** | Chuyển lớp làm sai số dư `Scholarship.remainingAmount` hoặc `ScholarshipCampaign.usedAmount`; `VERIFIER` xem lén điểm | Chuyển `ScholarshipUsage` qua lớp đích kèm kiểm tra `isClassInCampaignScope`, không cộng/trừ nhẩm sai lệch; `VERIFIER` bị cô lập khỏi mọi API học tập. |
+| **12. Thông báo & Hộp thư (`Notification`, `Conversation`)** | Bổ sung nhiều thông báo nhắc hạn (12h, 2h trước hết hạn 48h; nhắc đánh giá 24h) dễ gây gửi trùng hoặc chạm tàn dư `Message.js` cũ | Mọi thông báo định kỳ dùng `JobLock` + `dedupeKey` nghiêm ngặt chống gửi trùng; **không xóa/sửa tùy tiện** `Message.js` hoặc chat 1–1 hiện hành nếu chưa kiểm chứng đầy đủ dependency & hồi quy (`OD-10`). |
+| **13. Lớp Demo (`DemoConfiguration`, `isDemo: true`)** | Logic min 5, tự hủy 24h, bắt buộc đánh giá buổi học, hoặc thống kê đa môn dính vào lớp demo | Mọi cron (`cancelUnderfilledClasses`, 24h evaluation reminder) và query analytics đều phải filter explicit `{ isDemo: { $ne: true } }`. |
+| **14. Dữ liệu & Lịch sử giao dịch cũ** | Migration đổi cấu trúc gây hỏng report tài chính cũ | Chỉ thêm field optional hoặc `default`, không sửa/xóa document `Payment`, `Transaction`, `RefundCase`, `BankTransferEvent` lịch sử. |
+| **15. Báo cáo Chất lượng (`SPO-07` `teachingQualityReportService`)** | Nhầm lẫn `SessionEvaluation` mới với `const sessionReviews = []` trong báo cáo kỷ luật cũ | Giữ nguyên cấu trúc tương thích cũ của `teachingQualityReportService`; xây báo cáo tuân thủ đánh giá tại endpoint V4 riêng. |

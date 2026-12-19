@@ -3,6 +3,7 @@ const { AppError, FORBIDDEN } = require("../utils/errors");
 const { assertId } = require("../utils/http");
 const { assertPermission } = require("./rolePermissionService");
 const { assertLinkedChild } = require("./familyLinkService");
+const demo = require("./demoAccess");
 
 const ACTIVE_ENROLLMENT = ["CONFIRMED", "COMPLETED"];
 const PUBLIC_SYLLABUS = ["OPEN", "IN_PROGRESS", "COMPLETED"];
@@ -11,7 +12,7 @@ const classMissing = () => new AppError("Không tìm thấy lớp học.", "CLAS
 
 async function loadLearningClass(classId) {
   assertId(classId, "Không tìm thấy lớp học.", "CLASS_NOT_FOUND");
-  const cls = await Class.findOne({ _id: classId, isDemo: { $ne: true }, isDeleted: { $ne: true } }).lean();
+  const cls = await Class.findOne({ _id: classId, isDeleted: { $ne: true } }).lean();
   if (!cls) throw classMissing();
   return cls;
 }
@@ -21,10 +22,11 @@ async function authorizeLearning(user, cls, { studentId, lesson, publicSyllabus 
   if (!user) throw new AppError("Bạn cần đăng nhập để xem nội dung của lớp.", "UNAUTHORIZED", 401);
   if (user.role === "ADMIN") return {};
   if (isClassTeacher(user, cls)) {
-    if (lesson?.isDemo) throw FORBIDDEN("Buổi học không thuộc luồng học tập chính thức.");
+    if (lesson?.isDemo) await demo.assertController(lesson, user.id);
     return { canReadDraft: true };
   }
-  if (lesson?.isDemo || ![...PUBLIC_SYLLABUS, "CANCELLED"].includes(cls.status)) throw FORBIDDEN("Bạn chưa có quyền học tập ở lớp này.");
+  if (user.role === "STUDENT" && lesson?.isDemo && await demo.studentEligible(lesson, user.id, { allowCompleted: true })) return {};
+  if (cls.isDemo || lesson?.isDemo || ![...PUBLIC_SYLLABUS, "CANCELLED"].includes(cls.status)) throw FORBIDDEN("Bạn chưa có quyền học tập ở lớp này.");
   let learnerId = user.id;
   if (user.role === "PARENT") {
     if (!studentId) throw FORBIDDEN("Chọn học sinh đã liên kết để xem nội dung học tập.");

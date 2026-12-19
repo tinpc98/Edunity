@@ -547,7 +547,7 @@ const sessionMaterialAccess = async (user, sessionId, studentId) => {
   } else if (user.role === "STUDENT") {
     const enrolled = await demoAccess.studentEligible(session, user.id, { allowCompleted: true });
     if (!enrolled) throw new AppError("Not enrolled in this class", "NOT_ENROLLED", 403);
-    await require("./rolePermissionService").assertPermission("student.learning", user.role);
+    if (!session.isDemo) await require("./rolePermissionService").assertPermission("student.learning", user.role);
   } else if (user.role === "PARENT") {
     await authorizeLearning(user, await loadLearningClass(session.classId), { studentId, lesson: session });
   } else if (user.role !== "ADMIN") {
@@ -831,7 +831,8 @@ const joinSession = async (user, sessionId) => {
     role === "HOST" && ["IN_PROGRESS", "INTERRUPTED"].includes(session.status)
       ? new Date(rawEndMs + presenceService.POST_END_GRACE_PERIOD_MS)
       : new Date(rawEndMs);
-  if (now < windowStart || now > joinWindowEnd) {
+  const demoWaitingHost = session.isDemo && role === "HOST" && session.status === "WAITING";
+  if (!demoWaitingHost && (now < windowStart || now > joinWindowEnd)) {
     throw new AppError(
       `Session is not joinable now. Starts at ${session.startDatetime.toISOString()}`,
       "SESSION_NOT_JOINABLE",
@@ -1006,9 +1007,11 @@ const joinSession = async (user, sessionId) => {
   }
 
   // NFR-12: token het han khi buoi hoc ket thuc; Teacher: het grace period de co the day qua gio
-  const expiresAt = role === "HOST"
-    ? new Date(session.endDatetime.getTime() + presenceService.POST_END_GRACE_PERIOD_MS)
-    : session.endDatetime;
+  const expiresAt =
+    demoWaitingHost ? new Date(nowMs + session.demoDurationMinutes * 60_000)
+      : role === "HOST"
+      ? new Date(session.endDatetime.getTime() + presenceService.POST_END_GRACE_PERIOD_MS)
+      : session.endDatetime;
   const firstJoinDeadlineAt =
     !session.isDemo && role === "PARTICIPANT" && !hasVerifiedPriorJoin
       ? new Date(Math.min(endMs, startMs + STUDENT_FIRST_JOIN_DEADLINE_SECONDS * 1000))
@@ -1259,7 +1262,7 @@ const getSessionAttendance = async (teacherId, sessionId, includeRoster = false)
   const recordedIds = new Set(rows.map((row) => String(row.studentId?._id)));
   const rosterIds = ended
     ? (await require("./sessionEvaluationService").resolveSessionRoster({ _id: session.classId }, session)).studentIds
-    : (await Enrollment.find({ classId: session.classId, enrollmentStatus: "CONFIRMED" }).select("studentId").lean()).map(({ studentId }) => String(studentId));
+    : (await demoAccess.attendanceRoster(session)).map(({ studentId }) => String(studentId));
   const missingIds = rosterIds.filter((id) => !recordedIds.has(id));
   const users = await User.find({ _id: { $in: missingIds } }).select("email studentProfile.fullName studentProfile.avatarUrl").lean();
   return [...recorded, ...users.map((studentId) => ({ _id: `unrecorded:${studentId._id}`, sessionId: session._id,

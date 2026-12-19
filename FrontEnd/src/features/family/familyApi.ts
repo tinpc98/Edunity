@@ -16,12 +16,13 @@ export type LinkItem = { id: string; student?: Person; parent?: Person; financia
 export type StudentPreview = { fullNameMasked: string; emailMasked?: string };
 export type FamilyFlow = { v4: boolean; legacyOpen: boolean; legacyUntil?: string; acceptingV4Requests: boolean };
 export type DisputeAction = "REVOKE_LINK" | "RECORD_NOTE";
-export type VerificationStage = "NOT_SUBMITTED" | "CONTACT_REVIEW" | "PENDING_REVIEW" | "APPROVED" |
+export type VerificationStage = "NOT_SUBMITTED" | "CONTACT_REVIEW" | "PENDING_REVIEW" | "APPROVED" | "SANDBOX_APPROVED" |
   "NEEDS_SUPPLEMENT" | "REJECTED" | "REVERIFY";
 export type EvidenceSide = "FRONT" | "BACK";
 export type Declaration = { fullName: string; relationship: string; phone: string };
 export type RefundVerification = {
   id: string; student: Person; parent: Person; stage: VerificationStage; reviewVersion: string;
+  sandbox?: boolean;
   rows: { field: "NAME" | "RELATIONSHIP" | "PHONE"; declared: string | null; verified: string | null; result: "MATCH" | "MISMATCH" | "MISSING" }[];
   source: { label: string | null; approvedAt: string | null }; approvalIssue: string | null;
   submittedAt: string | null; evidence: Record<EvidenceSide, boolean>; otpVerifiedAt: string | null;
@@ -29,13 +30,14 @@ export type RefundVerification = {
 };
 export type ParentRefundVerification = {
   student: Person; stage: VerificationStage; revision: number; defaultName: string | null;
+  otpSandbox?: boolean;
   declaration: { [K in keyof Declaration]: string | null }; evidence: Record<EvidenceSide, boolean>;
   contactIssue: { code: string; message: string } | null; decisionNote: string | null; financialVerified: boolean;
   otp: { requested: boolean; expiresAt: string | null; phoneMasked: string | null; verifiedAt: string | null };
 };
 export const verificationLabels: Record<VerificationStage, string> = {
   NOT_SUBMITTED: "Chờ phụ huynh nộp hồ sơ", CONTACT_REVIEW: "Đã gửi yêu cầu kiểm tra liên hệ",
-  PENDING_REVIEW: "Chờ xét duyệt", APPROVED: "Đã cấp quyền hoàn tiền",
+  PENDING_REVIEW: "Chờ xét duyệt", APPROVED: "Đã cấp quyền hoàn tiền", SANDBOX_APPROVED: "Đã duyệt hồ sơ sandbox",
   NEEDS_SUPPLEMENT: "Cần bổ sung", REJECTED: "Đã từ chối", REVERIFY: "Cần xác minh lại",
 };
 export const relationLabels: Record<string, string> = {
@@ -195,7 +197,7 @@ export const familyApi = {
     apiClient<Blob>(`/parent/children/${id}/refund-verification/evidence/${side}`, { responseType: "blob" }),
   saveDeclaration: (id: string, body: Declaration & { revision: number; frontKey?: string; backKey?: string }) =>
     json<ParentRefundVerification>(`/parent/children/${id}/refund-verification/evidence`, "POST", body),
-  requestOtp: (id: string) => json<{ sent: boolean; phoneMasked: string; expiresAt: string }>(
+  requestOtp: (id: string) => json<{ sent: boolean; phoneMasked: string; expiresAt: string; demoCode?: string }>(
     `/parent/children/${id}/refund-verification/otp`, "POST"),
   submitVerification: (id: string, body: { revision: number; code?: string; requestContactReview?: boolean }) =>
     json<ParentRefundVerification>(`/parent/children/${id}/refund-verification/submit`, "POST", body),

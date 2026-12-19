@@ -96,10 +96,11 @@ function VerificationForm({ studentId, status }: { studentId: string; status: Pa
   const key = [...familyKeys, userId, "refund-verification", studentId];
   const [form] = Form.useForm<Declaration>();
   const [code, setCode] = useState("");
+  const [demoCode, setDemoCode] = useState<string>();
   const [upload, setUpload] = useState<Record<EvidenceSide, UploadState>>({ FRONT: {}, BACK: {} });
   const [contactMessage, setContactMessage] = useState<string>();
   const [revision, setRevision] = useState(status.revision);
-  const approved = status.stage === "APPROVED";
+  const approved = status.stage === "APPROVED" || status.stage === "SANDBOX_APPROVED";
   const readOnly = approved || status.stage === "PENDING_REVIEW" || status.stage === "REJECTED";
   const uploadBusy = upload.FRONT.busy || upload.BACK.busy;
   const uploadError = upload.FRONT.error || upload.BACK.error;
@@ -132,11 +133,13 @@ function VerificationForm({ studentId, status }: { studentId: string; status: Pa
       setRevision(saved.revision);
       client.setQueryData(key, saved);
       if (kind === "OTP") {
+        setDemoCode(undefined);
         if (saved.contactIssue) {
           setContactMessage(saved.contactIssue.message);
           return;
         }
-        await familyApi.requestOtp(studentId);
+        const delivery = await familyApi.requestOtp(studentId);
+        setDemoCode(delivery.demoCode);
         setCode("");
         await refresh();
         return;
@@ -149,6 +152,7 @@ function VerificationForm({ studentId, status }: { studentId: string; status: Pa
         useAuthStore.getState().updateUser({ fullName: result.defaultName });
       }
       setCode("");
+      setDemoCode(undefined);
       void client.invalidateQueries({ queryKey: [...familyKeys, userId, "parent"] });
       void client.invalidateQueries({ queryKey: [...familyKeys, userId, "child", studentId] });
       void client.invalidateQueries({ queryKey: [...familyKeys, userId, "child-actions", studentId] });
@@ -165,7 +169,7 @@ function VerificationForm({ studentId, status }: { studentId: string; status: Pa
         <span className="grid size-7 place-items-center rounded-full bg-teal-100">{index + 1}</span>{label}
       </li>)}
     </ol>
-    {status.stage !== "NOT_SUBMITTED" && <Alert showIcon
+    {status.stage !== "NOT_SUBMITTED" && !(status.otpSandbox && status.stage === "CONTACT_REVIEW") && <Alert showIcon
       type={approved ? "success" : status.stage === "REJECTED" ? "error" : "info"}
       title={verificationLabels[status.stage]} description={status.decisionNote} />}
     {action.isError && <Alert showIcon type="error" title={getFriendlyErrorMessage(action.error, "Không thể xử lý hồ sơ xác minh.")} />}
@@ -192,14 +196,16 @@ function VerificationForm({ studentId, status }: { studentId: string; status: Pa
             stored={status.evidence[side]} state={upload[side]} disabled={readOnly || action.isPending} onUpload={(file) => void uploadFile(side, file)} />)}
         </div>
       </Card>
-      <Card size="small" title={"Xác thực số điện thoại"} className={sectionClass}>
+      <Card size="small" title={status.otpSandbox ? "Xác thực số điện thoại · Sandbox" : "Xác thực số điện thoại"} className={sectionClass}>
         {status.otp.verifiedAt && readOnly ? <Tag color="success">
-          {"Đã xác thực lúc"} {time(status.otp.verifiedAt)}
+          {status.otpSandbox ? "Đã nhập đúng OTP sandbox lúc" : "Đã xác thực lúc"} {time(status.otp.verifiedAt)}
         </Tag> :
           <div className="space-y-3">
             {!readOnly && <>
               <div className="flex flex-wrap items-center gap-3">
-                <Typography.Text>{readyOtp ? `Mã đã được gửi đến ${status.otp.phoneMasked}` : "Mã OTP được gửi đến số đã xác minh trong hồ sơ học sinh."}</Typography.Text>
+                <Typography.Text>{status.otpSandbox ?
+                  (readyOtp ? `OTP sandbox cho số ${status.otp.phoneMasked}` : "Mã OTP sandbox sẽ hiển thị trên trang sau khi bạn yêu cầu.") :
+                  (readyOtp ? `Mã đã được gửi đến ${status.otp.phoneMasked}` : "Mã OTP được gửi đến số đã xác minh trong hồ sơ học sinh.")}</Typography.Text>
                 <Button loading={action.isPending && action.variables?.kind === "OTP"} disabled={uploadBusy || action.isPending}
                   onClick={() => start("OTP")}>{readyOtp ? "Gửi lại mã" : "Nhận mã OTP"}</Button>
               </div>
@@ -208,6 +214,8 @@ function VerificationForm({ studentId, status }: { studentId: string; status: Pa
                 <Input id="family-otp" className="!max-w-44 tracking-widest" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
                   inputMode="numeric" autoComplete="one-time-code" placeholder="Nhập mã OTP" disabled={action.isPending} />
               </div>}
+              {readyOtp && demoCode && <Alert type="info" showIcon
+                title={`Mã OTP ${status.otpSandbox ? "sandbox" : "demo"} · ${demoCode}`} />}
             </>}
             {(contactMessage || status.contactIssue) && <Alert type="warning" showIcon title={contactMessage || status.contactIssue?.message} />}
             {showContact && <Button loading={action.isPending && action.variables?.kind === "CONTACT"} disabled={uploadBusy || action.isPending}

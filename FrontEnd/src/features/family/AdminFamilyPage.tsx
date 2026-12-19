@@ -129,13 +129,13 @@ function AdminReview({ item, reload }: { item: RefundVerification; reload: () =>
         client.invalidateQueries({ queryKey: [...familyKeys, "admin-verification", item.id] }),
         client.invalidateQueries({ queryKey: [...familyKeys, "admin-links"] }),
       ]);
-      void message.success(action === "APPROVE" ? `${verificationLabels.APPROVED}.` :
+      void message.success(action === "APPROVE" ? `${verificationLabels[item.sandbox ? "SANDBOX_APPROVED" : "APPROVED"]}.` :
         "Đã gửi quyết định và lý do cho phụ huynh.");
     },
   });
   const decisionError = decision.error && getFriendlyErrorMessage(decision.error, "Không thể lưu quyết định.");
   const mayRespond = ["PENDING_REVIEW", "CONTACT_REVIEW"].includes(item.stage);
-  const approved = item.stage === "APPROVED";
+  const approved = item.stage === "APPROVED" || item.stage === "SANDBOX_APPROVED";
   const bothSides = item.evidence.FRONT && item.evidence.BACK;
   const canCheck = item.stage === "PENDING_REVIEW" && bothSides;
   const missingReason = item.approvalIssue || (!identityChecked && !approved ? "Xác nhận đã đối chiếu cả hai ảnh căn cước." : null);
@@ -184,7 +184,7 @@ function AdminReview({ item, reload }: { item: RefundVerification; reload: () =>
       </Card>
       <Card title={<Space><SafetyCertificateOutlined /> Xác thực OTP</Space>} className="border-teal-100">
         <Tag color={item.otpVerifiedAt ? "success" : "default"}>{item.otpVerifiedAt ?
-          "Đã xác thực OTP" : "Chưa có OTP hợp lệ"}</Tag>
+          (item.sandbox ? "Đã nhập đúng OTP sandbox" : "Đã xác thực OTP") : "Chưa có OTP hợp lệ"}</Tag>
         {item.otpVerifiedAt && <p className="mb-0 mt-3 text-slate-600">Xác thực lúc {time(item.otpVerifiedAt)}</p>}
       </Card>
     </div>
@@ -192,7 +192,7 @@ function AdminReview({ item, reload }: { item: RefundVerification; reload: () =>
       <Space wrap>
         <Button type="primary" disabled={Boolean(missingReason) || approved || decision.isPending}
           loading={decision.isPending && decision.variables === "APPROVE"} onClick={() => decision.mutate("APPROVE")}>
-          Cấp quyền hoàn tiền
+          {item.sandbox ? "Duyệt hồ sơ sandbox" : "Cấp quyền hoàn tiền"}
         </Button>
         <Button disabled={!mayRespond || decision.isPending} onClick={() => { setReason(""); setDialog("NEEDS_SUPPLEMENT"); }}>Yêu cầu bổ sung</Button>
         <Button danger disabled={!mayRespond || decision.isPending} onClick={() => { setReason(""); setDialog("REJECT"); }}>Từ chối</Button>

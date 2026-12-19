@@ -210,6 +210,7 @@ export interface SessionEvaluationWorkspaceResponse {
     status: string;
     endedAt: string | null;
     overdue24h: boolean;
+    isDemo: boolean;
   };
   academicContext: {
     curriculumUnitId: string | null;
@@ -249,6 +250,7 @@ export interface ClassEvaluationSummarySession {
 export interface ClassEvaluationSummaryResponse {
   classId: string;
   className: string;
+  isDemo: boolean;
   summary: {
     completedSessionsCount: number;
     overdueSessionsCount: number;

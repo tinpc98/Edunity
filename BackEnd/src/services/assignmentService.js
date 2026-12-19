@@ -317,6 +317,7 @@ const presentAssignment = (assignment, { studentId, unitMap, sessionMap } = {}) 
     archivedAt: assignment.archivedAt || null,
     contentRevision: assignment.contentRevision || 1,
     lockedForEdit: Boolean(assignment.lockedForEditAt),
+    isDemo: Boolean(assignment.isDemo),
     createdAt: assignment.createdAt,
     updatedAt: assignment.updatedAt,
   };
@@ -431,7 +432,7 @@ const notifyStudentAndParents = async ({
 };
 
 const notifyClassAssignmentPublished = async (cls, assignment) => {
-  if (cls.isDemo) return;
+  if (cls.isDemo || assignment.isDemo) return;
   const enrollments = await Enrollment.find({
     classId: cls._id,
     enrollmentStatus: "CONFIRMED",
@@ -501,7 +502,7 @@ const createAssignment = async (teacherId, classId, body = {}) => {
   const attachments = (await sanitizeAttachments(teacherId, "ASSIGNMENT_ATTACHMENT", body.attachments)) || [];
 
   const publishNow = Boolean(body.publishNow);
-  if (publishNow && !["OPEN", "IN_PROGRESS"].includes(cls.status)) {
+  if (publishNow && !["OPEN", "IN_PROGRESS"].includes(cls.status) && !cls.isDemo) {
     throw new AppError("Chỉ có thể công bố bài tập khi lớp đang mở tuyển sinh hoặc đang diễn ra.", "INVALID_CLASS_STATUS", 409);
   }
   if (publishNow && dueAt <= now) {
@@ -530,6 +531,7 @@ const createAssignment = async (teacherId, classId, body = {}) => {
     maxAttempts,
     status: publishNow ? "PUBLISHED" : "DRAFT",
     publishedAt: publishNow ? now : null,
+    isDemo: Boolean(cls.isDemo),
   });
 
   if (publishNow) {
@@ -682,7 +684,7 @@ const transitionAssignmentStatus = async (teacherId, assignmentId, action) => {
     if (!["DRAFT", "CLOSED"].includes(assignment.status)) {
       throw new AppError("Trạng thái hiện tại không cho phép công bố bài tập.", "INVALID_ASSIGNMENT_STATUS", 409);
     }
-    if (!["OPEN", "IN_PROGRESS"].includes(cls.status)) {
+    if (!["OPEN", "IN_PROGRESS"].includes(cls.status) && !cls.isDemo) {
       throw new AppError("Chỉ có thể công bố bài tập khi lớp đang hoạt động.", "INVALID_CLASS_STATUS", 409);
     }
     const updated = await Assignment.findOneAndUpdate(
@@ -1306,9 +1308,17 @@ const listStudentAssignments = async (studentUser, query = {}, paging = { page: 
     };
   }
 
-  const classFilter = { _id: { $in: enrolledClassIds }, status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] }, isDemo: { $ne: true }, ...NOT_DELETED };
+  const classFilter = {
+    _id: { $in: enrolledClassIds },
+    status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] },
+    ...NOT_DELETED,
+  };
+  // Global overview excludes demo classes; explicit classId view still respects demo if enrolled
+  if (!query.classId) {
+    classFilter.isDemo = { $ne: true };
+  }
 
-  const classes = await Class.find(classFilter).select("_id className courseTitle status").lean();
+  const classes = await Class.find(classFilter).select("_id className courseTitle status isDemo").lean();
   const classMap = new Map(classes.map((c) => [String(c._id), c]));
   const validClassIds = classes.map((c) => c._id);
   if (!validClassIds.length) {
@@ -1463,6 +1473,7 @@ const saveStudentDraft = async (studentUser, assignmentId, body = {}) => {
       versions: [],
       maxScoreSnapshot: assignment.maxScore,
       draft: { textContent, studentNote, attachments, updatedAt: now },
+      isDemo: Boolean(cls.isDemo),
     });
   } else {
     sub.draft = { textContent, studentNote, attachments, updatedAt: now };
@@ -1607,6 +1618,7 @@ const submitAssignment = async (studentUser, assignmentId, body = {}, { idempote
               maxScoreSnapshot: assignment.maxScore,
               lastIdempotencyKey: cleanIdempotencyKey,
               version: 1,
+              isDemo: Boolean(cls.isDemo),
             },
           ],
           { session: dbSession }
@@ -1651,7 +1663,7 @@ const submitAssignment = async (studentUser, assignmentId, body = {}, { idempote
     await dbSession.endSession();
   }
 
-  if (!deduplicated) {
+  if (!deduplicated && !cls.isDemo) {
     const student = await User.findById(studentUser.id).select("studentProfile.fullName email").lean();
     const studentName = student?.studentProfile?.fullName || student?.email || "Học viên";
     await notify(
@@ -1724,6 +1736,7 @@ const listParentChildAssignments = async (parentUser, studentId, query = {}, pag
     ...(query.sessionId && { sessionId: query.sessionId }),
     status: { $in: ["PUBLISHED", "CLOSED"] },
     $or: [{ publishAt: null }, { publishAt: { $lte: now } }],
+    isDemo: { $ne: true },
     ...NOT_DELETED,
   };
   if (query.from || query.to) {
@@ -1736,7 +1749,7 @@ const listParentChildAssignments = async (parentUser, studentId, query = {}, pag
   if (query.compact === "true") documents.select("-description -instructions");
   const allAssignments = await documents.lean();
   const assignmentIds = allAssignments.map((a) => a._id);
-  const submitted = AssignmentSubmission.find({ assignmentId: { $in: assignmentIds }, studentId });
+  const submitted = AssignmentSubmission.find({ assignmentId: { $in: assignmentIds }, studentId, isDemo: { $ne: true } });
   if (query.compact === "true") submitted.select("-versions -draft");
   const submissions = assignmentIds.length ? await submitted.lean() : [];
   const subByAssignment = new Map(submissions.map((s) => [String(s.assignmentId), s]));
@@ -1862,6 +1875,7 @@ const getPublishedAssignmentScores = async (classId, { studentId = null } = {}) 
   const assignments = await Assignment.find({
     classId: cls._id,
     status: { $in: ["PUBLISHED", "CLOSED", "ARCHIVED"] },
+    isDemo: { $ne: true },
     ...NOT_DELETED,
   })
     .select("_id title maxScore dueAt objectiveIds targetSkills curriculumUnitId")
@@ -1874,6 +1888,7 @@ const getPublishedAssignmentScores = async (classId, { studentId = null } = {}) 
     assignmentId: { $in: assignments.map((a) => a._id) },
     workStatus: "PUBLISHED",
     score: { $ne: null },
+    isDemo: { $ne: true },
   };
   if (studentId) subFilter.studentId = studentId;
 
@@ -1905,6 +1920,7 @@ const sendAssignmentDeadlineReminders = async (now = clock.getNow()) => {
   const windowEnd = new Date(now.getTime() + 24 * 60 * 60 * 1000);
   const dueSoon = await Assignment.find({
     status: "PUBLISHED",
+    isDemo: { $ne: true },
     dueAt: { $gt: now, $lte: windowEnd },
     $or: [{ publishAt: null }, { publishAt: { $lte: now } }],
     ...NOT_DELETED,

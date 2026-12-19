@@ -169,7 +169,7 @@ export interface GradebookRow {
 }
 
 export interface ClassGradebookResponse {
-  classInfo: { id: string; className: string; courseTitle: string; status: string };
+  classInfo: { id: string; className: string; courseTitle: string; status: string; isDemo: boolean };
   finalReviewReadiness?: { canReview: boolean; completedCount: number; totalCount: number; pendingCount?: number; reason?: string | null };
   config: GradebookConfigItem;
   columns: GradebookColumn[];
@@ -183,7 +183,7 @@ export interface ClassGradebookResponse {
 }
 
 export interface PersonalGradebookResponse {
-  classInfo: { id: string; className: string; courseTitle: string; status: string };
+  classInfo: { id: string; className: string; courseTitle: string; status: string; isDemo: boolean };
   weights: { assignmentWeight: number; testWeight: number; missingPolicy: string };
   assignmentAverage10: number | null;
   testAverage10: number | null;

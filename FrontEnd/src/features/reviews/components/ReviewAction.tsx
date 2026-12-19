@@ -10,19 +10,23 @@ interface ReviewActionProps {
   classId: string;
   className: string;
   eligible: boolean;
+  studentId?: string;
 }
 
-export default function ReviewAction({ classId, className, eligible }: ReviewActionProps) {
+export default function ReviewAction({ classId, className, eligible, studentId }: ReviewActionProps) {
   const user = useAuthStore((state) => state.user);
   const [open, setOpen] = useState(false);
-  const canReview = eligible && user?.role === "STUDENT" && Boolean(user?.userId);
+  const isParent = user?.role === "PARENT";
+  const canReview = eligible && Boolean(user?.userId) && (!isParent || Boolean(studentId));
   const query = useQuery({
     queryKey: reviewKeys.mine(user?.userId || ""),
     queryFn: () => reviewService.getMyReviews(1, 100),
     enabled: canReview,
     retry: false,
   });
-  const existing = query.data?.classReviews.find((item) => item.classId === classId);
+  const existing = query.data?.classReviews.find((item) =>
+    item.classId === classId && (!isParent || item.studentId === studentId),
+  );
 
   if (!canReview) return null;
   if (existing) {
@@ -47,6 +51,7 @@ export default function ReviewAction({ classId, className, eligible }: ReviewAct
         onClose={() => setOpen(false)}
         classId={classId}
         className={className}
+        studentId={isParent ? studentId : undefined}
         onSuccess={() => void query.refetch()}
       />
     </>

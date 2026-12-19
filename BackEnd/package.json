@@ -13,7 +13,9 @@
     "seed:demo": "node scripts/seedDemo.js",
     "seed:scholarship": "node scripts/seedScholarshipDemo.js",
     "seed:legacy": "node scripts/seed.js",
-    "eval:ai-chat": "node scripts/aiChatEval.js"
+    "eval:ai-chat": "node scripts/aiChatEval.js",
+    "demo:otp": "node scripts/familyOtpDemo.js",
+    "demo:parent-phone": "node scripts/seedParentPhoneDemo.js"
   },
   "keywords": [],
   "author": "",
