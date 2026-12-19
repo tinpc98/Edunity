@@ -400,6 +400,11 @@ test("a student without a school grade can register, sign in, and enroll in an e
     price: 0,
     capacity: 10,
     status: "OPEN",
+    enrollmentStart: new Date(Date.now() - 24 * 60 * 60_000),
+    enrollmentEnd: new Date(Date.now() + 2 * 24 * 60 * 60_000),
+    startDate: new Date(Date.now() + 3 * 24 * 60 * 60_000),
+    endDate: new Date(Date.now() + 10 * 24 * 60 * 60_000),
+    schedule: [{ dayOfWeek: 1, startTime: "19:00", endTime: "20:00" }],
   });
 
   const enrollment = await post(`/classes/${cls._id}/enrollments`, {})

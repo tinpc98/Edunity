@@ -167,6 +167,8 @@ test("a previously issued material download requires current enrollment, linked 
 
 test("make-up carries published learning, excludes the old slot from progress, and accepts finalized attendance only", async () => {
   const { admin, student, teacher, parent, cls, lesson, version } = await fixture();
+  // This case isolates learning carry-over on a legacy class without a managed enrollment cutoff.
+  await Class.collection.updateOne({ _id: cls._id }, { $unset: { minimumEnrollment: "" } });
   const curriculumUnitId = version.units[0].id;
   await api("put", `/teacher/classes/${cls.id}/session-unit-mapping`, teacher, { mappings: [{ sessionId: lesson.id, curriculumUnitId }] }).expect(200);
   await api("patch", `/teacher/sessions/${lesson.id}`, teacher, { learning: { curriculumUnitId, revision: 1, content: "Công thức áp dụng", publish: true } }).expect(200);

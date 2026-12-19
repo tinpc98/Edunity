@@ -169,6 +169,9 @@ describe("EDUNITY V3 — Public Donation Architecture & Sponsor Portal Retiremen
         email: "new.student@test.local",
         password: "StrongPass@123",
         role: "STUDENT",
+        dateOfBirth: "2012-01-01",
+        schoolGrade: 8,
+        parent: { phone: "0987654321", relationship: "MOTHER" },
       });
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);

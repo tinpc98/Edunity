@@ -1205,7 +1205,7 @@ const loadEvaluationSummaries = async (classes, { matchSession = {}, now = clock
   const sessionIds = sessions.map(({ _id }) => _id);
   const [attendances, evaluations] = sessionIds.length ? await Promise.all([
     SessionAttendance.find({ sessionId: { $in: sessionIds } }).select("sessionId studentId attendanceStatus evaluationStatus").lean(),
-    SessionEvaluation.find({ sessionId: { $in: sessionIds }, ...real }).select("sessionId studentId status needsReview").lean(),
+    SessionEvaluation.find({ sessionId: { $in: sessionIds } }).select("sessionId studentId status needsReview").lean(),
   ]) : [[], []];
   const rosterByClass = groupBy(enrollments, "classId");
   const sessionsByClass = groupBy(sessions, "classId");
