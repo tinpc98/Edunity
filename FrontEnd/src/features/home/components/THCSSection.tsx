@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import HomeClassSection, { type HomeClassFilter } from "./HomeClassSection";
-import { useHomeOpenClasses } from "../hooks/useHomeData";
+import { useHomeDistinctClassSections } from "../hooks/useHomeData";
 import type { BackendGradeLevel } from "../../../types/classDiscovery";
 
 const THCS_GRADES: BackendGradeLevel[] = ["GRADE_6", "GRADE_7", "GRADE_8", "GRADE_9"];
@@ -14,7 +14,7 @@ const FILTERS: HomeClassFilter[] = [
 ];
 
 export default function THCSSection() {
-  const { data = [], isLoading } = useHomeOpenClasses();
+  const { thcs: data = [], isLoading } = useHomeDistinctClassSections();
 
   const items = useMemo(
     () => data.filter((c) => c.gradeLevel !== null && THCS_GRADES.includes(c.gradeLevel)),

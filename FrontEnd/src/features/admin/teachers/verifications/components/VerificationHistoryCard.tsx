@@ -15,11 +15,13 @@ const STATUS_META: Record<VerificationSubmission['status'], { label: string; col
 
 const formatDateTime = (value?: string | null) => (value ? dayjs(value).format('DD/MM/YYYY HH:mm') : '—');
 
-const fileTitle = (doc: VerificationDocument, side: string) => {
+const fileTitle = (doc: VerificationDocument, side: string, qualificationEvidenceType?: string | null) => {
   if (doc.documentType === 'IDENTITY') {
     return `Định danh - mặt ${side === 'FRONT' ? 'trước' : side === 'BACK' ? 'sau' : 'đơn'}`;
   }
-  return 'Bằng cấp / Chứng chỉ';
+  if (qualificationEvidenceType === 'GRADUATION_DIPLOMA') return 'Bằng tốt nghiệp';
+  if (qualificationEvidenceType === 'PROFESSIONAL_CERTIFICATE') return 'Chứng chỉ chuyên môn bổ sung';
+  return 'Giấy tờ lịch sử chưa phân loại';
 };
 
 interface Props {
@@ -88,8 +90,14 @@ export default function VerificationHistoryCard({ submissions }: Props) {
                                     key={file.storageKey}
                                     file={file}
                                     variant="row"
-                                    title={fileTitle(doc, file.side)}
-                                    documentType={doc.documentType === 'IDENTITY' ? 'Định danh' : 'Bằng cấp / Chứng chỉ'}
+                                    title={fileTitle(doc, file.side, file.qualificationEvidenceType)}
+                                    documentType={doc.documentType === 'IDENTITY'
+                                      ? 'Định danh'
+                                      : file.qualificationEvidenceType === 'GRADUATION_DIPLOMA'
+                                        ? 'Bằng tốt nghiệp'
+                                        : file.qualificationEvidenceType === 'PROFESSIONAL_CERTIFICATE'
+                                          ? 'Chứng chỉ bổ sung'
+                                          : 'Hồ sơ lịch sử'}
                                   />
                                 ))
                               )}

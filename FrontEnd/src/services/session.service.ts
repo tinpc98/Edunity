@@ -16,6 +16,7 @@ import type {
   SessionLiveStatusResponse,
   SubmitIncidentReportPayload,
   RequestReschedulePayload,
+  ClassroomAssessmentState,
 } from "../types/session";
 import type { RecordingStatus } from "../types/classDiscovery";
 import type { PagedResult } from "../types/catalog";
@@ -63,6 +64,7 @@ export const sessionKeys = {
   corrections: () => ["sessions", "attendanceCorrections"] as const,
   materials: (sessionId: string) => ["sessions", "materials", sessionId] as const,
   liveStatus: (sessionId: string) => ["sessions", "liveStatus", sessionId] as const,
+  classroomAssessment: (sessionId: string) => ["sessions", "classroomAssessment", sessionId] as const,
   teacherDiscipline: () => ["sessions", "teacher", "discipline"] as const,
   adminSmartClassroom: (status?: string) => ["sessions", "admin", "smartClassroom", status || "ALL"] as const,
   studentMySessions: (from?: string, to?: string) => ["sessions", "student", "me", { from, to }] as const,
@@ -280,6 +282,17 @@ export const sessionService = {
    */
   async getSessionLiveStatus(sessionId: string): Promise<SessionLiveStatusResponse> {
     return apiClient<SessionLiveStatusResponse>(`/sessions/${sessionId}/live-status`);
+  },
+
+  async getClassroomAssessment(sessionId: string): Promise<ClassroomAssessmentState> {
+    return apiClient<ClassroomAssessmentState>(`/sessions/${sessionId}/classroom-assessment`);
+  },
+
+  async announceClassroomAssessment(sessionId: string, assessmentId: string): Promise<ClassroomAssessmentState> {
+    return apiClient<ClassroomAssessmentState>(`/teacher/sessions/${sessionId}/classroom-assessment`, {
+      method: "POST",
+      body: JSON.stringify({ assessmentId }),
+    });
   },
 
   async connectSessionPresence(sessionId: string, connectionSessionId: string): Promise<any> {

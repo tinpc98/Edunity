@@ -126,7 +126,10 @@ export default function TeacherQualificationPage() {
       const qualificationItems = [values.degreeFile[0], ...(values.certificates ?? []).flatMap((c) => c.file ?? [])];
       const qualifications = [];
       for (const [index, item] of qualificationItems.entries()) {
-        qualifications.push(await upload("QUALIFICATION", item, index === 0 ? "bằng tốt nghiệp" : `chứng chỉ (${item.name})`));
+        qualifications.push({
+          ...await upload("QUALIFICATION", item, index === 0 ? "bằng tốt nghiệp" : `chứng chỉ (${item.name})`),
+          qualificationEvidenceType: index === 0 ? "GRADUATION_DIPLOMA" as const : "PROFESSIONAL_CERTIFICATE" as const,
+        });
       }
 
       const payload: SubmitVerificationRequest = {
@@ -140,7 +143,12 @@ export default function TeacherQualificationPage() {
           },
           {
             documentType: "QUALIFICATION",
-            files: qualifications.map((q) => ({ storageKey: q.storageKey, side: "SINGLE" as const, mimeType: q.mimeType })),
+            files: qualifications.map((q) => ({
+              storageKey: q.storageKey,
+              side: "SINGLE" as const,
+              mimeType: q.mimeType,
+              qualificationEvidenceType: q.qualificationEvidenceType,
+            })),
           },
         ],
         identity: toIdentityPayload(values.identity),
@@ -340,12 +348,12 @@ export default function TeacherQualificationPage() {
               </div>
 
               <Form.Item
-                label={<span><SafetyCertificateOutlined className="mr-1.5 text-[#0D9488]" />Bằng tốt nghiệp / Thẻ sinh viên</span>}
+                label={<span><SafetyCertificateOutlined className="mr-1.5 text-[#0D9488]" />Bằng tốt nghiệp</span>}
                 name="degreeFile"
                 valuePropName="fileList"
                 getValueFromEvent={normFileList}
-                rules={[{ required: true, message: "Vui lòng tải lên bằng tốt nghiệp hoặc thẻ sinh viên." }]}
-                extra="PDF, JPG, PNG hoặc WebP, tối đa 10MB."
+                rules={[{ required: true, message: "Vui lòng tải lên bằng tốt nghiệp." }]}
+                extra="Bằng tốt nghiệp là minh chứng bắt buộc; thẻ sinh viên không được chấp nhận. Chứng chỉ có thể tải lên riêng làm tài liệu bổ sung. PDF, JPG, PNG hoặc WebP, tối đa 10MB."
                 className="mb-0"
               >
                 <Upload.Dragger accept={PRIVATE_DOCUMENT_ACCEPT} beforeUpload={beforeDocumentUpload} maxCount={1} listType="text">

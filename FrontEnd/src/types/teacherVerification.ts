@@ -3,11 +3,13 @@ import type { GradeLevel } from "./catalog";
 export type VerificationStatus ="UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
 export type DocumentType = "IDENTITY" | "QUALIFICATION";
 export type FileSide = "FRONT" | "BACK" | "SINGLE";
+export type QualificationEvidenceType = "GRADUATION_DIPLOMA" | "PROFESSIONAL_CERTIFICATE";
 
 export interface VerificationFile {
   storageKey: string;
   side: FileSide;
   mimeType?: string;
+  qualificationEvidenceType?: QualificationEvidenceType | null;
   url?: string;
   urlExpiresAt?: string;
 }
@@ -111,6 +113,7 @@ export interface SubmitVerificationDocument {
     storageKey: string;
     side: FileSide;
     mimeType?: string;
+    qualificationEvidenceType?: QualificationEvidenceType | null;
   }[];
 }
 

@@ -22,7 +22,7 @@ export default function RecommendedClassesSection() {
 
       {isLoading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }, (_, i) => (
+          {Array.from({ length: 8 }, (_, i) => (
             <div key={i} className="bg-white rounded-xl border border-slate-100 p-3">
               <Skeleton active paragraph={{ rows: 3 }} />
             </div>

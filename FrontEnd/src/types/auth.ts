@@ -10,6 +10,8 @@ export interface RegisterPayload {
   parent?: { phone: string; relationship: "FATHER" | "MOTHER" | "GUARDIAN" | "OTHER"; fullName?: string };
 }
 
+export type StudentRegisterPayload = Omit<RegisterPayload, "role"> & { role: "STUDENT" };
+
 export type SponsorType = "INDIVIDUAL" | "ORGANIZATION";
 
 /** POST /api/auth/register with role SPONSOR. fullName is stored as sponsorProfile.representativeName. */
@@ -58,6 +60,10 @@ export interface LoginResponse {
   refreshToken: string;
   expiresIn?: number;
   user: AuthUser;
+}
+
+export interface StudentRegisterResponse extends RegisterResponse {
+  authSession: LoginResponse;
 }
 
 export type TeacherVerificationStatus = "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";

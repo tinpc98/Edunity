@@ -21,6 +21,7 @@ const { access: roleAccess, assertPermission } = require("./rolePermissionServic
 const { getVerifiedTeacher } = require("./teacherClassService");
 const { loadLearningClass, authorizeLearning, isClassTeacher, ACTIVE_ENROLLMENT } = require("./learningAccess");
 const { normalizeScore10 } = require("./assignmentService");
+const { syncAssessmentQuestionTotals } = require("../utils/assessmentScoring");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const EDITABLE_CLASS_STATUSES = ["DRAFT", "NEED_CHANGES", "PENDING_APPROVAL", "OPEN", "IN_PROGRESS"];
@@ -149,21 +150,6 @@ const validateAcademicLinks = async (cls, body) => {
   return result;
 };
 
-const syncAssessmentQuestionTotals = async (assessmentId, session = null) => {
-  const q = AssessmentQuestion.find({ assessmentId, ...NOT_DELETED }).select("points gradingMode");
-  if (session) q.session(session);
-  const questions = await q.lean();
-  const totalPoints = round2(questions.reduce((sum, item) => sum + Number(item.points || 0), 0));
-  const questionCount = questions.length;
-  const hasManualQuestions = questions.some((item) => item.gradingMode === "MANUAL");
-  await Assessment.updateOne(
-    { _id: assessmentId },
-    { $set: { totalPoints, questionCount, hasManualQuestions } },
-    session ? { session } : {}
-  );
-  return { totalPoints, questionCount, hasManualQuestions };
-};
-
 const canNotifyParentLearning = async () => {
   const { permissions } = await roleAccess("PARENT");
   return permissions.includes("parent.children") && permissions.includes("parent.learning");
@@ -260,6 +246,7 @@ const presentAssessment = (doc, { unitMap, sessionMap, classMap } = {}) => {
       note: entry.note || "",
     })),
     requireExactTenPoints: Boolean(doc.requireExactTenPoints),
+    autoDistributePoints: Boolean(doc.autoDistributePoints),
     isDemo: Boolean(doc.isDemo),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
@@ -713,8 +700,8 @@ const validateQuestionPayload = async (cls, body, { isUpdate = false } = {}) => 
 
   if (!isUpdate || body.points !== undefined) {
     const pts = Number(body.points);
-    if (!Number.isFinite(pts) || pts < 0.25 || pts > 100) {
-      throw validationError("Điểm câu hỏi phải từ 0.25 đến 100.");
+    if (!Number.isFinite(pts) || pts < 0.01 || pts > 100) {
+      throw validationError("Điểm câu hỏi phải từ 0.01 đến 100.");
     }
     result.points = round2(pts);
   }
@@ -814,6 +801,14 @@ const updateQuestion = async (teacherId, assessmentId, questionId, body = {}) =>
     correctAnswerKey: body.correctAnswerKey !== undefined ? body.correctAnswerKey : question.correctAnswerKey,
   };
   const fields = await validateQuestionPayload(cls, mergedBody, { isUpdate: true });
+  if (
+    body.points !== undefined &&
+    assessment.autoDistributePoints &&
+    round2(body.points) !== round2(question.points)
+  ) {
+    assessment.autoDistributePoints = false;
+    await assessment.save();
+  }
   Object.assign(question, fields);
   await question.save();
   await syncAssessmentQuestionTotals(assessment._id);
@@ -962,7 +957,7 @@ const transitionAssessmentStatus = async (teacherId, assessmentId, action, paylo
     if (assessment.status !== "CLOSED") {
       throw new AppError("Chỉ có thể mở lại đề kiểm tra đã đóng.", "INVALID_ASSESSMENT_STATUS", 409);
     }
-    if (!ACTIVE_CLASS_STATUSES.includes(cls.status) && !cls.isDemo) {
+    if (!ACTIVE_CLASS_STATUSES.includes(cls.status)) {
       throw new AppError("Chỉ mở lại bài kiểm tra khi lớp đang mở hoặc đang diễn ra.", "INVALID_CLASS_STATUS", 409);
     }
     const newOpenAt = payload.openAt ? parseDate(payload.openAt, "Thời điểm mở lại", { required: true }) : now;
@@ -1263,7 +1258,8 @@ const getAssessmentAttemptsRoster = async (user, assessmentId, query = {}) => {
             })),
             version: latest.version || 0,
             questionSnapshot: latest.questionSnapshot,
-            answers: latest.answers,
+            // Teachers can monitor attempt state, but selected answers stay private until the attempt is submitted.
+            answers: latest.status === "IN_PROGRESS" ? [] : latest.answers,
           }
         : null,
       attempts: stuAttempts.map((a) => ({
@@ -1636,11 +1632,7 @@ const listStudentAssessments = async (studentUser, query = {}, paging = { page: 
     };
   }
 
-  const classFilter = {
-    _id: { $in: classIds },
-    status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] },
-    ...NOT_DELETED,
-  };
+  const classFilter = { _id: { $in: classIds }, status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] }, ...NOT_DELETED };
   if (!query.classId) classFilter.isDemo = { $ne: true };
 
   const classes = await Class.find(classFilter).select("_id className courseTitle status isDemo").lean();
@@ -2429,6 +2421,8 @@ const recordAttemptViolation = async (studentUser, attemptId, body = {}) => {
     throw validationError("Loại cảnh báo không hợp lệ.");
   }
   const now = clock.getNow();
+  const isFullscreenExit = type === "FULLSCREEN_EXIT";
+  const dedupeTypes = isFullscreenExit ? ["FULLSCREEN_EXIT"] : ["TAB_SWITCH", "WINDOW_HIDDEN", "PAGE_LEAVE"];
   const attempt = await AssessmentAttempt.findById(attemptId);
   if (!attempt) throw attemptNotFound();
   if (String(attempt.studentId) !== String(studentUser.id)) {
@@ -2442,32 +2436,38 @@ const recordAttemptViolation = async (studentUser, attemptId, body = {}) => {
       fullscreenExitCount: attempt.fullscreenExitCount || 0,
     };
   }
-  const existing = attempt.violations || [];
-  const lastSame = [...existing].reverse().find((v) => v.type === type);
-  if (lastSame && now.getTime() - new Date(lastSame.occurredAt).getTime() < VIOLATION_DEDUPE_MS) {
+  const dedupeAfter = new Date(now.getTime() - VIOLATION_DEDUPE_MS);
+  const updated = await AssessmentAttempt.findOneAndUpdate(
+    {
+      _id: attempt._id,
+      studentId: studentUser.id,
+      status: "IN_PROGRESS",
+      $nor: [{ violations: { $elemMatch: { type: { $in: dedupeTypes }, occurredAt: { $gte: dedupeAfter } } } }],
+    },
+    {
+      $inc: isFullscreenExit ? { fullscreenExitCount: 1 } : { tabSwitchCount: 1 },
+      $push: { violations: { $each: [{ type, occurredAt: now }], $slice: -MAX_VIOLATIONS_PER_ATTEMPT } },
+    },
+    { returnDocument: "after" }
+  );
+  if (!updated) {
+    const latest = await AssessmentAttempt.findById(attempt._id).select("studentId status tabSwitchCount fullscreenExitCount violations").lean();
+    const recentSameType = (latest?.violations || []).some((violation) =>
+      dedupeTypes.includes(violation.type) && new Date(violation.occurredAt).getTime() >= dedupeAfter.getTime()
+    );
     return {
       attemptId: String(attempt._id),
       recorded: false,
-      deduped: true,
-      tabSwitchCount: attempt.tabSwitchCount || 0,
-      fullscreenExitCount: attempt.fullscreenExitCount || 0,
+      ...(recentSameType ? { deduped: true } : {}),
+      tabSwitchCount: latest?.tabSwitchCount || 0,
+      fullscreenExitCount: latest?.fullscreenExitCount || 0,
     };
   }
-  const isFullscreenExit = type === "FULLSCREEN_EXIT";
-  if (isFullscreenExit) {
-    attempt.fullscreenExitCount = (attempt.fullscreenExitCount || 0) + 1;
-  } else {
-    attempt.tabSwitchCount = (attempt.tabSwitchCount || 0) + 1;
-  }
-  if (existing.length < MAX_VIOLATIONS_PER_ATTEMPT) {
-    attempt.violations.push({ type, occurredAt: now });
-  }
-  await attempt.save();
   return {
-    attemptId: String(attempt._id),
+    attemptId: String(updated._id),
     recorded: true,
-    tabSwitchCount: attempt.tabSwitchCount || 0,
-    fullscreenExitCount: attempt.fullscreenExitCount || 0,
+    tabSwitchCount: updated.tabSwitchCount || 0,
+    fullscreenExitCount: updated.fullscreenExitCount || 0,
   };
 };
 

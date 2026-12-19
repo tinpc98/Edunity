@@ -4,8 +4,10 @@ const {
   ScholarshipCampaign,
   ScholarshipApplication,
   Scholarship,
+  ScholarshipUsage,
   ScholarshipAwardBatch,
   ScholarshipAwardBatchItem,
+  CampaignTransparencyReport,
   VerificationReport,
   VerificationReportRevision,
   VerificationAssignment,
@@ -729,19 +731,44 @@ class ScholarshipAwardService {
         for (const item of items) {
           const accepted = acceptedByApplication.get(String(item.applicationId));
           const code = `EDU-${now.getFullYear()}-${crypto.randomBytes(8).toString("hex").toUpperCase()}`;
-          const [scholarship] = await Scholarship.create([{
+          let scholarship = await Scholarship.findOne({
             campaignId: campaign._id,
-            applicationId: item.applicationId,
-            studentId: item.studentId,
-            code,
-            allocatedAmount: toDec(state.awardAmountPerStudent),
-            remainingAmount: toDec(state.awardAmountPerStudent),
-            usedAmount: toDec(0),
-            benefitScope: "CAMPAIGN_SCOPE",
-            validFrom: now,
-            expiresAt,
-            status: "ACTIVE",
-          }], { session });
+            $or: [{ applicationId: item.applicationId }, { studentId: item.studentId }],
+          }).session(session);
+          if (scholarship) {
+            if (scholarship.status !== "REVOKED" ||
+                String(scholarship.applicationId) !== String(item.applicationId) ||
+                String(scholarship.studentId) !== String(item.studentId)) {
+              throw new AppError("Học sinh đã có một học bổng khác trong chiến dịch.", "STUDENT_ALREADY_AWARDED", 409);
+            }
+            const priorUsage = await ScholarshipUsage.exists({ scholarshipId: scholarship._id }).session(session);
+            if (priorUsage || toNum(scholarship.usedAmount || 0) > 0) {
+              throw new AppError("Không thể cấp lại học bổng đã từng được sử dụng.", "REVOKED_SCHOLARSHIP_HAS_USAGE", 409);
+            }
+            scholarship.code = code;
+            scholarship.allocatedAmount = toDec(state.awardAmountPerStudent);
+            scholarship.remainingAmount = toDec(state.awardAmountPerStudent);
+            scholarship.usedAmount = toDec(0);
+            scholarship.benefitScope = "CAMPAIGN_SCOPE";
+            scholarship.validFrom = now;
+            scholarship.expiresAt = expiresAt;
+            scholarship.status = "ACTIVE";
+            await scholarship.save({ session });
+          } else {
+            [scholarship] = await Scholarship.create([{
+              campaignId: campaign._id,
+              applicationId: item.applicationId,
+              studentId: item.studentId,
+              code,
+              allocatedAmount: toDec(state.awardAmountPerStudent),
+              remainingAmount: toDec(state.awardAmountPerStudent),
+              usedAmount: toDec(0),
+              benefitScope: "CAMPAIGN_SCOPE",
+              validFrom: now,
+              expiresAt,
+              status: "ACTIVE",
+            }], { session });
+          }
           await ScholarshipApplication.updateOne({
             _id: item.applicationId,
             campaignId: campaign._id,
@@ -803,7 +830,7 @@ class ScholarshipAwardService {
             content: `Học bổng ${toNum(item.awardAmount).toLocaleString("vi-VN")} của chiến dịch “${campaign.title}” đã được cấp. Mã học bổng: ${scholarship.code}.`,
             type: "SCHOLARSHIP_GRANTED",
             targetId: scholarship._id,
-            dedupeKey: `SCHOLARSHIP_GRANTED:${scholarship._id}`,
+            dedupeKey: `SCHOLARSHIP_GRANTED:${scholarship._id}:${scholarship.code}`,
           })), { session });
         }
         result = {
@@ -820,6 +847,233 @@ class ScholarshipAwardService {
             scholarshipCode: scholarship.code,
             status: "SUCCESS",
           })),
+        };
+      });
+    } finally {
+      await session.endSession();
+    }
+    return result;
+  }
+
+  async revokeCompletedNominationAwardBatch(adminUserId, campaignId, batchId, payload = {}) {
+    if (!mongoose.isValidObjectId(campaignId) || !mongoose.isValidObjectId(batchId)) {
+      throw validationError("campaignId hoặc batchId không hợp lệ");
+    }
+    const reason = typeof payload.reason === "string" ? payload.reason.trim() : "";
+    if (reason.length < 5) throw validationError("Vui lòng nhập lý do thu hồi (tối thiểu 5 ký tự).");
+
+    const session = await mongoose.startSession();
+    let result;
+    try {
+      await session.withTransaction(async () => {
+        const campaign = await ScholarshipCampaign.findOne({
+          _id: campaignId,
+          isDeleted: { $ne: true },
+          verificationWorkflow: "ORGANIZATION_BASED",
+          awardStatus: "DISBURSED",
+          activeAwardBatchId: batchId,
+        }).session(session);
+        if (!campaign) throw new AppError("Chiến dịch không còn ở trạng thái đã cấp của đợt này.", "CAMPAIGN_AWARD_STATE_CHANGED", 409);
+
+        const batch = await ScholarshipAwardBatch.findOne({
+          _id: batchId,
+          campaignId,
+          awardWorkflow: "CAMPAIGN_NOMINATION",
+          status: "COMPLETED",
+          isDeleted: false,
+        }).session(session);
+        if (!batch) throw new AppError("Chỉ có thể thu hồi một đợt đề cử đã hoàn tất.", "AWARD_BATCH_NOT_REVOCABLE", 409);
+
+        const items = await ScholarshipAwardBatchItem.find({
+          batchId: batch._id,
+          campaignId,
+          isDeleted: { $ne: true },
+        }).session(session).lean();
+        if (!items.length || items.some((item) => item.selectionStatus !== "SELECTED" ||
+            item.disbursementStatus !== "SUCCESS" || !item.scholarshipId)) {
+          throw new AppError("Đợt cấp có suất chưa cấp hoặc dữ liệu không khớp; không thể thu hồi toàn bộ.", "AWARD_BATCH_REVOCATION_INCOMPLETE", 409);
+        }
+
+        const scholarshipIds = items.map((item) => item.scholarshipId);
+        const scholarships = await Scholarship.find({
+          _id: { $in: scholarshipIds },
+          campaignId,
+          status: "ACTIVE",
+        }).session(session);
+        if (scholarships.length !== items.length) {
+          throw new AppError("Danh sách học bổng đang hoạt động không khớp đợt cấp.", "AWARD_BATCH_REVOCATION_MISMATCH", 409);
+        }
+        const scholarshipById = new Map(scholarships.map((scholarship) => [String(scholarship._id), scholarship]));
+        for (const item of items) {
+          const scholarship = scholarshipById.get(String(item.scholarshipId));
+          if (!scholarship || String(scholarship.applicationId) !== String(item.applicationId) ||
+              String(scholarship.studentId) !== String(item.studentId)) {
+            throw new AppError("Học bổng không khớp hồ sơ đã được cấp.", "AWARD_BATCH_REVOCATION_MISMATCH", 409);
+          }
+        }
+
+        const usageExists = await ScholarshipUsage.exists({ scholarshipId: { $in: scholarshipIds } }).session(session);
+        if (usageExists || scholarships.some((scholarship) =>
+          toNum(scholarship.usedAmount || 0) > 0 ||
+          Math.abs(toNum(scholarship.remainingAmount) - toNum(scholarship.allocatedAmount)) > 0.001
+        )) {
+          throw new AppError("Có học bổng đã được sử dụng; cần xử lý hoàn trả từng suất trước khi thu hồi.", "AWARD_BATCH_HAS_USAGE", 409);
+        }
+
+        const amountToRelease = scholarships.reduce((sum, scholarship) => sum + toNum(scholarship.allocatedAmount), 0);
+        const allocatedBefore = toNum(campaign.allocatedAmount || 0);
+        const usedAmount = toNum(campaign.usedAmount || 0);
+        if (Math.abs(amountToRelease - toNum(batch.totalAllocatedAmount)) > 0.001 ||
+            allocatedBefore - amountToRelease < usedAmount - 0.001) {
+          throw new AppError("Ngân sách đã sử dụng hoặc số tiền đợt cấp không khớp; không thể hoàn tác.", "AWARD_BUDGET_RELEASE_INVALID", 409);
+        }
+
+        const now = new Date();
+        const itemHistory = items.map((item) => ({
+          itemId: item._id,
+          applicationId: item.applicationId,
+          studentId: item.studentId,
+          scholarshipId: item.scholarshipId,
+          scholarshipCode: item.scholarshipCode,
+          awardAmount: toNum(item.awardAmount),
+          priorDisbursementStatus: item.disbursementStatus,
+          priorDisbursedAt: item.disbursedAt,
+        }));
+        batch.workflowHistory = [
+          ...(batch.workflowHistory || []),
+          {
+            event: "AWARD_REVOKED",
+            timestamp: now,
+            reason,
+            previousStatus: batch.status,
+            previousDisbursedAt: batch.disbursedAt,
+            previousDisbursedBy: batch.disbursedBy,
+            previousDisbursementSummary: batch.disbursementSummary?.toObject?.() || batch.disbursementSummary,
+            totalRevokedAmount: amountToRelease,
+            items: itemHistory,
+          },
+        ];
+
+        for (const scholarship of scholarships) {
+          scholarship.status = "REVOKED";
+          await scholarship.save({ session });
+          const appUpdate = await ScholarshipApplication.updateOne({
+            _id: scholarship.applicationId,
+            campaignId,
+            studentId: scholarship.studentId,
+            scholarshipId: scholarship._id,
+            status: "APPROVED",
+          }, {
+            $set: { status: "DOSSIER_VERIFIED" },
+            $unset: { scholarshipId: "", approvedAt: "", approvedBy: "" },
+          }, { session });
+          if (appUpdate.matchedCount !== 1) {
+            throw new AppError("Trạng thái hồ sơ đã thay đổi; không thể thu hồi đồng bộ.", "APPLICATION_STATE_CHANGED", 409);
+          }
+        }
+
+        await ScholarshipAwardBatchItem.updateMany({ batchId: batch._id, disbursementStatus: "SUCCESS" }, {
+          $set: {
+            disbursementStatus: "SKIPPED",
+            disbursedAt: null,
+            scholarshipId: null,
+            scholarshipCode: null,
+            failureReason: `Đã thu hồi theo yêu cầu: ${reason}`,
+          },
+        }, { session });
+
+        const allocatedAfter = allocatedBefore - amountToRelease;
+        campaign.allocatedAmount = toDec(allocatedAfter);
+        campaign.activeAwardBatchId = null;
+        campaign.awardStatus = "NOT_STARTED";
+        campaign.updatedBy = adminUserId || null;
+        campaign.lifecycleHistory.push({
+          action: "SCHOLARSHIP_AWARDS_REVOKED",
+          performedBy: adminUserId || null,
+          timestamp: now,
+          note: reason,
+          previousState: { awardStatus: "DISBURSED", allocatedAmount: allocatedBefore, activeAwardBatchId: batch._id },
+          newState: { awardStatus: "NOT_STARTED", allocatedAmount: allocatedAfter, activeAwardBatchId: null },
+        });
+        await campaign.save({ session });
+
+        batch.status = "CANCELLED";
+        batch.disbursedAt = null;
+        batch.disbursedBy = null;
+        batch.disbursementSummary = {
+          totalTarget: items.length,
+          successCount: 0,
+          failedCount: 0,
+          totalDisbursedAmount: toDec(0),
+          completedAt: null,
+        };
+        batch.notes = reason;
+        batch.updatedBy = adminUserId || null;
+        await batch.save({ session });
+
+        const report = await CampaignTransparencyReport.findOne({ campaignId, isDeleted: false }).session(session);
+        let reportUnpublished = false;
+        if (report?.status === "PUBLISHED") {
+          const previousStatus = report.status;
+          report.status = "UNPUBLISHED";
+          report.unpublishedAt = now;
+          report.unpublishedBy = adminUserId || null;
+          report.unpublishReason = reason;
+          report.version = (report.version || 1) + 1;
+          report.revisions.push({
+            version: report.version,
+            action: "UNPUBLISHED",
+            changedBy: adminUserId || null,
+            changedAt: now,
+            notes: reason,
+            previousStatus,
+            newStatus: "UNPUBLISHED",
+          });
+          await report.save({ session });
+          reportUnpublished = true;
+          await audit({
+            actorUserId: adminUserId || null,
+            actorType: adminUserId ? "ADMIN" : "SYSTEM",
+            action: "CAMPAIGN_TRANSPARENCY_REPORT_UNPUBLISHED",
+            targetType: "CampaignTransparencyReport",
+            targetId: report._id,
+            beforeState: { status: previousStatus },
+            afterState: { status: "UNPUBLISHED", version: report.version, reason },
+            session,
+          });
+        }
+
+        await audit({
+          actorUserId: adminUserId || null,
+          actorType: adminUserId ? "ADMIN" : "SYSTEM",
+          action: "SCHOLARSHIP_NOMINATION_AWARD_BATCH_REVOKED",
+          targetType: "ScholarshipAwardBatch",
+          targetId: batch._id,
+          beforeState: {
+            batchStatus: "COMPLETED",
+            campaignAwardStatus: "DISBURSED",
+            successCount: items.length,
+            totalDisbursedAmount: amountToRelease,
+          },
+          afterState: {
+            batchStatus: "CANCELLED",
+            campaignAwardStatus: "NOT_STARTED",
+            revokedCount: scholarships.length,
+            releasedAmount: amountToRelease,
+            reportUnpublished,
+            reason,
+          },
+          notes: reason,
+          session,
+        });
+        result = {
+          campaignId: campaign._id,
+          batchId: batch._id,
+          revokedCount: scholarships.length,
+          releasedAmount: amountToRelease,
+          awardStatus: campaign.awardStatus,
+          batchStatus: batch.status,
+          reportUnpublished,
         };
       });
     } finally {

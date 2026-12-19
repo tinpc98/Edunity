@@ -117,7 +117,7 @@ const create = (body = {}, user = teacher) =>
   });
 const completeFields = () => ({
   description: "Ôn thi",
-  enrollmentStart: inDays(-1),
+  enrollmentStart: inDays(1),
   enrollmentEnd: inDays(2),
   startDate: inDays(3),
   endDate: inDays(30),
@@ -145,17 +145,44 @@ describe("Creating and saving a DRAFT", () => {
 
     expect(res.statusCode).toBe(201);
     expect(res.body.data.status).toBe("DRAFT");
-    expect(res.body.data.minimumEnrollment).toBe(3);
+    expect(res.body.data.minimumEnrollment).toBe(5);
     expect(res.body.data.pricingPolicyId).toBeNull();
   });
 
-  test("the teacher can adjust the default minimum before opening within capacity", async () => {
-    const created = await create({ minimumEnrollment: 4 });
+  test("new classes keep the fixed minimum of five and require matching capacity", async () => {
+    const created = await create();
     expect(created.statusCode).toBe(201);
-    expect(created.body.data.minimumEnrollment).toBe(4);
+    expect(created.body.data.minimumEnrollment).toBe(5);
     const url = `/teacher/classes/${created.body.data.id}`;
-    expect((await call(teacher, "patch", url, { minimumEnrollment: 21 })).statusCode).toBe(400);
-    expect((await call(teacher, "patch", url, { minimumEnrollment: 2 })).body.data.minimumEnrollment).toBe(2);
+    for (const minimumEnrollment of [1, 4, 6]) {
+      const rejected = await create({ minimumEnrollment });
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.body.error).toBe("FIXED_MINIMUM_ENROLLMENT");
+    }
+    expect((await call(teacher, "patch", url, { minimumEnrollment: 4 })).statusCode).toBe(400);
+    expect((await call(teacher, "patch", url, { capacity: 4 })).statusCode).toBe(400);
+    expect((await call(teacher, "patch", url, { minimumEnrollment: 5 })).statusCode).toBe(200);
+  });
+
+  test("enrollment opening is at least tomorrow in Vietnam time and gets rechecked before submit and approval", async () => {
+    const tooSoon = await create({ enrollmentStart: inDays(0) });
+    expect(tooSoon.statusCode).toBe(400);
+    expect(tooSoon.body.error).toBe("CLASS_ENROLLMENT_START_TOO_SOON");
+
+    const vietnamParts = require("../src/utils/timezone").getZonedParts(new Date(), "Asia/Ho_Chi_Minh");
+    const todayAtVietnamMidnight = new Date(Date.UTC(vietnamParts.year, vietnamParts.month - 1, vietnamParts.day, -7));
+    const draftId = await completeDraft();
+    await Class.updateOne({ _id: draftId }, { $set: { enrollmentStart: todayAtVietnamMidnight } });
+    const submitted = await submit(draftId);
+    expect(submitted.statusCode).toBe(400);
+    expect(submitted.body.error).toBe("CLASS_ENROLLMENT_START_TOO_SOON");
+
+    await Session.deleteMany({ classId: draftId });
+    const pendingId = await pendingClass();
+    await Class.updateOne({ _id: pendingId }, { $set: { enrollmentStart: todayAtVietnamMidnight } });
+    const approved = await approve(pendingId);
+    expect(approved.statusCode).toBe(400);
+    expect(approved.body.error).toBe("CLASS_ENROLLMENT_START_TOO_SOON");
   });
 
   test("Admin lists new drafts and filters by tuition type before pagination", async () => {
@@ -734,7 +761,7 @@ describe("Readiness", () => {
     const ready = await completeDraft();
     res = await call(teacher, "get", `/teacher/classes/${ready}/readiness`);
     expect(res.body.data).toMatchObject({ canSaveDraft: true, canSubmit: true, canApprove: false });
-    expect(res.body.data.checks).toHaveLength(7);
+    expect(res.body.data.checks).toHaveLength(8);
     expect(res.body.data.checks.filter((check) => check.status === "PENDING").every((check) => !check.blocksSubmit)).toBe(true);
 
     expect((await submit(ready)).statusCode).toBe(200);

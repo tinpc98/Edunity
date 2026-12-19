@@ -35,6 +35,7 @@ const ORDER_CODE_BASE = Object.freeze({
   DONATION: 200000000,
 });
 const MAX_SEQUENCE_PER_CHANNEL = 99999999;
+const MAX_ORDER_CODE_COLLISION_ATTEMPTS = 5;
 
 // In-process fallback counter for unit tests running without a live MongoDB connection
 const fallbackCounters = {
@@ -58,39 +59,80 @@ const allocateOrderCode = async (purpose = "TUITION") => {
   const counterName = `payos_order_seq_${normalizedPurpose}`;
 
   if (mongoose.connection && mongoose.connection.readyState === 1) {
-    let doc;
+    // A restored/seeded database can contain order codes newer than the sequence document.
+    // Reconcile against both business collections before atomically incrementing the durable
+    // sequence. The channel ranges are disjoint, but checking both also protects legacy rows.
+    const lowerBound = base + 1;
+    const upperBound = base + MAX_SEQUENCE_PER_CHANNEL;
     try {
-      doc = await JobLock.collection.findOneAndUpdate(
+      const [latestPayment, latestContribution] = await Promise.all([
+        Payment.findOne({ orderCode: { $gte: lowerBound, $lte: upperBound } })
+          .sort({ orderCode: -1 })
+          .select("orderCode")
+          .lean(),
+        SponsorContribution.findOne({ orderCode: { $gte: lowerBound, $lte: upperBound } })
+          .sort({ orderCode: -1 })
+          .select("orderCode")
+          .lean(),
+      ]);
+      const persistedMaxOrderCode = Math.max(
+        lowerBound - 1,
+        Number(latestPayment?.orderCode) || 0,
+        Number(latestContribution?.orderCode) || 0
+      );
+      const floor = persistedMaxOrderCode - base;
+      // Keep the durable sequence at least as high as persisted payment records. This update
+      // and the following $inc are atomic per operation; concurrent instances still receive
+      // distinct values, and a process restart never returns to an in-memory sequence.
+      await JobLock.collection.updateOne(
         { name: counterName },
         {
-          $inc: { seq: 1 },
+          $max: { seq: floor },
           $setOnInsert: {
             owner: "payos_order_code_allocator",
             lockedUntil: new Date(0),
             createdAt: new Date(),
           },
-          $set: { updatedAt: new Date() },
         },
+        { upsert: true }
+      );
+      const doc = await JobLock.collection.findOneAndUpdate(
+        { name: counterName },
+        { $inc: { seq: 1 }, $set: { updatedAt: new Date() } },
         { upsert: true, returnDocument: "after" }
       );
-    } catch (_) {
-      doc = null;
-    }
-
-    const value = doc && doc.value ? doc.value : doc;
-    const seq = value && Number.isSafeInteger(value.seq) ? value.seq : null;
-    if (seq && seq > 0) {
-      if (seq > MAX_SEQUENCE_PER_CHANNEL) {
-        throw new AppError(
-          `Order code sequence exhausted for channel ${normalizedPurpose} (max ${MAX_SEQUENCE_PER_CHANNEL})`,
-          "ORDER_CODE_RANGE_EXHAUSTED",
-          503
-        );
+      const value = doc && doc.value ? doc.value : doc;
+      const seq = value && Number.isSafeInteger(value.seq) ? value.seq : null;
+      if (seq && seq > 0) {
+        if (seq > MAX_SEQUENCE_PER_CHANNEL) {
+          throw new AppError(
+            `Order code sequence exhausted for channel ${normalizedPurpose} (max ${MAX_SEQUENCE_PER_CHANNEL})`,
+            "ORDER_CODE_RANGE_EXHAUSTED",
+            503
+          );
+        }
+        return base + seq;
       }
-      return base + seq;
+      throw new Error("The durable PayOS order-code sequence returned no valid value");
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new AppError(
+        `Unable to reserve a unique PayOS order code for channel ${normalizedPurpose}`,
+        "ORDER_CODE_RESERVATION_FAILED",
+        503
+      );
     }
   }
 
+  // The in-memory allocator is only for isolated Jest tests that intentionally run without
+  // MongoDB. A live backend must never silently issue restart-unsafe codes while disconnected.
+  if (process.env.NODE_ENV !== "test") {
+    throw new AppError(
+      "MongoDB must be connected before reserving a PayOS order code",
+      "ORDER_CODE_RESERVATION_FAILED",
+      503
+    );
+  }
   fallbackCounters[normalizedPurpose] += 1;
   const randomTail = (Date.now() % 100000) * 100 + (fallbackCounters[normalizedPurpose] % 100);
   const candidateSeq = randomTail + fallbackCounters[normalizedPurpose];
@@ -102,6 +144,386 @@ const allocateOrderCode = async (purpose = "TUITION") => {
     );
   }
   return base + candidateSeq;
+};
+
+const createPaymentLinkWithCollisionRecovery = async ({
+  purpose,
+  channelKey,
+  amount,
+  description,
+  expiredAt,
+  initialOrderCode = null,
+  onOrderCode = null,
+}) => {
+  let lastConflict = null;
+  let firstOrderCode = Number.isSafeInteger(initialOrderCode) ? initialOrderCode : null;
+  for (let attempt = 0; attempt < MAX_ORDER_CODE_COLLISION_ATTEMPTS; attempt += 1) {
+    const orderCode = firstOrderCode || (await allocateOrderCode(purpose));
+    firstOrderCode = null;
+    const resolvedDescription =
+      typeof description === "function" ? description(orderCode) : description;
+    try {
+      if (onOrderCode) await onOrderCode(orderCode, { previousConflict: lastConflict });
+      const providerResult = await payosService.createPaymentLink({
+        purpose,
+        channelKey,
+        orderCode,
+        amount,
+        description: resolvedDescription,
+        expiredAt,
+      });
+      return { orderCode, providerResult };
+    } catch (err) {
+      if (!err || err.code !== "PAYOS_ORDER_CODE_CONFLICT") throw err;
+
+      let providerInfo;
+      try {
+        // Error 231 is not treated as success. Query PayOS before deciding whether a new code
+        // is safe; a failed/empty query leaves the old order state unknown, so stop here.
+        providerInfo = await payosService.getPaymentLinkInfo(channelKey, orderCode);
+      } catch (_) {
+        throw new AppError(
+          "PayOS reported an existing order code, but its state could not be verified. No replacement order was created.",
+          "PAYOS_ORDER_CODE_STATE_UNKNOWN",
+          503
+        );
+      }
+
+      if (!providerInfo || Number(providerInfo.orderCode) !== orderCode) {
+        throw new AppError(
+          "PayOS reported an existing order code, but the returned order could not be matched. No replacement order was created.",
+          "PAYOS_ORDER_CODE_STATE_UNKNOWN",
+          503
+        );
+      }
+
+      const providerAmount = Number(providerInfo.amount);
+      const providerDescription =
+        typeof providerInfo.description === "string"
+          ? providerInfo.description.trim()
+          : typeof providerInfo.transactions?.[0]?.description === "string"
+          ? providerInfo.transactions[0].description.trim()
+          : null;
+      const definitelyDifferentAmount =
+        Number.isSafeInteger(providerAmount) && providerAmount > 0 && providerAmount !== Math.round(Number(amount));
+      const definitelyDifferentDescription =
+        Boolean(providerDescription) && providerDescription !== resolvedDescription;
+      const terminalUnpaidOrder =
+        ["CANCELLED", "CANCELED", "EXPIRED", "FAILED"].includes(
+          String(providerInfo.status || "").toUpperCase()
+        ) &&
+        !(Number(providerInfo.amountPaid) > 0) &&
+        (!Array.isArray(providerInfo.transactions) || providerInfo.transactions.length === 0);
+
+      if (!definitelyDifferentAmount && !definitelyDifferentDescription && !terminalUnpaidOrder) {
+        // The provider GET API does not consistently include a payer or the original
+        // description/QR. Matching orderCode + amount alone is insufficient to attach or
+        // settle a transaction, so do not create another payment or auto-credit this one.
+        throw new AppError(
+          "PayOS already has this order code and the existing transaction cannot be verified as belonging to this payment. No replacement order was created.",
+          "PAYOS_ORDER_CODE_CONFLICT_UNVERIFIED",
+          409
+        );
+      }
+      lastConflict = orderCode;
+    }
+  }
+
+  throw new AppError(
+    `PayOS order-code conflicts could not be resolved after ${MAX_ORDER_CODE_COLLISION_ATTEMPTS} verified attempts${lastConflict ? ` (last code ${lastConflict})` : ""}`,
+    "PAYOS_ORDER_CODE_CONFLICT_LIMIT",
+    503
+  );
+};
+
+const retryStoredPayosLink = async ({ record, purpose, channelKey, expiredAt }) => {
+  const amount = toNum(record.amount);
+  const { orderCode, providerResult } = await createPaymentLinkWithCollisionRecovery({
+    purpose,
+    channelKey,
+    amount,
+    description: (candidateOrderCode) =>
+      `${purpose === "DONATION" ? "EDUNITY DB" : "EDUNITY HP"} ${candidateOrderCode}`,
+    expiredAt,
+    initialOrderCode: Number(record.orderCode),
+    onOrderCode: async (candidateOrderCode, { previousConflict }) => {
+      const history = Array.isArray(record.providerMetadata?.orderCodeConflictHistory)
+        ? [...record.providerMetadata.orderCodeConflictHistory]
+        : [];
+      if (previousConflict != null && !history.some((entry) => entry.orderCode === previousConflict)) {
+        history.push({ orderCode: previousConflict, reason: "VERIFIED_PROVIDER_CONFLICT", recordedAt: new Date() });
+      }
+      record.orderCode = candidateOrderCode;
+      record.gateway = payosService.isPayosEnabled(channelKey) ? "PAYOS" : "SANDBOX";
+      record.provider = "PAYOS";
+      if (purpose === "DONATION") {
+        record.paymentReference =
+          record.gateway === "PAYOS"
+            ? `CONTRIB-${candidateOrderCode}`
+            : `SBX-C-${candidateOrderCode}-${crypto.randomUUID()}`;
+      } else {
+        record.gatewayReference =
+          record.gateway === "PAYOS"
+            ? `PAYOS-T-${candidateOrderCode}`
+            : `SBX-${candidateOrderCode}-${crypto.randomUUID()}`;
+      }
+      record.paymentLinkId = null;
+      record.qrCode = null;
+      record.checkoutUrl = null;
+      record.providerStatus = "CREATING";
+      record.expiredAt = expiredAt;
+      record.providerMetadata = {
+        ...(record.providerMetadata || {}),
+        ...(history.length ? { orderCodeConflictHistory: history } : {}),
+      };
+      await record.save();
+    },
+  });
+
+  const recordModel = purpose === "DONATION" ? SponsorContribution : Payment;
+  record = await recordModel.findById(record._id);
+  if (!record) {
+    throw new AppError("The saved payment intent disappeared during provider retry", "PAYMENT_INTENT_NOT_FOUND", 409);
+  }
+  record.orderCode = orderCode;
+  record.gateway = providerResult.gateway;
+  record.provider = providerResult.provider;
+  if (purpose === "DONATION") {
+    record.paymentReference =
+      providerResult.gateway === "PAYOS"
+        ? `CONTRIB-${orderCode}`
+        : `SBX-C-${orderCode}-${crypto.randomUUID()}`;
+  } else {
+    record.gatewayReference =
+      providerResult.gateway === "PAYOS"
+        ? `PAYOS-T-${orderCode}`
+        : `SBX-${orderCode}-${crypto.randomUUID()}`;
+  }
+  record.paymentLinkId = providerResult.paymentLinkId;
+  record.qrCode = providerResult.qrCode;
+  record.checkoutUrl = providerResult.checkoutUrl;
+  record.expiredAt = providerResult.expiredAt || expiredAt;
+  if (record.providerStatus === "CREATING") {
+    record.providerStatus = providerResult.providerStatus || "PENDING";
+  }
+  record.providerCreatedAt = providerResult.providerCreatedAt || new Date();
+  record.providerMetadata = {
+    ...(record.providerMetadata || {}),
+    ...(providerResult.providerMetadata || {}),
+  };
+  record.currency = providerResult.currency || "VND";
+  await record.save();
+  return record;
+};
+
+const restoreStoredPayosLink = async (record, { purpose, channelKey, model }) => {
+  if (!record || !record.orderCode) {
+    throw new AppError(
+      "The pending payment has no provider order code to recover",
+      "PAYOS_LINK_RECOVERY_UNAVAILABLE",
+      409
+    );
+  }
+  if (record.provider !== "PAYOS" || record.gateway !== "PAYOS") {
+    return record;
+  }
+  if (!payosService.isPayosEnabled(channelKey)) {
+    if (record.qrCode || record.checkoutUrl) return record;
+    throw new AppError(
+      "The saved PayOS order cannot be queried while its channel is disabled",
+      "PAYMENT_PROVIDER_DISABLED",
+      503
+    );
+  }
+  if (!record.paymentLinkId && (record.qrCode || record.checkoutUrl)) {
+    return record;
+  }
+
+  let info;
+  try {
+    info = await payosService.getPaymentLinkInfo(channelKey, record.orderCode);
+  } catch (lookupError) {
+    if (lookupError?.code !== "PAYOS_ORDER_NOT_FOUND") throw lookupError;
+    const localPaymentStatus = record.paymentStatus || record.contributionStatus || "PENDING";
+    if (localPaymentStatus !== "PENDING") throw lookupError;
+    if (record.paymentLinkId) {
+      try {
+        info = await payosService.getPaymentLinkInfo(channelKey, record.paymentLinkId);
+      } catch (linkLookupError) {
+        if (linkLookupError?.code !== "PAYOS_ORDER_NOT_FOUND") throw linkLookupError;
+      }
+    }
+    if (!info) {
+      const expiredAt =
+        purpose === "DONATION"
+          ? new Date(Date.now() + (parseInt(process.env.SEAT_HOLD_MINUTES, 10) || 15) * 60 * 1000)
+          : record.expiredAt;
+      return retryStoredPayosLink({ record, purpose, channelKey, expiredAt });
+    }
+  }
+  const expectedAmount = toNum(record.amount);
+  const providerAmount = Number(info?.amount);
+  const providerOrderCode = Number(info?.orderCode);
+  const sameLinkId = Boolean(
+    record.paymentLinkId && info?.id && String(record.paymentLinkId) === String(info.id)
+  );
+  const recordPurpose = record.purpose || purpose;
+  const recordChannel = record.channelKey || channelKey;
+  const exactIntent =
+    providerOrderCode === Number(record.orderCode) &&
+    Number.isSafeInteger(providerAmount) &&
+    providerAmount === expectedAmount &&
+    recordPurpose === purpose &&
+    recordChannel === channelKey &&
+    sameLinkId;
+
+  if (!exactIntent) {
+    throw new AppError(
+      "The PayOS order could not be verified against this saved payment. No payment status was changed.",
+      "PAYOS_LINK_RECOVERY_UNVERIFIED",
+      409
+    );
+  }
+
+  if (info.status === "PAID") {
+    if (!Array.isArray(info.transactions) || info.transactions.length === 0) {
+      throw new AppError(
+        "PayOS reports this order as paid but did not return a transaction to reconcile",
+        "PAYOS_RECONCILIATION_DATA_MISSING",
+        409
+      );
+    }
+    const payosWebhookService = require("./payosWebhookService");
+    await payosWebhookService.settleVerifiedProviderQuery(channelKey, info, {
+      ...(purpose === "TUITION" ? { paymentId: record._id } : { contributionId: record._id }),
+    });
+    return model.findById(record._id);
+  }
+
+  const providerStatus = String(info.status || "").toUpperCase();
+  const unpaidTerminalState =
+    ["CANCELLED", "CANCELED", "EXPIRED", "FAILED"].includes(providerStatus) &&
+    !(Number(info.amountPaid) > 0) &&
+    (!Array.isArray(info.transactions) || info.transactions.length === 0);
+  if (unpaidTerminalState) {
+    const statusField = purpose === "TUITION" ? "paymentStatus" : "contributionStatus";
+    const closedRecord = await model.findOneAndUpdate(
+      { _id: record._id, [statusField]: "PENDING" },
+      { $set: { [statusField]: "FAILED", providerStatus } },
+      { returnDocument: "after" }
+    );
+    if (!closedRecord) return model.findById(record._id);
+    throw new AppError(
+      "PayOS confirmed that this order is closed without a payment. A new order code may now be issued.",
+      "PAYOS_ORDER_TERMINAL",
+      409
+    );
+  }
+
+  const qrCode = typeof info.qrCode === "string" && info.qrCode ? info.qrCode : record.qrCode;
+  const checkoutUrl =
+    typeof info.checkoutUrl === "string" && info.checkoutUrl ? info.checkoutUrl : record.checkoutUrl;
+  if (!qrCode && !checkoutUrl) {
+    // The official GET response may omit both fields. Keep the saved order and its state; do
+    // not invent a QR or create a second order just because recovery omitted QR data.
+    throw new AppError(
+      "PayOS confirmed the saved order, but its query response did not include QR or checkout data. The existing order was kept unchanged.",
+      "PAYOS_QR_RECOVERY_UNAVAILABLE",
+      409
+    );
+  }
+
+  const latestRecord = await model.findById(record._id);
+  if (!latestRecord) {
+    throw new AppError("The saved payment intent disappeared during link recovery", "PAYMENT_INTENT_NOT_FOUND", 409);
+  }
+  latestRecord.qrCode = qrCode || null;
+  latestRecord.checkoutUrl = checkoutUrl || null;
+  const currentStatus = latestRecord.paymentStatus || latestRecord.contributionStatus || "PENDING";
+  if (info.status && currentStatus === "PENDING") latestRecord.providerStatus = info.status;
+  await latestRecord.save();
+  return latestRecord;
+};
+
+const renewClosedDonationIntent = async ({
+  contribution,
+  purpose,
+  channelKey,
+  amount,
+  expiredAt,
+}) => {
+  const previousOrders = Array.isArray(contribution.providerMetadata?.orderHistory)
+    ? [...contribution.providerMetadata.orderHistory]
+    : [];
+  previousOrders.push({
+    orderCode: contribution.orderCode,
+    paymentLinkId: contribution.paymentLinkId || null,
+    providerStatus: contribution.providerStatus || "CLOSED",
+    closedAt: new Date(),
+  });
+
+  const { orderCode, providerResult } = await createPaymentLinkWithCollisionRecovery({
+    purpose,
+    channelKey,
+    amount,
+    description: (candidateOrderCode) => `EDUNITY DB ${candidateOrderCode}`,
+    expiredAt,
+    onOrderCode: async (candidateOrderCode, { previousConflict }) => {
+      if (previousConflict != null) {
+        previousOrders.push({
+          orderCode: previousConflict,
+          providerStatus: "VERIFIED_PROVIDER_CONFLICT",
+          closedAt: new Date(),
+        });
+      }
+      const gateway = payosService.isPayosEnabled(channelKey) ? "PAYOS" : "SANDBOX";
+      contribution.orderCode = candidateOrderCode;
+      contribution.paymentReference = gateway === "PAYOS"
+        ? `CONTRIB-${candidateOrderCode}`
+        : `SBX-C-${candidateOrderCode}-${crypto.randomUUID()}`;
+      contribution.gateway = gateway;
+      contribution.provider = "PAYOS";
+      contribution.paymentLinkId = null;
+      contribution.qrCode = null;
+      contribution.checkoutUrl = null;
+      contribution.expiredAt = expiredAt;
+      contribution.providerStatus = "CREATING";
+      contribution.contributionStatus = "PENDING";
+      contribution.providerMetadata = {
+        ...(contribution.providerMetadata || {}),
+        orderHistory: previousOrders,
+      };
+      await contribution.save();
+    },
+  });
+  contribution = await SponsorContribution.findById(contribution._id);
+  if (!contribution) {
+    throw new AppError("The saved donation intent disappeared during provider renewal", "PAYMENT_INTENT_NOT_FOUND", 409);
+  }
+  contribution.orderCode = orderCode;
+  contribution.gateway = providerResult.gateway;
+  contribution.provider = providerResult.provider;
+  contribution.paymentLinkId = providerResult.paymentLinkId;
+  contribution.qrCode = providerResult.qrCode;
+  contribution.checkoutUrl = providerResult.checkoutUrl;
+  contribution.expiredAt = providerResult.expiredAt || expiredAt;
+  if (contribution.providerStatus === "CREATING") {
+    contribution.providerStatus = providerResult.providerStatus || "PENDING";
+  }
+  contribution.providerCreatedAt = providerResult.providerCreatedAt || new Date();
+  contribution.providerMetadata = {
+    ...(contribution.providerMetadata || {}),
+    ...(providerResult.providerMetadata || {}),
+    orderHistory: previousOrders,
+  };
+  contribution.currency = providerResult.currency || "VND";
+  await contribution.save();
+  return {
+    payment: contribution,
+    contribution,
+    receiptToken: null,
+    reused: true,
+  };
 };
 
 /**
@@ -189,7 +611,11 @@ const acquireCrossInstanceIntentLease = async (leaseName, leaseDurationMs = 1500
     if (err && err.code === 11000) {
       return { acquired: false, owner: null };
     }
-    return { acquired: true, owner };
+    throw new AppError(
+      "Unable to acquire a durable payment-intent lock",
+      "PAYMENT_INTENT_LOCK_FAILED",
+      503
+    );
   }
 };
 
@@ -213,21 +639,31 @@ const withInflightCoalescing = async (lockKey, fn) => {
   }
   const promise = (async () => {
     const leaseName = `payment_intent_lease:${lockKey}`;
-    const lease = await acquireCrossInstanceIntentLease(leaseName, 15000);
-    if (!lease.acquired) {
-      // Another instance is currently creating this intent; wait briefly for it to persist
-      for (let i = 0; i < 15; i += 1) {
-        await new Promise((r) => setTimeout(r, 100));
-        const currentLock = await JobLock.findOne({ name: leaseName }).lean().catch(() => null);
-        if (!currentLock || new Date(currentLock.lockedUntil) <= new Date()) {
-          break;
+    let lease = null;
+    try {
+      lease = await acquireCrossInstanceIntentLease(leaseName, 15000);
+      if (!lease.acquired) {
+        // Wait longer than the provider timeout and then compete for the lease again. Never
+        // continue uncoordinated while another instance may still be creating the same link.
+        for (let i = 0; i < 60; i += 1) {
+          await new Promise((r) => setTimeout(r, 250));
+          const currentLock = await JobLock.findOne({ name: leaseName }).lean();
+          if (!currentLock || new Date(currentLock.lockedUntil) <= new Date()) {
+            lease = await acquireCrossInstanceIntentLease(leaseName, 15000);
+            if (lease.acquired) break;
+          }
+        }
+        if (!lease.acquired) {
+          throw new AppError(
+            "Another payment request is still processing this intent. Check the payment status and retry shortly.",
+            "PAYMENT_INTENT_IN_PROGRESS",
+            409
+          );
         }
       }
-    }
-    try {
       return await fn();
     } finally {
-      await releaseCrossInstanceIntentLease(leaseName, lease.owner);
+      await releaseCrossInstanceIntentLease(leaseName, lease?.owner);
       inflightIntentPromises.delete(lockKey);
     }
   })();
@@ -289,9 +725,22 @@ const createTuitionPaymentIntent = async (studentId, enrollmentId, payerUserId =
 
     if (existingPayment) {
       // Never auto-fail an existing PENDING payment just to bypass the unique index.
-      // Return the existing PENDING payment idempotently (and if it lacked a QR due to an interrupted attempt,
-      // populate its QR/link fields in-place without changing its PENDING status).
-      if (Boolean(existingPayment.qrCode) || existingPayment.orderCode == null) {
+      // Reuse the same provider order after an interrupted link creation. A query response
+      // without QR data is not permission to create another order.
+      if (existingPayment.orderCode != null) {
+        try {
+          return await restoreStoredPayosLink(existingPayment, {
+            purpose,
+            channelKey,
+            model: Payment,
+          });
+        } catch (recoveryError) {
+          if (recoveryError?.code !== "PAYOS_ORDER_TERMINAL") throw recoveryError;
+          // The previous order was verified closed and unpaid, so the failed history row can
+          // remain intact while this request issues a fresh intent below.
+        }
+      }
+      if (existingPayment.qrCode || existingPayment.checkoutUrl || !existingPayment.orderCode) {
         return existingPayment;
       }
     }
@@ -309,48 +758,86 @@ const createTuitionPaymentIntent = async (studentId, enrollmentId, payerUserId =
     }
 
     const amountDec = toDec(remainingNum);
-    const orderCode = await allocateOrderCode(purpose);
     const expiredAt = new Date(enrollment.holdExpiresAt);
-
-    // Call provider adapter OUTSIDE any MongoDB transaction
-    const providerResult = await payosService.createPaymentLink({
-      purpose,
-      channelKey,
-      orderCode,
-      amount: remainingNum,
-      description: `EDUNITY HP ${orderCode}`,
-      expiredAt,
-    });
-
-    const gatewayReference =
-      providerResult.gateway === "PAYOS"
-        ? `PAYOS-T-${orderCode}`
-        : `SBX-${orderCode}-${crypto.randomUUID()}`;
-
     const payment = new Payment({
       purpose,
       channelKey,
       enrollmentId: enrollment._id,
       payerUserId,
-      gateway: providerResult.gateway,
-      provider: providerResult.provider,
-      gatewayReference,
-      orderCode: providerResult.orderCode,
-      paymentLinkId: providerResult.paymentLinkId,
-      qrCode: providerResult.qrCode,
-      checkoutUrl: providerResult.checkoutUrl,
-      expiredAt: providerResult.expiredAt || expiredAt,
-      providerStatus: providerResult.providerStatus || "PENDING",
-      providerCreatedAt: providerResult.providerCreatedAt || now,
-      providerMetadata: providerResult.providerMetadata || null,
-      currency: providerResult.currency || "VND",
+      gateway: payosService.isPayosEnabled(channelKey) ? "PAYOS" : "SANDBOX",
+      provider: "PAYOS",
+      gatewayReference: "PAYOS-T-RESERVING",
+      orderCode: null,
+      paymentLinkId: null,
+      qrCode: null,
+      checkoutUrl: null,
+      expiredAt,
+      providerStatus: "CREATING",
+      providerCreatedAt: null,
+      providerMetadata: null,
+      currency: "VND",
       amount: amountDec,
       paymentStatus: "PENDING",
     });
 
     try {
-      await payment.save();
-      return payment;
+      // Persist the order-code reservation before the provider request. If the process or DB
+      // fails after PayOS accepted the request, a retry will query this exact order rather than
+      // silently creating a different charge.
+      const { orderCode, providerResult } = await createPaymentLinkWithCollisionRecovery({
+        purpose,
+        channelKey,
+        amount: remainingNum,
+        description: (candidateOrderCode) => `EDUNITY HP ${candidateOrderCode}`,
+        expiredAt,
+        onOrderCode: async (candidateOrderCode, { previousConflict }) => {
+          const history = Array.isArray(payment.providerMetadata?.orderCodeConflictHistory)
+            ? [...payment.providerMetadata.orderCodeConflictHistory]
+            : [];
+          if (previousConflict != null) {
+            history.push({ orderCode: previousConflict, reason: "VERIFIED_PROVIDER_CONFLICT", recordedAt: new Date() });
+          }
+          payment.orderCode = candidateOrderCode;
+          payment.gateway = payosService.isPayosEnabled(channelKey) ? "PAYOS" : "SANDBOX";
+          payment.gatewayReference =
+            payment.gateway === "PAYOS"
+              ? `PAYOS-T-${candidateOrderCode}`
+              : `SBX-${candidateOrderCode}-${crypto.randomUUID()}`;
+          payment.providerStatus = "CREATING";
+          payment.paymentLinkId = null;
+          payment.qrCode = null;
+          payment.checkoutUrl = null;
+          payment.providerMetadata = history.length ? { orderCodeConflictHistory: history } : null;
+          await payment.save();
+        },
+      });
+
+      const latestPayment = await Payment.findById(payment._id);
+      if (!latestPayment) {
+        throw new AppError("The saved payment intent disappeared during provider creation", "PAYMENT_INTENT_NOT_FOUND", 409);
+      }
+      latestPayment.orderCode = orderCode;
+      latestPayment.gateway = providerResult.gateway;
+      latestPayment.provider = providerResult.provider;
+      latestPayment.gatewayReference =
+        providerResult.gateway === "PAYOS"
+          ? `PAYOS-T-${orderCode}`
+          : `SBX-${orderCode}-${crypto.randomUUID()}`;
+      latestPayment.paymentLinkId = providerResult.paymentLinkId;
+      latestPayment.qrCode = providerResult.qrCode;
+      latestPayment.checkoutUrl = providerResult.checkoutUrl;
+      latestPayment.expiredAt = providerResult.expiredAt || expiredAt;
+      if (latestPayment.providerStatus === "CREATING") {
+        latestPayment.providerStatus = providerResult.providerStatus || "PENDING";
+      }
+      latestPayment.providerCreatedAt = providerResult.providerCreatedAt || now;
+      latestPayment.providerMetadata = {
+        ...(latestPayment.providerMetadata || {}),
+        ...(providerResult.providerMetadata || {}),
+      };
+      latestPayment.currency = providerResult.currency || "VND";
+      await latestPayment.save();
+      return latestPayment;
     } catch (saveErr) {
       // Handle race condition across processes hitting the partial unique index { enrollmentId: 1, paymentStatus: "PENDING" }
       if (saveErr && saveErr.code === 11000) {
@@ -424,15 +911,14 @@ const createDonationPaymentIntent = async ({
     const now = new Date();
     const amountDec = toDec(amountNum);
 
-    // 1. Check by explicit idempotencyKey first (chống tạo nhiều payment link & bảo vệ receipt token)
     if (trimmedIdempotencyKey) {
       const existingByKey = await SponsorContribution.findOne({ idempotencyKey: trimmedIdempotencyKey });
       if (existingByKey) {
-        const isSameCampaign = String(existingByKey.campaignId) === String(campaign._id);
-        const isSameAmount = toNum(existingByKey.amount) === amountNum;
-        const isSameAnonymous = Boolean(existingByKey.isAnonymous) === normalizedAnonymous;
-
-        if (!isSameCampaign || !isSameAmount || !isSameAnonymous) {
+        const samePayload =
+          String(existingByKey.campaignId) === String(campaign._id) &&
+          toNum(existingByKey.amount) === amountNum &&
+          Boolean(existingByKey.isAnonymous) === normalizedAnonymous;
+        if (!samePayload) {
           throw new AppError(
             "Idempotency key was already used for a donation request with different parameters",
             "IDEMPOTENCY_PAYLOAD_MISMATCH",
@@ -440,16 +926,32 @@ const createDonationPaymentIntent = async ({
           );
         }
 
-        return {
-          payment: existingByKey,
-          contribution: existingByKey,
-          receiptToken: null, // Never expose receipt token on idempotent replay
-          reused: true,
-        };
+        try {
+          const recovered = await restoreStoredPayosLink(existingByKey, {
+            purpose,
+            channelKey,
+            model: SponsorContribution,
+          });
+          return {
+            payment: recovered,
+            contribution: recovered,
+            receiptToken: null,
+            reused: true,
+          };
+        } catch (recoveryError) {
+          if (recoveryError?.code !== "PAYOS_ORDER_TERMINAL") throw recoveryError;
+          const holdMinutes = parseInt(process.env.SEAT_HOLD_MINUTES, 10) || 15;
+          return renewClosedDonationIntent({
+            contribution: existingByKey,
+            purpose,
+            channelKey,
+            amount: amountNum,
+            expiredAt: new Date(now.getTime() + holdMinutes * 60 * 1000),
+          });
+        }
       }
     }
 
-    // 2. Check for an existing active, non-expired PENDING donation intent if authenticated
     if (contributorUserId || sponsorId) {
       const existingQuery = {
         campaignId: campaign._id,
@@ -457,56 +959,37 @@ const createDonationPaymentIntent = async ({
         isAnonymous: normalizedAnonymous,
         expiredAt: { $gt: now },
       };
-      if (contributorUserId) {
-        existingQuery.contributorUserId = contributorUserId;
-      } else if (sponsorId) {
-        existingQuery.sponsorId = sponsorId;
-      }
+      if (contributorUserId) existingQuery.contributorUserId = contributorUserId;
+      else existingQuery.sponsorId = sponsorId;
 
       const existingContribution = await SponsorContribution.findOne(existingQuery).sort({ createdAt: -1 });
-
-      if (
-        existingContribution &&
-        toNum(existingContribution.amount) === amountNum &&
-        existingContribution.qrCode
-      ) {
-        return {
-          payment: existingContribution,
-          contribution: existingContribution,
-          receiptToken: null,
-          reused: true,
-        };
+      if (existingContribution && toNum(existingContribution.amount) === amountNum) {
+        try {
+          const recovered = await restoreStoredPayosLink(existingContribution, {
+            purpose,
+            channelKey,
+            model: SponsorContribution,
+          });
+          return {
+            payment: recovered,
+            contribution: recovered,
+            receiptToken: null,
+            reused: true,
+          };
+        } catch (recoveryError) {
+          if (recoveryError?.code !== "PAYOS_ORDER_TERMINAL") throw recoveryError;
+        }
       }
     }
 
     const holdMinutes = parseInt(process.env.SEAT_HOLD_MINUTES, 10) || 15;
     const expiredAt = new Date(now.getTime() + holdMinutes * 60 * 1000);
-    const orderCode = await allocateOrderCode(purpose);
-
-    // Call provider adapter on DONATION channel OUTSIDE any MongoDB transaction
-    const providerResult = await payosService.createPaymentLink({
-      purpose,
-      channelKey,
-      orderCode,
-      amount: amountNum,
-      description: `EDUNITY DB ${orderCode}`,
-      expiredAt,
-    });
-
-    // Keep "SBX-C-" prefix in sandbox mode and "CONTRIB-" prefix in real PAYOS mode so routeWebhook routes seamlessly
-    const paymentReference =
-      providerResult.gateway === "PAYOS"
-        ? `CONTRIB-${orderCode}`
-        : `SBX-C-${orderCode}-${crypto.randomUUID()}`;
-
-    // Generate secure receipt credentials
     const publicReceiptId = `REC-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
     const receiptToken = crypto.randomBytes(32).toString("hex");
     const receiptTokenHash = crypto.createHash("sha256").update(receiptToken).digest("hex");
     const receiptTokenCreatedAt = now;
-    const receiptTokenExpiresAt = new Date(now.getTime() + 365 * 24 * 3600 * 1000); // 1 year
+    const receiptTokenExpiresAt = new Date(now.getTime() + 365 * 24 * 3600 * 1000);
 
-    // Resolve initial display name & name source
     let resolvedDisplayName = null;
     let resolvedNameSource = "ANONYMOUS";
     if (normalizedAnonymous) {
@@ -522,47 +1005,122 @@ const createDonationPaymentIntent = async ({
       resolvedDisplayName = "Nhà tài trợ ẩn danh";
       resolvedNameSource = "ANONYMOUS";
     }
+    const source = contributionSource ||
+      (sponsorId ? "LEGACY_SPONSOR" : contributorUserId ? "PUBLIC_AUTHENTICATED" : "PUBLIC_GUEST");
 
-    const source = contributionSource || (sponsorId ? "LEGACY_SPONSOR" : contributorUserId ? "PUBLIC_AUTHENTICATED" : "PUBLIC_GUEST");
-
-    let contribution;
+    let contribution = null;
+    let providerResult;
+    let orderCode;
     try {
-      contribution = await SponsorContribution.create({
-        campaignId: campaign._id,
-        sponsorId: sponsorId || null,
-        contributorUserId: contributorUserId || null,
-        contributionSource: source,
-        amount: amountDec,
-        contributionStatus: "PENDING",
-        paymentReference,
+      // Save the contribution and order-code reservation before contacting PayOS, so retries
+      // inspect this exact order instead of creating a second charge after a timeout/restart.
+      ({ orderCode, providerResult } = await createPaymentLinkWithCollisionRecovery({
         purpose,
         channelKey,
-        provider: providerResult.provider,
-        gateway: providerResult.gateway,
-        orderCode: providerResult.orderCode,
-        paymentLinkId: providerResult.paymentLinkId,
-        qrCode: providerResult.qrCode,
-        checkoutUrl: providerResult.checkoutUrl,
-        expiredAt: providerResult.expiredAt || expiredAt,
-        providerStatus: providerResult.providerStatus || "PENDING",
-        providerCreatedAt: providerResult.providerCreatedAt || now,
-        providerMetadata: providerResult.providerMetadata || null,
-        currency: providerResult.currency || "VND",
-        isAnonymous: normalizedAnonymous,
-        donorDisplayName: resolvedDisplayName,
-        donorMessage: sanitizedMessage,
-        donorNameSource: resolvedNameSource,
-        allowBankNameDisplay: Boolean(allowBankNameDisplay),
-        idempotencyKey: trimmedIdempotencyKey || null,
-        publicReceiptId,
-        receiptTokenHash,
-        receiptTokenCreatedAt,
-        receiptTokenExpiresAt,
-      });
+        amount: amountNum,
+        description: (candidateOrderCode) => `EDUNITY DB ${candidateOrderCode}`,
+        expiredAt,
+        onOrderCode: async (candidateOrderCode, { previousConflict }) => {
+          const gateway = payosService.isPayosEnabled(channelKey) ? "PAYOS" : "SANDBOX";
+          const history = Array.isArray(contribution?.providerMetadata?.orderCodeConflictHistory)
+            ? [...contribution.providerMetadata.orderCodeConflictHistory]
+            : [];
+          if (previousConflict != null) {
+            history.push({ orderCode: previousConflict, reason: "VERIFIED_PROVIDER_CONFLICT", recordedAt: new Date() });
+          }
+          const paymentReference = gateway === "PAYOS"
+            ? `CONTRIB-${candidateOrderCode}`
+            : `SBX-C-${candidateOrderCode}-${crypto.randomUUID()}`;
+
+          if (!contribution) {
+            contribution = new SponsorContribution({
+              campaignId: campaign._id,
+              sponsorId: sponsorId || null,
+              contributorUserId: contributorUserId || null,
+              contributionSource: source,
+              amount: amountDec,
+              contributionStatus: "PENDING",
+              paymentReference,
+              purpose,
+              channelKey,
+              provider: "PAYOS",
+              gateway,
+              orderCode: candidateOrderCode,
+              paymentLinkId: null,
+              qrCode: null,
+              checkoutUrl: null,
+              expiredAt,
+              providerStatus: "CREATING",
+              providerCreatedAt: null,
+              providerMetadata: history.length ? { orderCodeConflictHistory: history } : null,
+              currency: "VND",
+              isAnonymous: normalizedAnonymous,
+              donorDisplayName: resolvedDisplayName,
+              donorMessage: sanitizedMessage,
+              donorNameSource: resolvedNameSource,
+              allowBankNameDisplay: Boolean(allowBankNameDisplay),
+              idempotencyKey: trimmedIdempotencyKey || null,
+              publicReceiptId,
+              receiptTokenHash,
+              receiptTokenCreatedAt,
+              receiptTokenExpiresAt,
+            });
+          } else {
+            contribution.orderCode = candidateOrderCode;
+            contribution.paymentReference = paymentReference;
+            contribution.gateway = gateway;
+            contribution.provider = "PAYOS";
+            contribution.paymentLinkId = null;
+            contribution.qrCode = null;
+            contribution.checkoutUrl = null;
+            contribution.expiredAt = expiredAt;
+            contribution.providerStatus = "CREATING";
+            contribution.providerMetadata = history.length ? { orderCodeConflictHistory: history } : null;
+          }
+          await contribution.save();
+        },
+      }));
+
+      const latestContribution = await SponsorContribution.findById(contribution._id);
+      if (!latestContribution) {
+        throw new AppError("The saved donation intent disappeared during provider creation", "PAYMENT_INTENT_NOT_FOUND", 409);
+      }
+      latestContribution.orderCode = orderCode;
+      latestContribution.paymentReference = providerResult.gateway === "PAYOS"
+        ? `CONTRIB-${orderCode}`
+        : `SBX-C-${orderCode}-${crypto.randomUUID()}`;
+      latestContribution.provider = providerResult.provider;
+      latestContribution.gateway = providerResult.gateway;
+      latestContribution.paymentLinkId = providerResult.paymentLinkId;
+      latestContribution.qrCode = providerResult.qrCode;
+      latestContribution.checkoutUrl = providerResult.checkoutUrl;
+      latestContribution.expiredAt = providerResult.expiredAt || expiredAt;
+      if (latestContribution.providerStatus === "CREATING") {
+        latestContribution.providerStatus = providerResult.providerStatus || "PENDING";
+      }
+      latestContribution.providerCreatedAt = providerResult.providerCreatedAt || now;
+      latestContribution.providerMetadata = {
+        ...(latestContribution.providerMetadata || {}),
+        ...(providerResult.providerMetadata || {}),
+      };
+      latestContribution.currency = providerResult.currency || "VND";
+      await latestContribution.save();
+      contribution = latestContribution;
     } catch (createErr) {
-      if (createErr && createErr.code === 11000 && trimmedIdempotencyKey) {
+      const duplicateIdempotencyKey =
+        createErr?.code === 11000 &&
+        trimmedIdempotencyKey &&
+        (createErr?.keyPattern?.idempotencyKey ||
+          createErr?.keyValue?.idempotencyKey ||
+          String(createErr?.message || "").includes("idempotencyKey_1"));
+      if (duplicateIdempotencyKey) {
         const winner = await SponsorContribution.findOne({ idempotencyKey: trimmedIdempotencyKey });
-        if (winner) {
+        if (
+          winner &&
+          String(winner.campaignId) === String(campaign._id) &&
+          toNum(winner.amount) === amountNum &&
+          Boolean(winner.isAnonymous) === normalizedAnonymous
+        ) {
           return {
             payment: winner,
             contribution: winner,

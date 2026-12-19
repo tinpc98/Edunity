@@ -99,6 +99,7 @@ const assessmentSchema = new Schema(
       default: [],
     },
     requireExactTenPoints: { type: Boolean, default: false },
+    autoDistributePoints: { type: Boolean, default: false },
     isDemo: { type: Boolean, default: false },
   },
   { timestamps: true }

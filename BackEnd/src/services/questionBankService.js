@@ -12,6 +12,7 @@ const { GRADE_LEVELS } = require("../models/constants");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { assertId, validationError } = require("../utils/http");
 const { getVerifiedTeacher } = require("./teacherClassService");
+const { syncAssessmentQuestionTotals } = require("../utils/assessmentScoring");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(String(id || ""));
@@ -506,6 +507,16 @@ const listQuestions = async (teacherId, query = {}, paging = { page: 1, pageSize
     filter.prompt = { $regex: escaped, $options: "i" };
   }
 
+  if (query.assessmentId) {
+    const existingBankQuestions = await AssessmentQuestion.find({
+      assessmentId: query.assessmentId,
+      sourceBankQuestionId: { $ne: null },
+      ...NOT_DELETED,
+    }).select("sourceBankQuestionId").lean();
+    const existingIds = existingBankQuestions.map((question) => question.sourceBankQuestionId);
+    if (existingIds.length) filter._id = { $nin: existingIds };
+  }
+
   const [items, total] = await Promise.all([
     TeacherQuestion.find(filter).sort({ updatedAt: -1 }).skip(paging.skip).limit(paging.pageSize).lean(),
     TeacherQuestion.countDocuments(filter),
@@ -674,6 +685,10 @@ const importQuestionsToAssessment = async (teacherId, assessmentId, body = {}) =
   if (assessment.lockedForEditAt || assessment.status === "ARCHIVED") {
     throw new AppError("Đề kiểm tra đã khóa chỉnh sửa câu hỏi.", "ASSESSMENT_LOCKED_AFTER_ATTEMPT", 409);
   }
+  const shouldAutoDistribute = body.autoDistributePoints === true;
+  if (shouldAutoDistribute && assessment.status !== "DRAFT") {
+    throw new AppError("Chỉ đề nháp mới được tự phân bổ lại điểm.", "INVALID_ASSESSMENT_STATUS", 409);
+  }
   const cls = await Class.findOne({ _id: assessment.classId, ...NOT_DELETED }).lean();
   if (!cls || String(cls.teacherId) !== String(teacherId)) {
     throw FORBIDDEN("Bạn không có quyền trên lớp học này.");
@@ -761,22 +776,15 @@ const importQuestionsToAssessment = async (teacherId, assessmentId, body = {}) =
   if (docsToInsert.length > 0) {
     await AssessmentQuestion.insertMany(docsToInsert);
   }
-
-  const allQuestions = await AssessmentQuestion.find({ assessmentId: assessment._id, ...NOT_DELETED })
-    .select("points gradingMode")
-    .lean();
-  const totalHundredths = allQuestions.reduce((acc, q) => acc + Math.round(Number(q.points || 0) * 100), 0);
-  const totalPoints = totalHundredths / 100;
-  const hasManualQuestions = allQuestions.some((q) => q.gradingMode === "MANUAL");
-  await Assessment.updateOne(
-    { _id: assessment._id },
-    { $set: { totalPoints, questionCount: allQuestions.length, hasManualQuestions } }
-  );
+  if (shouldAutoDistribute && docsToInsert.length > 0) {
+    await Assessment.updateOne({ _id: assessment._id, status: "DRAFT" }, { $set: { autoDistributePoints: true } });
+  }
+  const totals = await syncAssessmentQuestionTotals(assessment._id);
 
   return {
     addedCount: docsToInsert.length,
-    totalPoints,
-    questionCount: allQuestions.length,
+    ...totals,
+    autoDistributePoints: Boolean(assessment.autoDistributePoints || (shouldAutoDistribute && docsToInsert.length > 0)),
   };
 };
 

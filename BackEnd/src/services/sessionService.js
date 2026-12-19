@@ -1151,7 +1151,7 @@ const endPreparedSession = async (teacherId, sessionDoc, body) => {
       if (!current || !canEndSession(current)) {
         throw new AppError("Only an IN_PROGRESS session can be ended", "SESSION_NOT_IN_PROGRESS", 409);
       }
-      const earlyEndPolicy = earlyEnd.validate(current.endDatetime, now, body.reason);
+      const earlyEndPolicy = current.isDemo ? null : earlyEnd.validate(current.endDatetime, now, body.reason);
 
       current.status = "COMPLETED";
       current.roomState = "ENDED";
@@ -1170,7 +1170,7 @@ const endPreparedSession = async (teacherId, sessionDoc, body) => {
 
       // 3. Lay danh sach dang ky CONFIRMED va danh sach da diem danh (tuan tu de an toan voi dbSession)
       const enrollments = await demoAccess.attendanceRoster(current, dbSession);
-      await earlyEnd.record(current, cls, enrollments, earlyEndPolicy, dbSession);
+      if (!current.isDemo) await earlyEnd.record(current, cls, enrollments, earlyEndPolicy, dbSession);
 
       const existingAttendances = await SessionAttendance.find({ sessionId: current._id })
         .select("studentId attendanceStatus")

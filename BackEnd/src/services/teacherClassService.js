@@ -3,7 +3,14 @@ const { Class, Course, CurriculumUnit, Session, Enrollment, User } = require("..
 const { AppError, FORBIDDEN, CLASS_NOT_FOUND } = require("../utils/errors");
 const { paged, validationError, parseDate, isBlank, parseImageUrl } = require("../utils/http");
 const { toNum, toDec, parseAmount } = require("../utils/money");
-const { computePlannedOccurrences, parseDateTimeInZone, validateTimeZone } = require("../utils/timezone");
+const {
+  addCalendarDays,
+  compareCalendarDay,
+  computePlannedOccurrences,
+  getZonedParts,
+  parseDateTimeInZone,
+  validateTimeZone,
+} = require("../utils/timezone");
 const catalog = require("./courseCatalogService");
 const {
   assertVerificationCurrent,
@@ -43,6 +50,20 @@ const EDITABLE_STATUSES = ["DRAFT", "NEED_CHANGES"]; // BE-01: REJECTED is final
 const DATE_FIELDS = ["enrollmentStart", "enrollmentEnd", "startDate", "endDate"];
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ENROLLMENT_START_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
+const assertEnrollmentStartsTomorrowOrLater = (enrollmentStart, now = new Date()) => {
+  if (!enrollmentStart) return;
+  const earliestDay = addCalendarDays(getZonedParts(now, ENROLLMENT_START_TIME_ZONE), 1);
+  const selectedDay = getZonedParts(enrollmentStart, ENROLLMENT_START_TIME_ZONE);
+  if (compareCalendarDay(selectedDay, earliestDay) < 0) {
+    throw new AppError(
+      "Ngày mở tuyển sinh sớm nhất là ngày mai theo giờ Việt Nam.",
+      "CLASS_ENROLLMENT_START_TOO_SOON",
+      400
+    );
+  }
+};
 
 /** Prevent non-admin callers from spoofing internal flags (isDemo, enrollmentPolicyVersion). */
 const assertNoProtectedPolicyFields = (body = {}) => {
@@ -181,12 +202,40 @@ const applyClassInput = (cls, body) => {
     cls.capacity = capacity;
   }
 
+  const v4Gated = shouldEnforceV4OnClass(cls);
   if (body.minimumEnrollment !== undefined) {
     const minimum = parseStrictInteger(body.minimumEnrollment);
     if (!Number.isInteger(minimum) || minimum < 1) throw validationError("minimumEnrollment must be an integer >= 1");
+    if (v4Gated || isV4Class(cls)) {
+      assertV4ClassConstraints({
+        classType: cls.classType,
+        capacity: cls.capacity,
+        minimumEnrollment: minimum,
+        isDemo: cls.isDemo,
+      });
+    } else if (cls.isNew && minimum !== V4_MINIMUM_ENROLLMENT) {
+      throw new AppError(
+        "Sĩ số tối thiểu của lớp mới được cố định là 5 học sinh.",
+        "FIXED_MINIMUM_ENROLLMENT",
+        400
+      );
+    } else if (!cls.isNew && minimum !== cls.minimumEnrollment) {
+      throw new AppError(
+        "Không thể thay đổi sĩ số tối thiểu đã áp dụng cho lớp này.",
+        "MINIMUM_ENROLLMENT_IMMUTABLE",
+        400
+      );
+    }
     cls.minimumEnrollment = minimum;
   }
-  const v4Gated = shouldEnforceV4OnClass(cls);
+  if (cls.isNew || v4Gated || isV4Class(cls)) cls.minimumEnrollment = V4_MINIMUM_ENROLLMENT;
+  if (cls.isNew && !cls.isDemo && !v4Gated && cls.capacity < V4_MINIMUM_ENROLLMENT) {
+    throw new AppError(
+      "Sĩ số tối đa của lớp mới phải từ 5 học sinh trở lên.",
+      "CLASS_CAPACITY_BELOW_MINIMUM",
+      400
+    );
+  }
   if (v4Gated) {
     // Run V4 bounds first when policy is active or class is V4 so invalid capacity/min surfaces exact V4 codes.
     assertV4ClassConstraints({
@@ -202,7 +251,11 @@ const applyClassInput = (cls, body) => {
   const timeZone = validateTimeZone(body.timezone);
   for (const field of DATE_FIELDS) {
     if (field === "enrollmentEnd" && hasEnrollmentPolicy(cls)) continue;
-    if (body[field] !== undefined) cls[field] = parseDateTimeInZone(body[field], field, timeZone);
+    if (body[field] !== undefined) {
+      const fieldTimeZone = field === "enrollmentStart" ? ENROLLMENT_START_TIME_ZONE : timeZone;
+      cls[field] = parseDateTimeInZone(body[field], field, fieldTimeZone);
+      if (field === "enrollmentStart") assertEnrollmentStartsTomorrowOrLater(cls[field]);
+    }
   }
   if (body.schedule !== undefined) cls.schedule = parseSchedule(body.schedule);
 
@@ -483,6 +536,7 @@ const evaluateClass = async (cls, options = {}) => {
       },
     ],
     ["CLASS_INFORMATION", true, async () => assertClassInformation(cls, now)],
+    ["ENROLLMENT_START_DATE", true, () => assertEnrollmentStartsTomorrowOrLater(cls.enrollmentStart, now)],
     ["SCHEDULE_SESSIONS", true, async () => {
       assertScheduleAndSessions({ cls, sessions });
       const standard = hasEnrollmentPolicy(cls) && await standardSessionCount(cls.courseId, course?.publishedSyllabusVersionId);
@@ -621,6 +675,9 @@ const getMyClass = async (teacherId, classId) => {
   const enrollmentPolicy = await require("./classEnrollmentService").describeEnrollmentPolicy(cls, sessions);
   return {
     ...withoutReviewer(cls.toObject()),
+    ...(enrollmentPolicy?.firstSessionAt && { startDate: enrollmentPolicy.firstSessionAt }),
+    ...(enrollmentPolicy?.lastSessionAt && { endDate: enrollmentPolicy.lastSessionAt }),
+    ...(enrollmentPolicy?.cutoff && { enrollmentEnd: enrollmentPolicy.cutoff }),
     ...(enrollmentPolicy && {
       confirmedCount: enrollmentPolicy.confirmedCount,
       reservedCount: enrollmentPolicy.reservedCount,

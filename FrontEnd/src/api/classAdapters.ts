@@ -152,6 +152,7 @@ export function adaptClassFromApi(apiClass: ApiClass): ClassModel {
     ratingCount: Number(apiClass.ratingCount ?? 0),
     teacherRatingAverage: apiClass.teacherRatingAverage,
     teacherRatingCount: apiClass.teacherRatingCount,
+    teacherRatingAvailable: apiClass.teacherRatingAvailable,
     reviewedBy: apiClass.reviewedBy || null,
     reviewedAt: apiClass.reviewedAt || null,
     reviewNote: apiClass.reviewNote || null,
@@ -282,6 +283,7 @@ export function adaptClassModelToDiscoveryItem(cls: ClassModel): ClassDiscoveryI
     ratingCount: cls.ratingCount,
     teacherRatingAverage: cls.teacherRatingAverage,
     teacherRatingCount: cls.teacherRatingCount,
+    teacherRatingAvailable: cls.teacherRatingAvailable,
     totalSessions: cls.sessionCount,
     description: cls.description,
   };

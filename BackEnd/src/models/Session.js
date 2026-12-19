@@ -111,6 +111,12 @@ const learningContentSchema = new Schema({
   publishedAt: Date,
 }, { _id: false });
 
+const classroomAssessmentSchema = new Schema({
+  assessmentId: { type: Schema.Types.ObjectId, ref: "Assessment", required: true },
+  startedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  startedAt: { type: Date, required: true },
+}, { _id: false });
+
 const sessionSchema = new Schema(
   {
     classId: { type: Schema.Types.ObjectId, ref: "Class", required: true },
@@ -133,6 +139,7 @@ const sessionSchema = new Schema(
     learningDraft: { type: learningContentSchema, select: false },
     publishedLearning: { type: learningContentSchema, select: false },
     learningRevision: { type: Number, select: false, default: 0 },
+    classroomAssessment: { type: classroomAssessmentSchema, default: null },
 
     startDatetime: { type: Date, required: true },
     endDatetime: { type: Date, required: true },

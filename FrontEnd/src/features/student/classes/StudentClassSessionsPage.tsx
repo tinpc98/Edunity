@@ -124,6 +124,9 @@ export default function StudentClassSessionsPage() {
   const classEnrollments = enrollments.filter((e) => e.classId === classId &&
     (e.enrollmentStatus === "CONFIRMED" || e.enrollmentStatus === "COMPLETED"));
   const hasAccess = classEnrollments.some((e) => version === 0 || e.scheduleVersion === version);
+  const hasCompletedEnrollment = classEnrollments.some((e) =>
+    e.enrollmentStatus === "COMPLETED" && (version === 0 || e.scheduleVersion === version),
+  );
   const pendingSchedule = classEnrollments.length > 0 && !hasAccess;
 
   // 3. Fetch Class Sessions
@@ -320,7 +323,7 @@ export default function StudentClassSessionsPage() {
         </div>
       </div>
 
-      {classItem.status === "COMPLETED" && hasAccess && (
+      {classItem.status === "COMPLETED" && hasCompletedEnrollment && (
         <ReviewAction classId={classItem.id} className={classItem.className} eligible />
       )}
 

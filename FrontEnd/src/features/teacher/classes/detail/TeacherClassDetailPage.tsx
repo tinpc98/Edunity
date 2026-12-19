@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { 
   Typography, Tabs, Tag, Button, Row, Col, Card, 
   Modal, Form, Input, Skeleton, Alert, message, Dropdown, DatePicker, Popconfirm, Table,
@@ -238,6 +238,11 @@ export default function TeacherClassDetailPage() {
     },
   });
 
+  useEffect(() => {
+    if (!isEditModalOpen) return;
+    void editForm.validateFields(["enrollmentStart"]).catch(() => undefined);
+  }, [isEditModalOpen, editForm]);
+
   if (isLoading) {
     return (
       <div className="site-container py-10 min-h-screen">
@@ -282,15 +287,11 @@ export default function TeacherClassDetailPage() {
 
   const handleOpenEdit = () => {
     const planned = (cls.sessions || []).filter((session) => session.status !== 'CANCELLED').length;
-    const v4TargetMin = policyConfig?.v4PolicyEnabled
-      ? policyConfig.limits[cls.classType].minimumEnrollment
-      : undefined;
     editForm.setFieldsValue({
       className: cls.className,
       classType: cls.classType,
       description: cls.description,
       capacity: cls.capacity,
-      minimumEnrollment: v4TargetMin ?? cls.minimumEnrollment ?? undefined,
       price: cls.price,
       enrollmentStart: cls.enrollmentStart ? classScheduleDate(cls.enrollmentStart) : null,
       enrollmentEnd: cls.enrollmentEnd ? classScheduleDate(cls.enrollmentEnd) : null,
@@ -999,8 +1000,8 @@ export default function TeacherClassDetailPage() {
             onScheduleChange={setEditSchedule}
             plan={editPlan}
             lockClassType
-            createdOn={cls.createdAt ? classScheduleDate(cls.createdAt) : undefined}
             managedEnrollment={cls.minimumEnrollment != null}
+            minimumEnrollmentValue={cls.minimumEnrollment}
             standardSessionCount={cls.standardSessionCount}
             policyConfig={policyConfig}
             classPolicyVersion={cls.enrollmentPolicyVersion}

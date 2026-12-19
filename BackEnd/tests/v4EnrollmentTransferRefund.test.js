@@ -194,21 +194,30 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
     });
   };
 
-  const makeV4Class = async ({
-    teacher = teacher1,
-    course = course1,
-    className = "Lớp V4 Test",
-    classType = "PAID",
-    price = 500000,
-    capacity = 20,
-    minimumEnrollment = 5,
-    enrollmentPolicyVersion = "V4",
-    isDemo = false,
-    status = "OPEN",
-    enrollmentEnd = new Date(Date.now() + 2 * DAY),
-    startDate = new Date(Date.now() + 3 * DAY),
-    endDate = new Date(Date.now() + 10 * DAY),
-  } = {}) => {
+  const makeV4Class = async (options = {}) => {
+    const {
+      teacher = teacher1,
+      course = course1,
+      className = "Lớp V4 Test",
+      classType = "PAID",
+      price = 500000,
+      capacity = 20,
+      minimumEnrollment = 5,
+      enrollmentPolicyVersion = "V4",
+      isDemo = false,
+      status = "OPEN",
+    } = options;
+    const enrollmentEnd = Object.prototype.hasOwnProperty.call(options, "enrollmentEnd")
+      ? options.enrollmentEnd
+      : Object.prototype.hasOwnProperty.call(options, "startDate")
+        ? new Date(options.startDate.getTime() - DAY)
+        : new Date(Date.now() + 2 * DAY);
+    const startDate = Object.prototype.hasOwnProperty.call(options, "startDate")
+      ? options.startDate
+      : new Date(enrollmentEnd.getTime() + DAY);
+    const endDate = Object.prototype.hasOwnProperty.call(options, "endDate")
+      ? options.endDate
+      : new Date(startDate.getTime() + 7 * DAY);
     const cls = await Class.create({
       courseId: course._id,
       courseTitle: course.title,
@@ -243,6 +252,36 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
       roomState: "NOT_OPEN",
     });
     return cls;
+  };
+
+  // Keep test schedules consistent with the production rule: enrollment closes 24h before the real first session.
+  const setClassEnrollmentCutoff = async (cls, cutoff) => {
+    const sessions = await Session.find({ classId: cls._id }).sort({ startDatetime: 1 }).lean();
+    const firstSessionStart = new Date(cutoff.getTime() + DAY);
+    const shiftMs = firstSessionStart.getTime() - new Date(sessions[0].startDatetime).getTime();
+    for (const session of sessions) {
+      await Session.updateOne(
+        { _id: session._id },
+        {
+          $set: {
+            startDatetime: new Date(new Date(session.startDatetime).getTime() + shiftMs),
+            endDatetime: new Date(new Date(session.endDatetime).getTime() + shiftMs),
+          },
+        }
+      );
+    }
+    await Class.updateOne(
+      { _id: cls._id },
+      {
+        $set: {
+          enrollmentEnd: cutoff,
+          startDate: firstSessionStart,
+          ...(sessions.length > 0
+            ? { endDate: new Date(new Date(sessions[sessions.length - 1].endDatetime).getTime() + shiftMs) }
+            : {}),
+        },
+      }
+    );
   };
 
   const confirmCashEnrollment = async ({
@@ -395,10 +434,7 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
       await confirmCashEnrollment({ student: students[i], cls: v3Class });
     }
 
-    await Class.updateMany(
-      { _id: { $in: [v4Under._id, v4Ready._id, v3Class._id, demoClass._id] } },
-      { $set: { enrollmentEnd: cutoffPast } }
-    );
+    await Promise.all([v4Under, v4Ready, v3Class, demoClass].map((cls) => setClassEnrollmentCutoff(cls, cutoffPast)));
 
     const runTime = new Date();
     const cancelledIds = await cancelUnderfilledClasses(runTime);
@@ -521,7 +557,7 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
 
     // Backdate scholarship expiry & source class cutoff before auto-cancel
     await Scholarship.updateOne({ _id: schFull._id }, { $set: { expiresAt: new Date(Date.now() - 5000), status: "EXPIRED" } });
-    await Class.updateOne({ _id: sourcePaid._id }, { $set: { enrollmentEnd: new Date(Date.now() - 1000) } });
+    await setClassEnrollmentCutoff(sourcePaid, new Date(Date.now() - 1000));
 
     // Cancel sourcePaid via V4 auto-cancel
     await cancelUnderfilledClasses(new Date());
@@ -613,7 +649,7 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
       enrollmentId: freeRes.body.data._id, workStatus: "PUBLISHED",
       score: 16, maxScoreSnapshot: 20, normalizedScore10: 8, publishedAt: new Date(Date.now() - HOUR),
     });
-    await Class.updateOne({ _id: srcFree._id }, { $set: { enrollmentEnd: new Date(Date.now() - 1000) } });
+    await setClassEnrollmentCutoff(srcFree, new Date(Date.now() - 1000));
     await cancelUnderfilledClasses(new Date());
     const xFree = await request(app).post(`/api/student/enrollments/${freeRes.body.data._id}/transfer`).set(as(stuFree)).send({ targetClassId: tgtFree._id }).expect(200);
     expect((await Enrollment.findById(xFree.body.data.targetEnrollmentId).lean()).enrollmentStatus).toBe("CONFIRMED");
@@ -647,7 +683,7 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
     const { enrollment: enr2 } = await confirmCashEnrollment({ student: contenders[2], cls: src });
     const { enrollment: enr3 } = await confirmCashEnrollment({ student: contenders[3], cls: src });
 
-    await Class.updateOne({ _id: src._id }, { $set: { enrollmentEnd: new Date(Date.now() - 1000) } });
+    await setClassEnrollmentCutoff(src, new Date(Date.now() - 1000));
     await cancelUnderfilledClasses(new Date());
 
     // Scenario 17 & 39: 3 students race for 1 last seat -> 1 wins, 2 get 409 TARGET_CLASS_FULL & keep PENDING_CHOICE
@@ -701,7 +737,7 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
     const { enrollment: enrExp } = await confirmCashEnrollment({ student: expStu, cls: src2 });
     const { enrollment: enrChosenRef } = await confirmCashEnrollment({ student: await makeStudent("cref"), cls: src2 });
     const { enrollment: enrCronRace } = await confirmCashEnrollment({ student: await makeStudent("rcron"), cls: src2 });
-    await Class.updateOne({ _id: src2._id }, { $set: { enrollmentEnd: new Date(Date.now() - 1000) } });
+    await setClassEnrollmentCutoff(src2, new Date(Date.now() - 1000));
     await cancelUnderfilledClasses(new Date());
 
     // Chosen refund -> transfer rejected
@@ -796,7 +832,7 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
     await request(app).delete(`/api/student/family/links/${unlinkedLink._id}`).set(as(stuUnlinked)).expect(200);
 
     // Auto-cancel classA
-    await Class.updateOne({ _id: classA._id }, { $set: { enrollmentEnd: new Date(Date.now() - 1000) } });
+    await setClassEnrollmentCutoff(classA, new Date(Date.now() - 1000));
     await cancelUnderfilledClasses(new Date());
 
     // Scenario 26 & 27: Webhook (idempotent) for stuLate AFTER classA is cancelled -> NO confirm, NO reopen, routes to late refund!
@@ -828,7 +864,7 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
     const enrBId = hop1.body.data.targetEnrollmentId;
 
     // Scenario 28 & 29: Now classB reaches cutoff with < 5 confirmed -> B cancels, student transfers B -> C, then C cancels and auto-expires after 48h!
-    await Class.updateOne({ _id: classB._id }, { $set: { enrollmentEnd: new Date(Date.now() - 1000) } });
+    await setClassEnrollmentCutoff(classB, new Date(Date.now() - 1000));
     await cancelUnderfilledClasses(new Date());
     const enrBAfterCancel = await Enrollment.findById(enrBId).lean();
     expect(enrBAfterCancel.cancellationChoiceStatus).toBe("PENDING_CHOICE");
@@ -838,7 +874,7 @@ describe("Edunity V4 Auto-Cancellation, 48h Transfer & Refund Workflow (Prompt 0
     const enrCId = hop2.body.data.targetEnrollmentId;
     expect(String(hop2.body.data.transferRootEnrollmentId)).toBe(String(enrMixId));
 
-    await Class.updateOne({ _id: classC._id }, { $set: { enrollmentEnd: new Date(Date.now() - 1000) } });
+    await setClassEnrollmentCutoff(classC, new Date(Date.now() - 1000));
     await cancelUnderfilledClasses(new Date());
 
     // Scenario 36: Turn OFF V4_AUTO_CANCEL_48H_ENABLED while enrC & enrUnlinked are still PENDING_CHOICE -> must still settle safely!

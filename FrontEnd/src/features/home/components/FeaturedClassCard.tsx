@@ -21,6 +21,7 @@ interface FeaturedClassCardProps {
   bgImage: string;
   sessionsBadge?: string;
   startDate?: string;
+  enrollmentStart?: string | null;
   schedule?: string;
   seatsLeft?: number;
   capacity?: number;
@@ -40,6 +41,7 @@ export default function FeaturedClassCard({
   discountPrice,
   discountPercent = "-30%",
   bgImage,
+  enrollmentStart,
   sessionsBadge = "45 buổi Live",
   startDate = "20/09/2026",
   schedule = "Thứ 2 & Thứ 5 • 19:30",
@@ -49,6 +51,8 @@ export default function FeaturedClassCard({
   to,
 }: FeaturedClassCardProps) {
   const nearlyFull = seatsLeft <= 3;
+  const enrollmentOpensAt = enrollmentStart ? new Date(enrollmentStart) : null;
+  const opensLater = Boolean(enrollmentOpensAt && enrollmentOpensAt.getTime() > Date.now());
 
   return (
     <div className="bg-white rounded-xl border border-[#D6E5E2] hover:border-[#0D9488] shadow-xs hover:shadow-md transition-all duration-300 p-3 flex flex-col group h-full">
@@ -121,6 +125,12 @@ export default function FeaturedClassCard({
             Còn {seatsLeft}/{capacity} chỗ
           </span>
         </div>
+
+        {opensLater && enrollmentOpensAt && (
+          <div className="text-[10.5px] font-semibold text-amber-700">
+            Sắp mở đăng ký · {enrollmentOpensAt.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5">
           <ClockCircleOutlined className="text-[#0D9488]" />

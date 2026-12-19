@@ -35,12 +35,6 @@ afterAll(async () => {
   await disconnectDB();
 });
 
-test("the OTP demo cannot be enabled on the ordinary test database", () => {
-  const { enableLocalOtpDemo } = require("../src/services/smsService");
-  jest.replaceProperty(process, "env", { ...process.env, NODE_ENV: "development" });
-  expect(enableLocalOtpDemo).toThrow("isolated demo database");
-});
-
 test("a parent with payment permission can only read a linked child's canonical scholarship balance and usage history", async () => {
   const { admin, student } = await seedActorsAndCatalog();
   const parent = await account("PARENT", "Parent");
@@ -111,70 +105,7 @@ async function grant(admin, parent, studentId, linkId) {
   await decideAuthority(admin, linkId, { verified: true, reviewVersion, identityChecked: true }).expect(200);
 }
 
-test("local OTP sandbox allows Admin to approve a submitted test dossier without granting refund authority", async () => {
-  const { admin, student } = await seedActorsAndCatalog();
-  const parent = await account("PARENT", "Parent");
-  const linkId = await link(parent, student);
-  const url = parentPath(student.id);
-  const alias = "Phụ huynh Nguyễn Minh Anh";
-  const fullName = "Nguyễn Thu Hà";
-  const adminUsers = "/admin/users?role=PARENT";
-  await User.updateOne({ _id: parent.id }, {
-    $set: { "parentProfile.displayName": alias }, $unset: { "parentProfile.fullName": "" },
-  });
-  expect((await read(admin, adminUsers)).items).toContainEqual(expect.objectContaining({ id: parent.id, fullName: alias }));
-
-  const env = jest.replaceProperty(process, "env", { ...process.env, NODE_ENV: "development", FAMILY_OTP_MODE: "sandbox" });
-  try {
-    expect((await read(parent, url)).otpSandbox).toBe(false);
-    await FamilyLink.updateOne({ _id: linkId }, { $set: { otpSandboxEnabled: true } });
-    expect(await read(parent, url)).toMatchObject({ otpSandbox: true, defaultName: null, declaration: { fullName: null, phone: null } });
-    const drafted = await draft(parent, student.id, {
-      fullName, phone: "0987654321", frontKey: await photo(parent, "front"), backKey: await photo(parent, "back"),
-    });
-    expect(drafted.contactIssue).toBeNull();
-    await api(parent, "post", url + "/otp").set("Host", "edunity.example").expect(403);
-    const otp = data(await api(parent, "post", url + "/otp").expect(200));
-    expect(otp.demoCode).toMatch(/^\d{6}$/);
-    expect(otp.phoneMasked).toContain("4321");
-    const wrong = otp.demoCode === "000000" ? "000001" : "000000";
-    await api(parent, "post", url + "/submit", { revision: (await read(parent, url)).revision, code: wrong }).expect(400);
-    expect((await read(admin, adminUsers)).items).toContainEqual(expect.objectContaining({ id: parent.id, fullName: alias }));
-    const unsubmitted = await read(admin, adminPath(linkId));
-    expect(unsubmitted.approvalIssue).toBeTruthy();
-    await decideAuthority(admin, linkId, { verified: true, reviewVersion: unsubmitted.reviewVersion, identityChecked: true }).expect(409);
-    const result = data(await api(parent, "post", url + "/submit", {
-      revision: (await read(parent, url)).revision, code: otp.demoCode,
-    }).expect(200));
-    expect(result).toMatchObject({ stage: "PENDING_REVIEW", defaultName: fullName, financialVerified: false });
-    expect((await read(admin, adminUsers)).items).toContainEqual(expect.objectContaining({ id: parent.id, fullName }));
-    const detail = await read(admin, adminPath(linkId));
-    expect(detail).toMatchObject({ stage: "PENDING_REVIEW", sandbox: true, approvalIssue: null,
-      source: { label: null }, evidence: { FRONT: true, BACK: true } });
-    expect(detail.rows.every(({ result: comparison }) => comparison === "MISSING")).toBe(true);
-    expect(detail.demoCode).toBeUndefined();
-    const review = { decision: "APPROVE", reviewVersion: detail.reviewVersion };
-    await api(admin, "put", adminPath(linkId) + "/decision", review).expect(409);
-    const approve = () => api(admin, "put", adminPath(linkId) + "/decision", { ...review, identityChecked: true });
-    expect(data(await approve().expect(200))).toMatchObject({ decision: "APPROVE", financialVerified: false });
-    await approve().expect(200);
-    expect(await AuditLog.countDocuments({ targetId: linkId, action: "FAMILY_REFUND_SANDBOX_APPROVED" })).toBe(1);
-    expect(await read(admin, adminPath(linkId))).toMatchObject({ stage: "SANDBOX_APPROVED", approvalIssue: null,
-      decision: { identityChecked: true } });
-    expect(await read(parent, url)).toMatchObject({ stage: "SANDBOX_APPROVED", financialVerified: false });
-    expect((await read(admin, "/admin/family/links")).items).toContainEqual(expect.objectContaining({
-      id: linkId, verificationStage: "SANDBOX_APPROVED", financialVerified: false,
-    }));
-    expect(await require("../src/services/familyLinkService").findAuthority(student.id)).toBeNull();
-    expect(await RefundCase.countDocuments()).toBe(0);
-  } finally {
-    env.restore();
-  }
-  expect(await read(parent, url)).toMatchObject({ stage: "REVERIFY", otpSandbox: false, financialVerified: false });
-  expect(await require("../src/services/familyLinkService").findAuthority(student.id)).toBeNull();
-});
-
-async function paidClass(actors, { names = "Lớp đổi lịch", minimumEnrollment = null, paid = 240000, subsidy = 120000 } = {}) {
+async function paidClass(actors, { names = "Lớp đổi lịch", minimumEnrollment = null, firstSessionDays = 3, paid = 240000, subsidy = 120000 } = {}) {
   const { teacher, student, course, category, subject } = actors;
   // Keep the class-opening fixture away from the Vietnam midnight boundary.
   const now = new Date().setUTCHours(2, 0, 0, 0);
@@ -184,7 +115,10 @@ async function paidClass(actors, { names = "Lớp đổi lịch", minimumEnrollm
     status: "OPEN", classType: "PAID", price: paid + subsidy, capacity: 10, enrolledCount: 1, minimumEnrollment, teacherId: teacher.id,
     teacherName: "Test", enrollmentStart: date(-1), enrollmentEnd: date(2), startDate: date(3), endDate: date(8) });
   const lesson = (days) => ({ classId: cls.id, className: cls.className, teacherId: teacher.id, title: `Buổi ${days}`, startDatetime: date(days), endDatetime: date(days, 1) });
-  const [first, second] = await Session.create([lesson(3), lesson(5)]);
+  if (minimumEnrollment == null) {
+    await Class.collection.updateOne({ _id: cls._id }, { $unset: { minimumEnrollment: "" } });
+  }
+  const [first, second] = await Session.create([lesson(firstSessionDays), lesson(5)]);
   const enrollment = await Enrollment.create({ classId: cls.id, courseId: course.id, teacherId: teacher.id, studentId: student.id,
     enrollmentStatus: "CONFIRMED", paymentSource: subsidy ? "MIXED" : "DIRECT_PAYMENT", tuitionAmount: paid + subsidy,
     amountPaidViaPayment: paid, amountPaidViaScholarship: subsidy });
@@ -249,10 +183,10 @@ test("parent registration, single-use QR and PIN, rate limit, cancellation, reje
 test("opening-date refund waits for linkage and authority, keeps attendance access, then submits exactly one actual cash case", async () => {
   const actors = await seedActorsAndCatalog();
   const { admin, student, teacher } = actors;
-  const { cls, enrollment, payment } = await paidClass(actors, { minimumEnrollment: 2 });
+  const { cls, enrollment, payment } = await paidClass(actors, { minimumEnrollment: 2, firstSessionDays: 1.5 });
   await attachOriginalAccount(payment, await Transaction.findOne({ relatedPaymentId: payment.id }));
   const parent = await account("PARENT", "Parent");
-  const plan = data(await api(teacher, "post", `/teacher/classes/${cls.id}/enrollment-plan`, { action: "RESCHEDULE", delayDays: 2, reason: "Thiếu sĩ số" }).expect(200)).plan;
+  const plan = data(await api(teacher, "post", `/teacher/classes/${cls.id}/enrollment-plan`, { action: "RESCHEDULE", proposedStartDate: new Date(cls.startDate.getTime() + 2 * day).toISOString().slice(0, 10), reason: "Thiếu sĩ số" }).expect(200)).plan;
   await api(admin, "post", `/admin/classes/${cls.id}/enrollment-plan/${plan._id}/review`, { decision: "APPROVE" }).expect(200);
   const consent = await ClassScheduleConsent.findOne({ enrollmentId: enrollment.id });
   const response = await api(student, "post", `/student/schedule-confirmations/${consent.id}/respond`, { version: 1, decision: "DECLINED" }).expect(200);
@@ -455,12 +389,12 @@ test("the task list keeps every pending request and changes its action when Admi
 test("a revised opening date reopens the same moved session for a fresh decision without reusing the stale request", async () => {
   const actors = await seedActorsAndCatalog();
   const { student, teacher, admin } = actors;
-  const { cls, second, enrollment } = await paidClass(actors, { minimumEnrollment: 2 });
+  const { cls, second, enrollment } = await paidClass(actors, { minimumEnrollment: 2, firstSessionDays: 1.5 });
   const parent = await account("PARENT", "Parent");
   await grant(admin, parent, student.id, await link(parent, student));
   const event = await moveSession(actors, second, 6);
   const old = data(await sessionDecline(student, event).expect(200)).refundRequest;
-  const plan = data(await api(teacher, "post", `/teacher/classes/${cls.id}/enrollment-plan`, { action: "RESCHEDULE", delayDays: 2, reason: "Dời khai giảng" }).expect(200)).plan;
+  const plan = data(await api(teacher, "post", `/teacher/classes/${cls.id}/enrollment-plan`, { action: "RESCHEDULE", proposedStartDate: new Date(cls.startDate.getTime() + 2 * day).toISOString().slice(0, 10), reason: "Dời khai giảng" }).expect(200)).plan;
   await api(admin, "post", `/admin/classes/${cls.id}/enrollment-plan/${plan._id}/review`, { decision: "APPROVE" }).expect(200);
   await api(parent, "post", `/parent/schedule-refunds/${old.id}/decision`, { decision: "APPROVED" }).expect(409);
   const [change] = data(await api(student, "get", "/student/reschedule-requests").expect(200));

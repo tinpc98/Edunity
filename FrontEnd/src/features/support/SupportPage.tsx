@@ -133,7 +133,7 @@ const FAQ_DATA: FaqItem[] = [
     category: "TEACHER",
     categoryLabel: "Giáo viên",
     question: "Làm thế nào để đăng ký trở thành giáo viên trên Edunity?",
-    answer: "Truy cập đường dẫn /register/teacher để bắt đầu quy trình đăng ký. Bạn cần điền thông tin cá nhân, kinh nghiệm sư phạm, chuyên môn giảng dạy và tải lên hồ sơ minh chứng (bằng tốt nghiệp đại học, chứng chỉ sư phạm hoặc giải thưởng chuyên môn).",
+    answer: "Truy cập đường dẫn /register/teacher để bắt đầu quy trình đăng ký. Bạn cần điền thông tin cá nhân, kinh nghiệm sư phạm, chuyên môn giảng dạy và tải lên bằng tốt nghiệp làm minh chứng bắt buộc về trình độ học vấn. Chứng chỉ sư phạm hoặc giải thưởng chuyên môn là tài liệu bổ sung; thẻ sinh viên không thay thế bằng tốt nghiệp.",
   },
   {
     id: "faq-tch-2",

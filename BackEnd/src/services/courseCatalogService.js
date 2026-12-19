@@ -353,6 +353,9 @@ const adminListSubjects = async (scope) => {
 
 const getSubject = async (subjectId, { admin = false } = {}) => {
   const subject = await getSubjectOrThrow(subjectId);
+  if (!admin && subject.status !== "ACTIVE") {
+    throw new AppError("Subject not found", "SUBJECT_NOT_FOUND", 404);
+  }
   const filter = admin ? { status: "ACTIVE", ...NOT_DELETED } : await getPublicCourseFilter();
   const courses = await Course.find({ ...filter, subjectId: subject._id })
     .select("title slug level gradeLevel")
@@ -609,6 +612,7 @@ const getPublicCourseFilter = async () => ({
   status: "ACTIVE",
   ...NOT_DELETED,
   categoryId: { $in: await Category.distinct("_id", { status: "ACTIVE", ...NOT_DELETED }) },
+  subjectId: { $in: await Subject.distinct("_id", { status: "ACTIVE", ...NOT_DELETED }) },
 });
 
 const searchCourses = async (query, paging) => {
@@ -622,7 +626,7 @@ const searchCourses = async (query, paging) => {
     if (query[field]) {
       if (!mongoose.isValidObjectId(query[field])) throw validationError(`${field} is invalid`);
       if (field === "categoryId") filter.$and = [{ categoryId: query.categoryId }];
-      else filter[field] = query[field];
+      else filter.subjectId = { $in: filter.subjectId.$in, $eq: query.subjectId };
     }
   }
   if (query.gradeLevel) {

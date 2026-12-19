@@ -337,6 +337,13 @@ const createPaymentLink = async ({
       if (!response || typeof response !== "object") {
         throw new Error("Empty or invalid response from payOS provider");
       }
+      if (Number(response.orderCode) !== orderCode) {
+        throw new AppError(
+          `PayOS returned a different order code for channel ${resolvedChannel}`,
+          "PAYOS_ORDER_CODE_MISMATCH",
+          502
+        );
+      }
 
       const resolvedExpiredAt =
         typeof response.expiredAt === "number" && response.expiredAt > 0
@@ -348,8 +355,8 @@ const createPaymentLink = async ({
         channelKey: resolvedChannel,
         provider: "PAYOS",
         gateway: "PAYOS",
-        orderCode: Number.isSafeInteger(response.orderCode) ? response.orderCode : orderCode,
-        paymentLinkId: response.paymentLinkId || `plink_${resolvedChannel.toLowerCase()}_${orderCode}`,
+        orderCode,
+        paymentLinkId: response.paymentLinkId || null,
         qrCode: typeof response.qrCode === "string" ? response.qrCode : null,
         checkoutUrl: response.checkoutUrl || null,
         expiredAt: resolvedExpiredAt,
@@ -367,6 +374,19 @@ const createPaymentLink = async ({
     } catch (err) {
       if (err instanceof AppError) {
         throw err;
+      }
+
+      const providerCode = Number(err?.code ?? err?.error?.code);
+      if (providerCode === 231) {
+        const conflict = new AppError(
+          `PayOS already has orderCode ${orderCode}; verify its provider record before retrying`,
+          "PAYOS_ORDER_CODE_CONFLICT",
+          409,
+          { providerCode, providerStatus: Number(err?.status) || null }
+        );
+        conflict.providerCode = providerCode;
+        conflict.providerStatus = Number(err?.status) || null;
+        throw conflict;
       }
 
       const isTimeout =
@@ -507,6 +527,14 @@ const getPaymentLinkInfo = async (channelKey, orderCodeOrLinkId) => {
   try {
     return await client.paymentRequests.get(orderCodeOrLinkId);
   } catch (err) {
+    if (Number(err?.status) === 404) {
+      throw new AppError(
+        `PayOS has no payment request for the requested provider identifier`,
+        "PAYOS_ORDER_NOT_FOUND",
+        404,
+        { providerStatus: 404 }
+      );
+    }
     throw new AppError(
       `Unable to query payment link from provider [${resolvedChannel}]: ${redactSafeMessage(err)}`,
       "PAYOS_PROVIDER_ERROR",

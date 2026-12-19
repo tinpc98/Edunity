@@ -162,6 +162,11 @@ exports.restoreClass = handle((req) => adminClasses.restoreClass(req.user.id, re
 
 // Smart Classroom Lifecycle & Presence (TIN-05D)
 exports.getSessionLiveStatus = handle((req) => presenceService.getSessionLiveStatus(req.user, req.params.id));
+const classroomAssessments = require("../services/classroomAssessmentService");
+exports.getClassroomAssessment = handle((req) => classroomAssessments.getClassroomAssessment(req.user, req.params.id));
+exports.announceClassroomAssessment = handle((req) =>
+  classroomAssessments.announceClassroomAssessment(req.user, req.params.id, body(req).assessmentId)
+);
 exports.connectSessionPresence = handle((req) =>
   presenceService.verifyAndRecordClientPresence({
     sessionId: req.params.id,

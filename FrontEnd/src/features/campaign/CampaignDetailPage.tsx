@@ -185,6 +185,7 @@ export default function PublicCampaignDetailPage() {
   const isPolling = Boolean(canPollPublicStatus && !isClientTimerZero && effectiveUiState === "PENDING");
 
   const hasNotifiedSuccessRef = useRef(false);
+  const donationIdempotencyRef = useRef<{ fingerprint: string; key: string; storageKey: string } | null>(null);
 
   // Only refresh campaign fundedAmount from Backend AFTER webhook confirms COMPLETED
   useEffect(() => {
@@ -194,6 +195,14 @@ export default function PublicCampaignDetailPage() {
     ) {
       if (effectiveUiState === "COMPLETED" && !hasNotifiedSuccessRef.current) {
         hasNotifiedSuccessRef.current = true;
+        if (donationIdempotencyRef.current) {
+          try {
+            sessionStorage.removeItem(donationIdempotencyRef.current.storageKey);
+          } catch {
+            // Storage can be unavailable in private browser contexts.
+          }
+        }
+        donationIdempotencyRef.current = null;
         setCompletedDonation(activeDonation as any);
         setIsModalOpen(false);
         setIsThankYouModalOpen(true);
@@ -213,13 +222,38 @@ export default function PublicCampaignDetailPage() {
       if (!Number.isFinite(contributionAmount) || contributionAmount < MIN_DONATION_AMOUNT) {
         throw new Error(`Vui lòng nhập số tiền tài trợ hợp lệ (tối thiểu ${MIN_DONATION_AMOUNT.toLocaleString("vi-VN")} VNĐ).`);
       }
+      const fingerprint = JSON.stringify({
+        campaignId,
+        userId: user?.userId || null,
+        amount: Math.round(contributionAmount),
+        isAnonymous,
+      });
+      const existingKey = donationIdempotencyRef.current;
+      const storageKey = `edunity:donation-intent:${fingerprint}`;
+      let idempotencyKey = existingKey?.fingerprint === fingerprint ? existingKey.key : null;
+      if (!idempotencyKey) {
+        try {
+          idempotencyKey = sessionStorage.getItem(storageKey);
+        } catch {
+          idempotencyKey = null;
+        }
+        if (!idempotencyKey) {
+          idempotencyKey = crypto.randomUUID();
+          try {
+            sessionStorage.setItem(storageKey, idempotencyKey);
+          } catch {
+            // The in-memory key still coalesces retries for this mounted page.
+          }
+        }
+      }
+      donationIdempotencyRef.current = { fingerprint, key: idempotencyKey, storageKey };
       return sponsorContributionService.createContribution(campaignId, {
         amount: Math.round(contributionAmount),
         isAnonymous,
         displayName: isAnonymous ? null : donorDisplayName.trim() || null,
         message: donorMessage.trim() || null,
         allowBankNameDisplay: !isAnonymous && allowBankNameDisplay,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey,
       });
     },
     onSuccess: (data) => {

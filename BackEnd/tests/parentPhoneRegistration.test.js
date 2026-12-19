@@ -406,6 +406,8 @@ test("a student without a school grade can register, sign in, and enroll in an e
     classType: "FREE",
     price: 0,
     capacity: 10,
+    enrollmentStart: new Date(Date.now() - 24 * 60 * 60 * 1000),
+    enrollmentEnd: new Date(Date.now() + 24 * 60 * 60 * 1000),
     status: "OPEN",
   });
 

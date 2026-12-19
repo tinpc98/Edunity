@@ -5,7 +5,7 @@ const { toPublic } = require("../utils/publicView");
 const { escapeRegex } = require("../utils/http");
 const { getPublicCourseFilter } = require("./courseCatalogService");
 const recommendation = require("./classRecommendationService");
-const { getBatchSeatMetrics } = require("../utils/classEnrollmentPolicy");
+const { getBatchSeatMetrics, hasEnrollmentPolicy, enrollmentCutoff, policyFor } = require("../utils/classEnrollmentPolicy");
 
 // Class chua duoc Admin duyet (DRAFT, PENDING_APPROVAL, REJECTED) khong duoc hien thi cong khai
 const PUBLIC_CLASS_STATUSES = ["OPEN", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
@@ -16,17 +16,31 @@ const MAX_SEARCH_LENGTH = 100;
 const asList = (value) => [].concat(value).join(",").split(",").filter(Boolean);
 
 // Public view of a Teacher: fields live in the embedded teacherProfile; review notes stay private
-const toPublicTeacher = (teacher) => {
+const toPublicTeacher = (teacher, reputation = null, completedClassCount = null) => {
   const profile = teacher.teacherProfile || {};
+  const teaching = profile.teachingProfile || {};
   return {
     id: teacher._id.toString(),
     fullName: profile.fullName,
     avatarUrl: profile.avatarUrl || null,
     biography: profile.biography,
     qualificationSummary: profile.qualificationSummary,
-    ratingAverage: profile.ratingAverage || 0,
-    ratingCount: profile.ratingCount || 0
+    isVerified: profile.verificationStatus === "VERIFIED",
+    experienceYears: Number.isFinite(teaching.yearsOfExperience) ? teaching.yearsOfExperience : null,
+    subjects: Array.isArray(teaching.subjects) ? teaching.subjects : [],
+    gradeLevels: Array.isArray(teaching.gradeLevels) ? teaching.gradeLevels : [],
+    completedClassCount,
+    ratingAverage: reputation ? Math.round(reputation.ratingAverage * 100) / 100 : (profile.ratingAverage || 0),
+    ratingCount: reputation ? reputation.ratingCount : (profile.ratingCount || 0),
   };
+};
+
+const teacherReputationFor = async (teacherIds) => {
+  try {
+    return { available: true, stats: await recommendation.getTeacherRatingStats(teacherIds) };
+  } catch {
+    return { available: false, stats: new Map() };
+  }
 };
 
 class CatalogService {
@@ -198,7 +212,7 @@ class CatalogService {
 
     // P2-01D: Home ordering. Eligibility and scoring run on every match first, then the page is cut.
     if (filters.sort === "recommended") {
-      const ranked = await recommendation.rankEligibleClasses(query);
+      const ranked = await recommendation.rankEligibleClasses(query, new Date(), { includeUpcomingEnrollment: true });
       return {
         items: ranked.slice(skip, skip + safePageSize).map(recommendation.toPublicRanked),
         total: ranked.length,
@@ -210,13 +224,22 @@ class CatalogService {
 
     const items = await Class.find(query).sort(sort).skip(skip).limit(safePageSize).lean();
     const total = await Class.countDocuments(query);
-    const metricsMap = await getBatchSeatMetrics(Enrollment, items);
+    const [metricsMap, reputation] = await Promise.all([
+      getBatchSeatMetrics(Enrollment, items),
+      teacherReputationFor(items.map((cls) => cls.teacherId)),
+    ]);
 
     return {
-      items: items.map((cls) => ({
-        ...toPublic(cls),
-        ...(metricsMap.get(String(cls._id)) || {}),
-      })),
+      items: items.map((cls) => {
+        const teacherRating = reputation.stats.get(String(cls.teacherId)) || { ratingAverage: 0, ratingCount: 0 };
+        return {
+          ...toPublic(cls),
+          ...(metricsMap.get(String(cls._id)) || {}),
+          teacherRatingAverage: reputation.available ? Math.round(teacherRating.ratingAverage * 100) / 100 : null,
+          teacherRatingCount: reputation.available ? teacherRating.ratingCount : null,
+          teacherRatingAvailable: reputation.available,
+        };
+      }),
       total,
       page: safePage,
       pageSize: safePageSize,
@@ -232,15 +255,29 @@ class CatalogService {
     const cls = await Class.findOne({ _id: classId, status: { $in: PUBLIC_CLASS_STATUSES }, ...NOT_DELETED }).lean();
     if (!cls) throw new AppError("Class not found", "CLASS_NOT_FOUND", 404);
 
-    const [teacher, metricsMap] = await Promise.all([
+    const plannedSessionFilter = { classId: cls._id, status: { $in: ["SCHEDULED", "WAITING"] }, lifecycleState: { $ne: "RESCHEDULED" } };
+    const [teacher, metricsMap, reputation, firstSession, lastSession] = await Promise.all([
       User.findById(cls.teacherId).select("teacherProfile").lean(),
       getBatchSeatMetrics(Enrollment, [cls]),
+      teacherReputationFor([cls.teacherId]),
+      Session.findOne(plannedSessionFilter).sort({ startDatetime: 1 }).select("startDatetime").lean(),
+      Session.findOne(plannedSessionFilter).sort({ endDatetime: -1 }).select("endDatetime").lean(),
     ]);
     const metrics = metricsMap.get(String(cls._id)) || {};
+    const teacherRating = reputation.stats.get(String(cls.teacherId)) || { ratingAverage: 0, ratingCount: 0 };
+    const actualKickoff = firstSession?.startDatetime;
     return {
       ...toPublic(cls),
+      ...(actualKickoff && { startDate: actualKickoff }),
+      ...(lastSession?.endDatetime && { endDate: lastSession.endDatetime }),
+      ...(actualKickoff && (hasEnrollmentPolicy(cls) || cls.enrollmentPolicyVersion === "V4") && {
+        enrollmentEnd: enrollmentCutoff(actualKickoff, policyFor(cls)),
+      }),
       ...metrics,
-      teacher: teacher ? toPublicTeacher(teacher) : null
+      teacherRatingAverage: reputation.available ? Math.round(teacherRating.ratingAverage * 100) / 100 : null,
+      teacherRatingCount: reputation.available ? teacherRating.ratingCount : null,
+      teacherRatingAvailable: reputation.available,
+      teacher: teacher ? toPublicTeacher(teacher, reputation.available ? teacherRating : null) : null
     };
   }
 
@@ -275,9 +312,15 @@ class CatalogService {
     const teacher = await User.findOne({ _id: teacherId, role: "TEACHER", status: "ACTIVE", "teacherProfile.verificationStatus": "VERIFIED", ...NOT_DELETED }).select("teacherProfile").lean();
     if (!teacher) throw new AppError("Teacher not found", "TEACHER_NOT_FOUND", 404);
 
-    const classes = await Class.find({ teacherId, status: "OPEN", ...NOT_DELETED }).lean();
+    const [classes, completedClassCount, reputation] = await Promise.all([
+      Class.find({ teacherId, status: "OPEN", ...NOT_DELETED }).lean(),
+      Class.countDocuments({ teacherId, status: "COMPLETED", ...NOT_DELETED }),
+      teacherReputationFor([teacher._id]),
+    ]);
+    const teacherStats = reputation.stats.get(String(teacher._id)) || { ratingAverage: 0, ratingCount: 0 };
     return {
-      ...toPublicTeacher(teacher),
+      ...toPublicTeacher(teacher, reputation.available ? teacherStats : null, completedClassCount),
+      ratingAvailable: reputation.available,
       classes: classes.map(toPublic)
     };
   }

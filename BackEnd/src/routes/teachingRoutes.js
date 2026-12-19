@@ -56,6 +56,7 @@ router.get("/sessions/:id/learning-content", privateLearning, learningRoles, con
 router.patch("/teacher/sessions/:id", teacher, controller.updateSession);
 router.delete("/teacher/sessions/:id", teacher, controller.deleteSession);
 router.post("/teacher/sessions/:id/start", teacher, controller.startSession);
+router.post("/teacher/sessions/:id/classroom-assessment", privateLearning, teacher, controller.announceClassroomAssessment);
 router.post("/teacher/sessions/:id/end", teacher, controller.endSession);
 router.get("/teacher/sessions/:id/end-preview", teacher, controller.previewEndSession);
 router.get("/admin/session-early-ends", admin, controller.listEarlySessionEnds);
@@ -74,6 +75,7 @@ router.post("/admin/attendance-corrections/:attendanceId/:requestId/review", adm
 // Student / Teacher — join the embedded classroom & live presence tracking (TIN-05D)
 router.post("/sessions/:id/join", classroomMember, controller.joinSession);
 router.get("/sessions/:id/live-status", anyAuthenticatedRole, controller.getSessionLiveStatus);
+router.get("/sessions/:id/classroom-assessment", privateLearning, classroomMember, controller.getClassroomAssessment);
 router.post("/sessions/:id/presence/connect", classroomMember, controller.connectSessionPresence);
 router.post("/sessions/:id/presence/heartbeat", classroomMember, controller.heartbeatSessionPresence);
 router.post("/sessions/:id/presence/leave", classroomMember, controller.leaveSessionPresence);

@@ -50,6 +50,12 @@ export default function ClassCard({ item }: ClassCardProps) {
     ratingAverage,
     ratingCount,
   } = item;
+  const displayedRatingAverage = item.teacherRatingAvailable === false
+    ? null
+    : item.teacherRatingAverage ?? ratingAverage;
+  const displayedRatingCount = item.teacherRatingAvailable === false
+    ? null
+    : item.teacherRatingCount ?? ratingCount;
 
   const isFree = classType === "FREE";
   const nearlyFull = seatsLeft > 0 && seatsLeft <= 3;
@@ -121,9 +127,9 @@ export default function ClassCard({ item }: ClassCardProps) {
           </div>
 
           <div className="flex items-center gap-1 text-xs font-semibold text-slate-500 shrink-0">
-            <StarFilled className="text-amber-400 text-xs" />
-            <span>{ratingAverage.toFixed(1)}</span>
-            <span className="text-[10px] text-slate-400">({ratingCount})</span>
+            {displayedRatingCount === null ? <span className="text-[10px] text-amber-700">Đánh giá chưa khả dụng</span> : displayedRatingCount === 0
+              ? <span className="text-[10px] text-slate-400">Chưa có đánh giá</span>
+              : <><StarFilled className="text-amber-400 text-xs" /><span>{displayedRatingAverage!.toFixed(1)}</span><span className="text-[10px] text-slate-400">({displayedRatingCount})</span></>}
           </div>
         </div>
 
@@ -178,6 +184,11 @@ export default function ClassCard({ item }: ClassCardProps) {
               </span>
             )}
           </div>
+          {studentStatus.code === "NOT_OPEN_YET" && item.enrollmentStart && (
+            <div className="text-[10px] font-semibold text-amber-700">
+              Mở đăng ký: {new Date(item.enrollmentStart).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+            </div>
+          )}
           {item.enrollmentEnd && (
             <div className="text-[10px] text-slate-500">
               Hạn đăng ký: {new Date(item.enrollmentEnd).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}

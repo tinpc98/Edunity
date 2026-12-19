@@ -5,7 +5,7 @@ import { sessionService, type BusySession } from '../../../../services/session.s
 import type { ScheduleEntry } from '../../../../types/class';
 import { classScheduleTime, hasInvalidSlot, MAX_CLASS_SESSIONS, MIN_CLASS_PRICE, parsePrice, planSessions, type PlannedSession } from '../../../../utils/classForm';
 
-export const CLASS_FORM_DEFAULTS = { classType: 'PAID', capacity: 20, minimumEnrollment: 3, price: MIN_CLASS_PRICE, sessionCount: 12 };
+export const CLASS_FORM_DEFAULTS = { classType: 'PAID', capacity: 20, minimumEnrollment: 5, price: MIN_CLASS_PRICE, sessionCount: 12 };
 
 export interface PlanConflict {
   session: PlannedSession;
@@ -80,7 +80,6 @@ export const classFormPayload = (form: FormInstance, schedule: ScheduleEntry[], 
     description: values.description || undefined,
     price: values.classType === 'FREE' ? 0 : parsePrice(values.price),
     capacity: Number(values.capacity || 20),
-    minimumEnrollment: values.minimumEnrollment ?? undefined,
     enrollmentStart: values.enrollmentStart ? classScheduleTime(values.enrollmentStart, '00:00').toISOString() : null,
     enrollmentEnd: values.enrollmentEnd ? classScheduleTime(values.enrollmentEnd, '00:00').endOf('day').toISOString() : null,
     startDate: values.startDate ? classScheduleTime(values.startDate, '00:00').toISOString() : null,

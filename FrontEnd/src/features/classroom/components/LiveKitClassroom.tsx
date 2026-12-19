@@ -8,6 +8,7 @@ import "@livekit/components-styles";
 import { useState } from "react";
 import { DisconnectReason } from "livekit-client";
 import ClassroomHeader from "./ClassroomHeader";
+import ClassroomLearningWorkspace from "./ClassroomLearningWorkspace";
 import type { ClassroomRole } from "../../../types/session";
 import type { SessionControl } from "./ClassroomHeader";
 
@@ -16,6 +17,10 @@ interface LiveKitClassroomProps {
   token: string;
   sessionTitle: string;
   className?: string;
+  sessionId: string;
+  classId?: string;
+  teacherId?: string;
+  teacherMode: boolean;
   role: ClassroomRole;
   startDatetime?: string;
   initialVideoEnabled: boolean;
@@ -34,11 +39,17 @@ interface LiveKitClassroomProps {
   onConnected?: () => void;
   /** The room was closed server-side (Teacher ended the Session): refresh the live status */
   onRoomClosed?: () => void;
+  onAssessmentAttemptChange?: (active: boolean) => void;
+  onClassroomSubmitted?: () => void;
 }
 
 function ClassroomInner({
   sessionTitle,
   className,
+  sessionId,
+  classId,
+  teacherId,
+  teacherMode,
   role,
   startDatetime,
   onOpenAttendance,
@@ -46,10 +57,14 @@ function ClassroomInner({
   onEndSession,
   isEndingSession,
   sessionControl,
+  connectionError,
+  onReconnect,
+  onAssessmentAttemptChange,
+  onClassroomSubmitted,
 }: Omit<
   LiveKitClassroomProps,
-  "serverUrl" | "token" | "initialVideoEnabled" | "initialAudioEnabled" | "onReconnect" | "onConnected" | "onRoomClosed"
->) {
+  | "serverUrl" | "token" | "initialVideoEnabled" | "initialAudioEnabled" | "onConnected" | "onRoomClosed"
+> & { connectionError?: string | null }) {
   const participants = useParticipants();
 
   return (
@@ -66,8 +81,26 @@ function ClassroomInner({
         isEndingSession={isEndingSession}
         sessionControl={sessionControl}
       />
-      <div className="flex-1 overflow-hidden relative">
-        <VideoConference />
+      {connectionError && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-950 px-4 py-2 text-sm text-amber-100">
+          <span>LiveKit đã ngắt kết nối: {connectionError}</span>
+          <div className="flex gap-2">
+            {onReconnect && <button type="button" className="rounded border border-amber-200/50 px-2 py-1" onClick={onReconnect}>Thử kết nối lại</button>}
+            <button type="button" className="rounded border border-slate-300/50 px-2 py-1" onClick={onLeaveRoom}>Rời phòng</button>
+          </div>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <ClassroomLearningWorkspace
+          sessionId={sessionId}
+          classId={classId}
+          teacherId={teacherId}
+          teacherMode={teacherMode}
+          classroomRole={role}
+          renderTeaching={<VideoConference />}
+          onAttemptActiveChange={onAssessmentAttemptChange}
+          onClassroomSubmitted={onClassroomSubmitted}
+        />
         <RoomAudioRenderer />
       </div>
     </div>
@@ -95,42 +128,6 @@ export default function LiveKitClassroom(props: LiveKitClassroomProps) {
   // A failed or dropped LiveKit connection used to call onLeaveRoom and silently send the user back to the schedule.
   // Only a disconnect the user asked for leaves; anything else shows the reason with a retry.
   const [connectionError, setConnectionError] = useState<string | null>(null);
-  const canRetry = Boolean(props.onReconnect);
-
-  if (connectionError) {
-    return (
-      <div className="flex-1 flex h-screen w-screen items-center justify-center bg-slate-950 p-6">
-        <div className="max-w-md w-full rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-center space-y-4">
-          <h2 className="text-lg font-bold text-white">Không thể kết nối phòng học</h2>
-          <p className="text-sm text-slate-300 break-words">{connectionError}</p>
-          {!canRetry && (
-            <p className="text-xs text-slate-400">Đã thử kết nối lại nhiều lần. Vui lòng rời phòng và vào lại sau.</p>
-          )}
-          <div className="flex gap-3 justify-center">
-            {canRetry && (
-              <button
-                type="button"
-                className="rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-300"
-                onClick={() => {
-                  setConnectionError(null);
-                  props.onReconnect?.();
-                }}
-              >
-                Thử kết nối lại
-              </button>
-            )}
-            <button
-              type="button"
-              className="rounded-xl border border-slate-600 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-800"
-              onClick={props.onLeaveRoom}
-            >
-              Rời phòng
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <LiveKitRoom
@@ -158,6 +155,10 @@ export default function LiveKitClassroom(props: LiveKitClassroomProps) {
       <ClassroomInner
         sessionTitle={props.sessionTitle}
         className={props.className}
+        sessionId={props.sessionId}
+        classId={props.classId}
+        teacherId={props.teacherId}
+        teacherMode={props.teacherMode}
         role={props.role}
         startDatetime={props.startDatetime}
         onOpenAttendance={props.onOpenAttendance}
@@ -165,6 +166,13 @@ export default function LiveKitClassroom(props: LiveKitClassroomProps) {
         onEndSession={props.onEndSession}
         isEndingSession={props.isEndingSession}
         sessionControl={props.sessionControl}
+        connectionError={connectionError}
+        onReconnect={props.onReconnect ? () => {
+          setConnectionError(null);
+          props.onReconnect?.();
+        } : undefined}
+        onAssessmentAttemptChange={props.onAssessmentAttemptChange}
+        onClassroomSubmitted={props.onClassroomSubmitted}
       />
     </LiveKitRoom>
   );

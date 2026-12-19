@@ -14,6 +14,10 @@ const {
   getBatchSeatMetrics,
   resolveClassPolicyVersion,
   isV4Class,
+  isFixedMinimumEnrollmentClass,
+  hasEnrollmentPolicy,
+  enrollmentCutoff,
+  policyFor,
 } = require("../utils/classEnrollmentPolicy");
 
 const NOT_DELETED = { isDeleted: { $ne: true }, isDemo: { $ne: true } };
@@ -89,6 +93,9 @@ const getClassForReview = async (classId) => {
   const enrollmentPolicy = await require("./classEnrollmentService").describeEnrollmentPolicy(cls, sessions);
   return {
     ...cls,
+    ...(enrollmentPolicy?.firstSessionAt && { startDate: enrollmentPolicy.firstSessionAt }),
+    ...(enrollmentPolicy?.lastSessionAt && { endDate: enrollmentPolicy.lastSessionAt }),
+    ...(enrollmentPolicy?.cutoff && { enrollmentEnd: enrollmentPolicy.cutoff }),
     ...(enrollmentPolicy && {
       confirmedCount: enrollmentPolicy.confirmedCount,
       reservedCount: enrollmentPolicy.reservedCount,
@@ -496,22 +503,48 @@ const getEnrollmentMonitoring = async (query = {}, paging = { page: 1, pageSize:
     .lean();
 
   const metricsMap = await getBatchSeatMetrics(Enrollment, allMonitoredDocs, now);
+  const sessionRows = await Session.find({
+    classId: { $in: allMonitoredDocs.map(({ _id }) => _id) },
+    status: { $in: ["SCHEDULED", "WAITING"] },
+    lifecycleState: { $ne: "RESCHEDULED" },
+  }).select("classId startDatetime endDatetime").sort({ startDatetime: 1 }).lean();
+  const sessionsByClass = new Map();
+  for (const session of sessionRows) {
+    const key = String(session.classId);
+    const entry = sessionsByClass.get(key) || { first: null, last: null };
+    if (!entry.first || session.startDatetime < entry.first.startDatetime) entry.first = session;
+    if (!entry.last || session.endDatetime > entry.last.endDatetime) entry.last = session;
+    sessionsByClass.set(key, entry);
+  }
   const enrichedAll = allMonitoredDocs.map((cls) => {
     const metrics = metricsMap.get(String(cls._id));
+    const planned = sessionsByClass.get(String(cls._id));
+    const firstSessionAt = planned?.first?.startDatetime;
+    const enrollmentEnd = cls.status === "OPEN" && firstSessionAt && (hasEnrollmentPolicy(cls) || isV4Class(cls))
+      ? enrollmentCutoff(firstSessionAt, policyFor(cls))
+      : cls.enrollmentEnd;
+    const underfilledAtCutoff = Boolean(
+      cls.status === "OPEN" && enrollmentEnd && new Date(enrollmentEnd) <= now && metrics?.minimumEnrollment != null &&
+      metrics.confirmedCount < metrics.minimumEnrollment
+    );
     const isClosingSoon = Boolean(
-      cls.status === "OPEN" && cls.enrollmentEnd && new Date(cls.enrollmentEnd) > now && new Date(cls.enrollmentEnd) <= soonCutoff
+      cls.status === "OPEN" && enrollmentEnd && new Date(enrollmentEnd) > now && new Date(enrollmentEnd) <= soonCutoff
     );
     const isAtRisk = Boolean(
       cls.status === "OPEN" &&
         metrics &&
         metrics.minimumEnrollment != null &&
         metrics.confirmedCount < metrics.minimumEnrollment &&
-        cls.enrollmentEnd &&
-        new Date(cls.enrollmentEnd) <= soonCutoff
+        enrollmentEnd &&
+        new Date(enrollmentEnd) <= soonCutoff
     );
     return {
       ...cls,
+      ...(firstSessionAt && { startDate: firstSessionAt }),
+      ...(planned?.last?.endDatetime && { endDate: planned.last.endDatetime }),
+      ...(enrollmentEnd && { enrollmentEnd }),
       ...metrics,
+      underfilledAtCutoff,
       isClosingSoon,
       isAtRisk,
     };
@@ -529,7 +562,7 @@ const getEnrollmentMonitoring = async (query = {}, paging = { page: 1, pageSize:
       (item) => item.status === "CANCELLED" && item.enrollmentCancellation?.reason === "LOW_ENROLLMENT"
     ).length,
     v4OpenCount: openClasses.filter((item) => isV4Class(item)).length,
-    v4UnderfilledPastCutoffCount: openClasses.filter((item) => isV4Class(item) && item.underfilledAtCutoff).length,
+    v4UnderfilledPastCutoffCount: openClasses.filter((item) => isFixedMinimumEnrollmentClass(item) && item.underfilledAtCutoff).length,
   };
 
   const teacherMap = new Map();

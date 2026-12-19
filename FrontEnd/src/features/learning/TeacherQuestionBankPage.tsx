@@ -40,6 +40,7 @@ import {
   DIFFICULTY_COLORS,
   DIFFICULTY_LABELS,
   QUESTION_TYPE_LABELS,
+  assessmentApi,
   formatAnswerOptionText,
   questionBankApi,
   questionBankKeys,
@@ -426,13 +427,43 @@ export function QuestionBankPickerModal({
   classGradeLevel?: GradeLevel | null;
   classSubjectName?: string | null;
   onClose: () => void;
-  onConfirm: (items: Array<{ questionId: string; points: number }>) => void;
+  onConfirm: (items: Array<{ questionId: string; points: number }>, autoDistributePoints: boolean) => void;
   loading?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [difficulty, setDifficulty] = useState<string>("ALL");
   const [questionType, setQuestionType] = useState<string>("ALL");
+  const [mode, setMode] = useState<"QUICK" | "MANUAL">("MANUAL");
+  const [quickCounts, setQuickCounts] = useState({ EASY: 0, MEDIUM: 0, HARD: 0 });
   const [selectedMap, setSelectedMap] = useState<Record<string, number>>({});
+  const [selectedQuestions, setSelectedQuestions] = useState<Record<string, BankQuestionItem>>({});
+  const [quickSelectionPending, setQuickSelectionPending] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
+
+  const quickCountsQuery = useQuery({
+    queryKey: [...questionBankKeys, "quick-counts", assessmentId, search.trim(), questionType],
+    queryFn: async () => {
+      const [easy, medium, hard] = await Promise.all((["EASY", "MEDIUM", "HARD"] as const).map((level) =>
+        questionBankApi.list({
+          assessmentId,
+          search: search.trim() || undefined,
+          questionType: questionType === "ALL" ? undefined : questionType,
+          difficulty: level,
+          archived: "false",
+          page: 1,
+          pageSize: 1,
+        })
+      ));
+      return { EASY: easy.total, MEDIUM: medium.total, HARD: hard.total };
+    },
+    enabled: open && Boolean(assessmentId) && mode === "QUICK",
+  });
+
+  const assessmentDetailQuery = useQuery({
+    queryKey: [...questionBankKeys, "picker-assessment", assessmentId],
+    queryFn: () => assessmentApi.getAssessmentDetail(assessmentId),
+    enabled: open && Boolean(assessmentId) && mode === "QUICK",
+  });
 
   const query = useQuery({
     queryKey: [...questionBankKeys, "picker", assessmentId, search, difficulty, questionType],
@@ -450,6 +481,8 @@ export function QuestionBankPickerModal({
 
   const selectedIds = Object.keys(selectedMap);
   const items = query.data?.items ?? [];
+  const requestedQuickCount = quickCounts.EASY + quickCounts.MEDIUM + quickCounts.HARD;
+  const existingQuestionCount = assessmentDetailQuery.data?.questionCount ?? 0;
   const lockedGrade = query.data?.lockedScope?.gradeLevel ?? classGradeLevel ?? null;
   const lockedSubjectName = query.data?.lockedScope?.subjectName ?? classSubjectName ?? null;
   const missingClassification = open && !query.isPending && (!lockedGrade || !lockedSubjectName);
@@ -461,6 +494,98 @@ export function QuestionBankPickerModal({
       else delete next[q.id];
       return next;
     });
+    setSelectedQuestions((prev) => {
+      const next = { ...prev };
+      if (checked) next[q.id] = q;
+      else delete next[q.id];
+      return next;
+    });
+  };
+
+  const pickRandomForDifficulty = async (
+    level: QuestionDifficulty,
+    count: number
+  ): Promise<{ questions: BankQuestionItem[]; shortage?: number }> => {
+    if (count < 1) return { questions: [] };
+    const pageSize = 100;
+    const first = await questionBankApi.list({
+      assessmentId,
+      search: search.trim() || undefined,
+      questionType: questionType === "ALL" ? undefined : questionType,
+      difficulty: level,
+      archived: "false",
+      page: 1,
+      pageSize,
+    });
+    if (first.total < count) return { questions: [], shortage: first.total };
+
+    // Reservoir sampling selects uniformly across all pages without loading the whole bank at once.
+    const sample: BankQuestionItem[] = [];
+    const seenIds = new Set<string>();
+    let seen = 0;
+    const consumePage = (pageItems: BankQuestionItem[]) => {
+      for (const item of pageItems) {
+        if (seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        seen += 1;
+        if (sample.length < count) sample.push(item);
+        else {
+          const swap = Math.floor(Math.random() * seen);
+          if (swap < count) sample[swap] = item;
+        }
+      }
+    };
+    consumePage(first.items);
+    const pageCount = Math.ceil(first.total / pageSize);
+    for (let page = 2; page <= pageCount; page += 1) {
+      const result = await questionBankApi.list({
+        assessmentId,
+        search: search.trim() || undefined,
+        questionType: questionType === "ALL" ? undefined : questionType,
+        difficulty: level,
+        archived: "false",
+        page,
+        pageSize,
+      });
+      consumePage(result.items);
+    }
+    if (sample.length < count) return { questions: [], shortage: seenIds.size };
+    return { questions: sample };
+  };
+
+  const chooseQuickQuestions = async () => {
+    if (requestedQuickCount < 1) {
+      setQuickError("Nhập số câu cần chọn cho ít nhất một mức độ.");
+      return;
+    }
+    if (existingQuestionCount + requestedQuickCount > 1000) {
+      setQuickError("Đề có thể có tối đa 1.000 câu để phân bổ chính xác trên thang điểm 10.");
+      return;
+    }
+    setQuickSelectionPending(true);
+    setQuickError(null);
+    try {
+      const [easy, medium, hard] = await Promise.all([
+        pickRandomForDifficulty("EASY", quickCounts.EASY),
+        pickRandomForDifficulty("MEDIUM", quickCounts.MEDIUM),
+        pickRandomForDifficulty("HARD", quickCounts.HARD),
+      ]);
+      const shortage: string[] = [];
+      if (easy.shortage !== undefined) shortage.push(`Dễ: cần ${quickCounts.EASY}, còn ${easy.shortage}`);
+      if (medium.shortage !== undefined) shortage.push(`Trung bình: cần ${quickCounts.MEDIUM}, còn ${medium.shortage}`);
+      if (hard.shortage !== undefined) shortage.push(`Khó: cần ${quickCounts.HARD}, còn ${hard.shortage}`);
+      if (shortage.length) {
+        setQuickError(`Ngân hàng chưa đủ câu hỏi — ${shortage.join("; ")}.`);
+        return;
+      }
+      const chosen = [...easy.questions, ...medium.questions, ...hard.questions];
+      setSelectedMap(Object.fromEntries(chosen.map((item) => [item.id, item.suggestedPoints])));
+      setSelectedQuestions(Object.fromEntries(chosen.map((item) => [item.id, item])));
+    } catch (error) {
+      setQuickError(getFriendlyErrorMessage(error, "Không thể chọn câu hỏi ngẫu nhiên từ ngân hàng."));
+    } finally {
+      setQuickSelectionPending(false);
+    }
   };
 
   return (
@@ -468,6 +593,8 @@ export function QuestionBankPickerModal({
       open={open}
       onCancel={() => {
         setSelectedMap({});
+        setSelectedQuestions({});
+        setQuickError(null);
         onClose();
       }}
       title={`Thêm từ ngân hàng câu hỏi (đã chọn: ${selectedIds.length})`}
@@ -479,14 +606,83 @@ export function QuestionBankPickerModal({
         className: "bg-teal-700 border-none",
       }}
       onOk={() => {
-        onConfirm(selectedIds.map((id) => ({ questionId: id, points: selectedMap[id] })));
+        onConfirm(selectedIds.map((id) => ({ questionId: id, points: selectedMap[id] })), mode === "QUICK");
         setSelectedMap({});
+        setSelectedQuestions({});
       }}
       width={860}
       zIndex={1150}
       destroyOnHidden
     >
       <div className="space-y-3">
+        <Radio.Group
+          value={mode}
+          onChange={(event) => {
+            setMode(event.target.value);
+            setSelectedMap({});
+            setSelectedQuestions({});
+            if (event.target.value === "QUICK") setDifficulty("ALL");
+            setQuickError(null);
+          }}
+          optionType="button"
+          buttonStyle="solid"
+          options={[
+            { value: "QUICK", label: "Chọn nhanh" },
+            { value: "MANUAL", label: "Chọn thủ công" },
+          ]}
+        />
+        {mode === "QUICK" && (
+          <Card size="small" className="border-teal-200 bg-teal-50/50">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {(["EASY", "MEDIUM", "HARD"] as const).map((level) => (
+                <label key={level} className="flex items-center justify-between gap-2 text-sm font-medium text-slate-700">
+                  {DIFFICULTY_LABELS[level]}
+                  <InputNumber
+                    min={0}
+                    max={1000}
+                    precision={0}
+                    value={quickCounts[level]}
+                    onChange={(value) => setQuickCounts((prev) => ({ ...prev, [level]: Number(value || 0) }))}
+                    aria-label={`Số câu ${DIFFICULTY_LABELS[level]}`}
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span>
+                Tổng cần chọn: <strong>{requestedQuickCount}</strong> câu
+                {quickCountsQuery.isPending ? " · Đang kiểm tra ngân hàng…" : ` · Có thể dùng: Dễ ${quickCountsQuery.data?.EASY ?? 0}, Trung bình ${quickCountsQuery.data?.MEDIUM ?? 0}, Khó ${quickCountsQuery.data?.HARD ?? 0}`}
+              </span>
+              <Button size="small" type="primary" className="bg-teal-700" loading={quickSelectionPending} onClick={() => void chooseQuickQuestions()}>
+                Chọn ngẫu nhiên
+              </Button>
+            </div>
+            {quickError && <Alert className="mt-3" type="warning" showIcon title={quickError} />}
+            {existingQuestionCount + requestedQuickCount > 1000 && (
+              <Alert className="mt-3" type="warning" showIcon title="Đề có thể có tối đa 1.000 câu để phân bổ chính xác trên thang điểm 10." />
+            )}
+          </Card>
+        )}
+        {selectedIds.length > 0 && (
+          <section className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+              <strong>Đang xem trước {selectedIds.length} câu đã chọn</strong>
+              {mode === "QUICK" && <Button size="small" onClick={() => void chooseQuickQuestions()}>Chọn lại ngẫu nhiên</Button>}
+            </div>
+            <ol className="mb-0 max-h-40 space-y-1 overflow-auto pl-5 text-xs text-slate-700">
+              {selectedIds.map((id) => (
+                <li key={id}>
+                  {selectedQuestions[id] && (
+                    <Tag className="!mr-1" color={DIFFICULTY_COLORS[selectedQuestions[id].difficulty]}>
+                      {DIFFICULTY_LABELS[selectedQuestions[id].difficulty]}
+                    </Tag>
+                  )}
+                  {selectedQuestions[id]?.prompt || id}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         {lockedGrade && lockedSubjectName ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5">
             <div className="flex items-center gap-2 text-xs text-teal-900">
@@ -517,17 +713,19 @@ export function QuestionBankPickerModal({
             className="flex-1 min-w-[200px]"
             allowClear
           />
-          <Select
-            value={difficulty}
-            onChange={setDifficulty}
-            style={{ width: 150 }}
-            options={[
-              { value: "ALL", label: "Mọi độ khó" },
-              { value: "EASY", label: "Dễ" },
-              { value: "MEDIUM", label: "Trung bình" },
-              { value: "HARD", label: "Khó" },
-            ]}
-          />
+          {mode === "MANUAL" && (
+            <Select
+              value={difficulty}
+              onChange={setDifficulty}
+              style={{ width: 150 }}
+              options={[
+                { value: "ALL", label: "Mọi độ khó" },
+                { value: "EASY", label: "Dễ" },
+                { value: "MEDIUM", label: "Trung bình" },
+                { value: "HARD", label: "Khó" },
+              ]}
+            />
+          )}
           <Select
             value={questionType}
             onChange={setQuestionType}
@@ -564,7 +762,7 @@ export function QuestionBankPickerModal({
                     checked ? "border-teal-400 bg-teal-50/50" : "border-slate-200 bg-white"
                   }`}
                 >
-                  <Checkbox checked={checked} onChange={(e) => toggleItem(q, e.target.checked)} className="mt-0.5" />
+                  <Checkbox disabled={mode === "QUICK"} checked={checked} onChange={(e) => toggleItem(q, e.target.checked)} className="mt-0.5" />
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Tag className="!m-0" color={DIFFICULTY_COLORS[q.difficulty]}>
@@ -580,7 +778,7 @@ export function QuestionBankPickerModal({
                       </div>
                     )}
                   </div>
-                  {checked && (
+                  {checked && mode === "MANUAL" && (
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="text-xs text-slate-600">Điểm:</span>
                       <InputNumber

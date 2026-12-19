@@ -50,6 +50,7 @@ export interface ClassEnrollmentPolicy {
   minimumEnrollment: number;
   enrollmentPolicyVersion?: EnrollmentPolicyVersion;
   isV4Policy?: boolean;
+  fixedMinimumPolicy?: boolean;
   autoCancelEnabled?: boolean;
   confirmedCount: number;
   reservedCount?: number;
@@ -59,8 +60,10 @@ export interface ClassEnrollmentPolicy {
   underfilledAtCutoff?: boolean;
   cutoff?: string | null;
   firstSessionAt?: string | null;
+  lastSessionAt?: string | null;
   canChoosePlan: boolean;
   canReschedule?: boolean;
+  canReviewPlan?: boolean;
   canContinue?: boolean;
   canCancelUnderfilled?: boolean;
   missingCount?: number;
@@ -79,7 +82,7 @@ export interface ClassEnrollmentPolicy {
     refundSelectedCount: number;
     expiredAutoRefundCount: number;
   } | null;
-  policy?: { cutoffHours: number; responseHours: number; maxDelayDays: number; maxReschedules: number };
+  policy?: { cutoffHours: number; responseHours: number; maxReschedules: number };
 }
 
 export interface PolicyTypeLimits {
@@ -162,8 +165,9 @@ export interface ApiClass {
   ratingAverage?: number;
   ratingCount?: number;
   /** Only on Home ranking responses (sort=recommended, /classes/recommended): the teacher's valid-review stats */
-  teacherRatingAverage?: number;
-  teacherRatingCount?: number;
+  teacherRatingAverage?: number | null;
+  teacherRatingCount?: number | null;
+  teacherRatingAvailable?: boolean;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
   reviewNote?: string | null;
@@ -236,8 +240,9 @@ export interface ClassModel {
   schedule: ScheduleEntry[];
   ratingAverage: number;
   ratingCount: number;
-  teacherRatingAverage?: number;
-  teacherRatingCount?: number;
+  teacherRatingAverage?: number | null;
+  teacherRatingCount?: number | null;
+  teacherRatingAvailable?: boolean;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
   reviewNote?: string | null;

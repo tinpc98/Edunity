@@ -13,6 +13,7 @@ const { LANGUAGE_CATEGORY_SLUG } = require("../utils/gradeLevel");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const TEACHER_DOCUMENT_TYPES = ["IDENTITY", "QUALIFICATION"];
+const QUALIFICATION_EVIDENCE_TYPES = ["GRADUATION_DIPLOMA", "PROFESSIONAL_CERTIFICATE"];
 const VERIFICATION_STATUSES = ["UNVERIFIED", "PENDING", "VERIFIED", "REJECTED"];
 const FILE_SIDES = ["FRONT", "BACK", "SINGLE"];
 const dossierDocuments = { applicationId: null, documentType: { $in: TEACHER_DOCUMENT_TYPES } };
@@ -224,7 +225,22 @@ const parseDocuments = (documents) => {
         }
         const side = file.side || "SINGLE";
         if (!FILE_SIDES.includes(side)) throw validationError(`documents[${index}]: side is invalid`);
-        return { side, storageKey: file.storageKey, mimeType: file.mimeType };
+        const qualificationEvidenceType = file.qualificationEvidenceType ?? null;
+        if (document.documentType === "IDENTITY" && qualificationEvidenceType !== null) {
+          throw validationError(`documents[${index}]: qualificationEvidenceType is only valid for QUALIFICATION files`);
+        }
+        if (document.documentType === "QUALIFICATION" && qualificationEvidenceType !== null &&
+            !QUALIFICATION_EVIDENCE_TYPES.includes(qualificationEvidenceType)) {
+          throw validationError(
+            `documents[${index}]: qualificationEvidenceType must be GRADUATION_DIPLOMA or PROFESSIONAL_CERTIFICATE`
+          );
+        }
+        return {
+          side,
+          storageKey: file.storageKey,
+          mimeType: file.mimeType,
+          ...(qualificationEvidenceType ? { qualificationEvidenceType } : {}),
+        };
       }),
     };
   });
@@ -242,6 +258,12 @@ const parseDocuments = (documents) => {
   // FR-TEA-02 + FR-TEA-03: both identity verification and qualification are required
   const missing = TEACHER_DOCUMENT_TYPES.filter((type) => !parsed.some((document) => document.documentType === type));
   if (missing.length) throw validationError("Missing required documents", { missing });
+  const hasGraduationDiploma = parsed
+    .filter((document) => document.documentType === "QUALIFICATION")
+    .some((document) => document.files.some((file) => file.qualificationEvidenceType === "GRADUATION_DIPLOMA"));
+  if (!hasGraduationDiploma) {
+    throw validationError("A graduation diploma is required as proof of education. Student cards and certificates do not replace it.");
+  }
   return parsed;
 };
 

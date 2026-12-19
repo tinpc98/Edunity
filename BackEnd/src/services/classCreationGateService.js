@@ -181,6 +181,7 @@ const assertVerificationCurrent = ({ teacher, now = new Date() }) => {
 };
 
 const CHECK_LABELS = {
+  ENROLLMENT_START_DATE: "NgÃ y má»Ÿ tuyá»ƒn sinh",
   TEACHER_VERIFICATION: "Xác minh giáo viên",
   COURSE: "Khóa học chuẩn",
   CLASS_INFORMATION: "Thông tin và ngày học",

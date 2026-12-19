@@ -146,8 +146,9 @@ export interface ClassDiscoveryItem {
   timeOfDay: TimeOfDay;
   ratingAverage: number;
   ratingCount: number;
-  teacherRatingAverage?: number;
-  teacherRatingCount?: number;
+  teacherRatingAverage?: number | null;
+  teacherRatingCount?: number | null;
+  teacherRatingAvailable?: boolean;
   totalSessions?: number;
   description?: string;
 }

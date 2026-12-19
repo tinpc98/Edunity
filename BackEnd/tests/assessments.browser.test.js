@@ -166,24 +166,22 @@ browserSuite("Prompt 07 Full-Stack in Chrome with isolated Express and MongoDB R
     try {
       // 1. Teacher creates assessment and adds MCQ + True/False + Short Answer questions
       const tPage = await loginAs(teacherCtx, teacher.email);
-      await tPage.goto(`${base}/teacher/classes/${cls._id}`);
-      await tPage.getByRole("tab", { name: /Buổi học/ }).click();
-      const workspace = tPage.locator(`#workspace-${lesson.id}`);
-      await workspace.getByRole("tab", { name: "Kiểm tra" }).click();
-      await workspace.getByRole("button", { name: /Tạo bài kiểm tra$/i }).click();
+      await tPage.goto(`${base}/teacher/classes/${cls._id}/sessions/${lesson.id}`);
+      await tPage.getByRole("tab", { name: "Kiểm tra", exact: true }).click();
+      await tPage.getByRole("button", { name: /Tạo bài kiểm tra$/i }).click();
 
       const editorDialog = tPage.getByRole("dialog", { name: /Tạo bài kiểm tra mới/i });
       await editorDialog.getByLabel(/Tiêu đề bài kiểm tra/i).fill("Kiểm tra giữa chương Chrome");
-      await editorDialog.getByRole("button", { name: /Tạo đề kiểm tra/i }).click();
+      await editorDialog.getByRole("button", { name: "Tiếp tục", exact: true }).click();
 
-      // Question Manager modal opens automatically after creating draft
-      const qManager = tPage.getByRole("dialog", { name: /Quản lý câu hỏi/i });
+      // The current editor keeps question management inside the setup dialog.
+      const qManager = tPage.getByRole("dialog", { name: /Thiết lập đề kiểm tra/i });
       await ui(qManager).toBeVisible({ timeout: 15_000 });
 
-      // Add Q1: SINGLE_CHOICE (6 pts)
-      await qManager.getByRole("button", { name: /Thêm câu hỏi/i }).click();
+      // Add Q1: SINGLE_CHOICE (3 pts)
+      await qManager.getByRole("button", { name: /Thêm thủ công/i }).click();
       let qModal = tPage.getByRole("dialog", { name: /Thêm câu hỏi mới/i });
-      await qModal.getByLabel(/Điểm tối đa của câu/i).fill("6");
+      await qModal.getByLabel(/Điểm tối đa của câu/i).fill("3");
       await qModal.getByLabel(/Nội dung câu hỏi/i).fill("3 + 5 bằng bao nhiêu?");
       await qModal.getByLabel(/Phương án A/i).fill("7");
       await qModal.getByLabel(/Phương án B/i).fill("8");
@@ -191,31 +189,28 @@ browserSuite("Prompt 07 Full-Stack in Chrome with isolated Express and MongoDB R
       await qModal.getByRole("button", { name: /Lưu câu hỏi/i }).click();
       await ui(qManager.getByText("3 + 5 bằng bao nhiêu?")).toBeVisible({ timeout: 10_000 });
 
-      // Add Q2: TRUE_FALSE (4 pts)
-      await qManager.getByRole("button", { name: /Thêm câu hỏi/i }).click();
+      // Add Q2: TRUE_FALSE (3 pts)
+      await qManager.getByRole("button", { name: /Thêm thủ công/i }).click();
       qModal = tPage.getByRole("dialog", { name: /Thêm câu hỏi mới/i });
       await qModal.getByLabel(/Dạng câu hỏi/i).click();
       await tPage.locator(".ant-select-item-option").filter({ hasText: "Đúng / Sai" }).click();
-      await qModal.getByLabel(/Điểm tối đa của câu/i).fill("4");
+      await qModal.getByLabel(/Điểm tối đa của câu/i).fill("3");
       await qModal.getByLabel(/Nội dung câu hỏi/i).fill("Số 10 chia hết cho 2.");
       await qModal.getByRole("button", { name: /Lưu câu hỏi/i }).click();
       await ui(qManager.getByText("Số 10 chia hết cho 2.")).toBeVisible({ timeout: 10_000 });
 
-      // Add Q3: SHORT_ANSWER (10 pts)
-      await qManager.getByRole("button", { name: /Thêm câu hỏi/i }).click();
+      // Add Q3: SHORT_ANSWER (4 pts; total assessment score remains 10)
+      await qManager.getByRole("button", { name: /Thêm thủ công/i }).click();
       qModal = tPage.getByRole("dialog", { name: /Thêm câu hỏi mới/i });
       await qModal.getByLabel(/Dạng câu hỏi/i).click();
       await tPage.locator(".ant-select-item-option").filter({ hasText: "Trả lời ngắn / Tự luận" }).click();
-      await qModal.getByLabel(/Điểm tối đa của câu/i).fill("10");
+      await qModal.getByLabel(/Điểm tối đa của câu/i).fill("4");
       await qModal.getByLabel(/Nội dung câu hỏi/i).fill("Nêu tính chất giao hoán của phép cộng.");
       await qModal.getByRole("button", { name: /Lưu câu hỏi/i }).click();
       await ui(qManager.getByText("Nêu tính chất giao hoán của phép cộng.")).toBeVisible({ timeout: 10_000 });
 
-      // Close question manager and publish assessment
-      await qManager.getByRole("button", { name: "Đóng", exact: true }).last().click();
-      await tPage.getByRole("button", { name: /Công bố đề/i }).click();
-      await tPage.locator(".ant-popover").getByRole("button", { name: "Công bố", exact: true }).click();
-      await ui(tPage.getByText("Đã công bố").first()).toBeVisible({ timeout: 10_000 });
+      await qManager.getByRole("button", { name: /Công bố đề/i }).click();
+      await ui(tPage.getByText("Đã công bố đề kiểm tra cho học viên.")).toBeVisible({ timeout: 10_000 });
       expect(await Assessment.countDocuments({ classId: cls._id, sessionId: lesson._id, title: "Kiểm tra giữa chương Chrome" })).toBe(1);
       await tPage.getByRole("tablist").first().getByRole("tab", { name: "Kiểm tra", exact: true }).click();
       await ui(tPage.getByText("Kiểm tra giữa chương Chrome", { exact: true }).filter({ visible: true })).toBeVisible();
@@ -224,10 +219,9 @@ browserSuite("Prompt 07 Full-Stack in Chrome with isolated Express and MongoDB R
       const sPage = await loginAs(studentCtx, student.email);
       await sPage.goto(`${base}/student/assessments`);
       await ui(sPage.getByText("Kiểm tra giữa chương Chrome")).toBeVisible({ timeout: 15_000 });
-      await sPage.goto(`${base}/student/classes/${cls._id}?sessionId=${lesson.id}`);
-      const studentLesson = sPage.getByRole("dialog");
-      await studentLesson.getByRole("tab", { name: "Kiểm tra" }).click();
-      await studentLesson.getByRole("button", { name: /Bắt đầu làm bài/i }).click();
+      await sPage.getByRole("button", { name: /Bắt đầu làm bài/i }).click();
+      const examRules = sPage.getByRole("dialog", { name: /Quy định kiểm tra/i });
+      await examRules.getByRole("button", { name: /Bắt đầu làm bài/i }).click();
 
       let taker = sPage.getByRole("dialog", { name: /Kiểm tra giữa chương Chrome/i });
       await ui(taker).toBeVisible({ timeout: 15_000 });
@@ -237,12 +231,14 @@ browserSuite("Prompt 07 Full-Stack in Chrome with isolated Express and MongoDB R
       await taker.getByRole("button", { name: /Câu tiếp/i }).click();
       await taker.getByLabel(/Trả lời câu 3/i).fill("a + b = b + a với mọi số thực.");
       await taker.getByRole("button", { name: /Lưu nháp/i }).click();
-      await ui(taker.getByText(/Đã lưu lúc/i)).toBeVisible({ timeout: 10_000 });
+      await ui(taker.getByText(/Đã lưu/i)).toBeVisible({ timeout: 10_000 });
 
       // Reload page to verify recovery without losing answers
       await sPage.goto(`${base}/student/assessments`);
       await ui(sPage.getByRole("button", { name: /Tiếp tục làm bài/i })).toBeVisible({ timeout: 15_000 });
       await sPage.getByRole("button", { name: /Tiếp tục làm bài/i }).click();
+      const resumeRules = sPage.getByRole("dialog", { name: /Quy định kiểm tra/i });
+      await resumeRules.getByRole("button", { name: /Tiếp tục làm bài \(Toàn màn hình\)/i }).click();
       taker = sPage.getByRole("dialog", { name: /Kiểm tra giữa chương Chrome/i });
       await ui(taker.getByText("Đã trả lời: 3/3 câu")).toBeVisible({ timeout: 10_000 });
 
@@ -250,33 +246,33 @@ browserSuite("Prompt 07 Full-Stack in Chrome with isolated Express and MongoDB R
       await sPage.getByRole("button", { name: /Nộp bài ngay/i }).click();
       await ui(sPage.getByText(/đang chờ giáo viên chấm/i)).toBeVisible({ timeout: 15_000 });
 
-      // 3. Teacher grades the Short Answer (6/10 => total 16/20 => 8/10) and publishes
+      // 3. Teacher grades the Short Answer (2/4; total 8/10) and publishes
       await tPage.reload();
       await tPage.getByRole("tab", { name: "Kiểm tra" }).click();
       await tPage.getByRole("button", { name: /Chấm bài & Kết quả/i }).click();
       const gradeDialog = tPage.getByRole("dialog", { name: /Chấm bài & Kết quả/i });
       await ui(gradeDialog).toBeVisible({ timeout: 15_000 });
       await gradeDialog.getByRole("button", { name: "Chấm bài", exact: true }).click();
-      await gradeDialog.getByLabel(/Điểm câu 3/i).fill("6");
+      await gradeDialog.getByLabel(/Điểm câu 3/i).fill("2");
       await gradeDialog.getByLabel(/Nhận xét chung/i).fill("Làm bài chắc chắn, trình bày tốt.");
       await gradeDialog.getByRole("button", { name: /Lưu & Công bố điểm/i }).click();
-      await ui(gradeDialog.getByText(/16\/20/i)).toBeVisible({ timeout: 15_000 });
+      await ui(gradeDialog.getByText(/8\/10/i)).toBeVisible({ timeout: 15_000 });
 
-      // 4. Student sees published score 16/20 (Thang 10: 8)
+      // 4. Student sees published score 8/10
       await sPage.goto(`${base}/student/assessments`);
-      await ui(sPage.getByText(/16\/20/i)).toBeVisible({ timeout: 15_000 });
+      await ui(sPage.getByText(/8\/10/i)).toBeVisible({ timeout: 15_000 });
 
       // 5. Parent sees published score & feedback on Child Progress Page
       const pPage = await loginAs(parentCtx, parent.email);
       await pPage.goto(`${base}/parent/children/${student._id}/progress`);
       await ui(pPage.getByText("Kiểm tra giữa chương Chrome")).toBeVisible({ timeout: 15_000 });
-      await ui(pPage.getByText(/16\/20/i)).toBeVisible({ timeout: 10_000 });
+      await ui(pPage.getByText(/8\/10/i).first()).toBeVisible({ timeout: 10_000 });
       await ui(pPage.getByText("Làm bài chắc chắn, trình bày tốt.")).toBeVisible({ timeout: 10_000 });
       await pPage.getByText("Đề cương và nội dung buổi học", { exact: true }).click();
       await pPage.getByRole("button", { name: "Buổi 1: Ôn tập", exact: true }).click();
       const parentLesson = pPage.getByRole("dialog", { name: "Buổi 1: Ôn tập" });
       await parentLesson.getByRole("tab", { name: "Kiểm tra" }).click();
-      await ui(parentLesson.getByText(/16\/20/i)).toBeVisible();
+      await ui(parentLesson.getByText(/8\/10/i).first()).toBeVisible();
 
       // 6. Revoke FamilyLink -> Parent immediately loses access on reload
       await FamilyLink.updateOne({ parentId: parent._id, studentId: student._id }, { $set: { status: "REMOVED" } });

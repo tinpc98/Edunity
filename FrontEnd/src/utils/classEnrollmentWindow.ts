@@ -40,7 +40,7 @@ export function getEnrollmentBlock(item: RegistrationWindow, now: number): strin
   if (item.status === "IN_PROGRESS") return "Đã khai giảng";
   if (item.status !== "OPEN") return "Đã đóng tuyển sinh";
   if (item.v4EnrollmentBlocked) return "Chưa mở nhận đăng ký";
-  if (item.enrollmentStart && now < Date.parse(item.enrollmentStart)) return "Chưa mở đăng ký";
+  if (item.enrollmentStart && now < Date.parse(item.enrollmentStart)) return "Sắp mở đăng ký";
   if (enrollmentEnded(item, now)) return item.enrollmentPolicyVersion === "V4" ? "Đã đóng tuyển sinh" : "Đã hết hạn đăng ký";
   if (item.isFull) return item.enrollmentPolicyVersion === "V4" ? "Đã hết chỗ" : "Đã đủ chỗ";
   return null;
@@ -67,7 +67,7 @@ export function describeStudentEnrollmentStatus(
     return { code: "CLOSED", label: "Đã đóng tuyển sinh", color: "default", canEnroll: false };
   }
   if (item.enrollmentStart && now < Date.parse(item.enrollmentStart)) {
-    return { code: "NOT_OPEN_YET", label: "Chưa mở đăng ký", color: "gold", canEnroll: false };
+    return { code: "NOT_OPEN_YET", label: "Sắp mở đăng ký", color: "gold", canEnroll: false };
   }
   if (enrollmentEnded(item, now)) {
     return { code: "CLOSED", label: item.enrollmentPolicyVersion === "V4" ? "Đã đóng tuyển sinh" : "Đã hết hạn đăng ký", color: "default", canEnroll: false };

@@ -171,6 +171,239 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
     await disconnectDB();
   });
 
+  test("FIX 21: announced classroom assessment enforces session scope and monitors progress without answer values", async () => {
+    const f = await seedAssessmentFixture();
+    await Enrollment.create({
+      classId: f.cls._id,
+      courseId: f.course._id,
+      teacherId: f.teacher._id,
+      studentId: f.student2._id,
+      paymentSource: "FREE",
+      enrollmentStatus: "CONFIRMED",
+      confirmedAt: new Date(),
+    });
+    await Session.updateOne({ _id: f.session._id }, { $set: { status: "IN_PROGRESS", roomState: "LIVE" } });
+
+    const create = await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assessments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Kiểm tra live buổi 1",
+        assessmentType: "UNIT_QUIZ",
+        sessionId: String(f.session._id),
+        curriculumUnitId: String(f.unit._id),
+        openAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        closeAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+        durationMinutes: 30,
+        maxAttempts: 1,
+      });
+    expect(create.status).toBe(201);
+    const assessmentId = create.body.data.id;
+    const question = await request(app)
+      .post(`/api/teacher/assessments/${assessmentId}/questions`)
+      .set(auth(f.teacher))
+      .send({
+        questionType: "SINGLE_CHOICE",
+        prompt: "1 + 1 = ?",
+        points: 10,
+        options: [{ key: "A", text: "2" }, { key: "B", text: "3" }],
+        correctAnswerKey: "A",
+      });
+    expect(question.status).toBe(201);
+    const published = await request(app)
+      .post(`/api/teacher/assessments/${assessmentId}/publish`)
+      .set(auth(f.teacher))
+      .send({ action: "PUBLISH" });
+    expect(published.status).toBe(200);
+
+    const wrongSession = await Session.create({
+      classId: f.cls._id,
+      className: f.cls.className,
+      teacherId: f.teacher._id,
+      title: "Buổi khác",
+      startDatetime: new Date(Date.now() + 2 * 24 * 3600_000),
+      endDatetime: new Date(Date.now() + 2 * 24 * 3600_000 + 60 * 60_000),
+      status: "IN_PROGRESS",
+      roomState: "LIVE",
+    });
+    const wrongScope = await request(app)
+      .post(`/api/teacher/sessions/${wrongSession._id}/classroom-assessment`)
+      .set(auth(f.teacher))
+      .send({ assessmentId });
+    expect(wrongScope.status).toBe(409);
+    expect(wrongScope.body.code).toBe("ASSESSMENT_NOT_AVAILABLE");
+
+    const wrongTeacher = await request(app)
+      .post(`/api/teacher/sessions/${f.session._id}/classroom-assessment`)
+      .set(auth(f.teacher2))
+      .send({ assessmentId });
+    expect(wrongTeacher.status).toBe(403);
+    const parent = await request(app)
+      .get(`/api/sessions/${f.session._id}/classroom-assessment`)
+      .set(auth(f.parent));
+    expect(parent.status).toBe(403);
+
+    const outsideWindow = new Date(Date.now() + 30 * 60_000);
+    await Assessment.updateOne({ _id: assessmentId }, { $set: { openAt: outsideWindow } });
+    const tooEarly = await request(app)
+      .post(`/api/teacher/sessions/${f.session._id}/classroom-assessment`)
+      .set(auth(f.teacher))
+      .send({ assessmentId });
+    expect(tooEarly.status).toBe(409);
+    expect(tooEarly.body.code).toBe("ASSESSMENT_OUTSIDE_WINDOW");
+    await Assessment.updateOne({ _id: assessmentId }, { $set: { openAt: new Date(Date.now() - 5 * 60_000) } });
+
+    const announced = await request(app)
+      .post(`/api/teacher/sessions/${f.session._id}/classroom-assessment`)
+      .set(auth(f.teacher))
+      .send({ assessmentId });
+    expect(announced.status).toBe(200);
+    expect(announced.body.data.activeAssessment.id).toBe(assessmentId);
+
+    for (const student of [f.student, f.student2]) {
+      const studentState = await request(app)
+        .get(`/api/sessions/${f.session._id}/classroom-assessment`)
+        .set(auth(student));
+      expect(studentState.status).toBe(200);
+      expect(studentState.body.data.activeAssessment.id).toBe(assessmentId);
+      expect(studentState.body.data.roster).toBeUndefined();
+      expect(studentState.body.data.assessments).toBeUndefined();
+    }
+
+    const start = await request(app)
+      .post(`/api/student/assessments/${assessmentId}/attempts`)
+      .set(auth(f.student))
+      .send({});
+    expect(start.status).toBe(201);
+    const resumed = await request(app)
+      .post(`/api/student/assessments/${assessmentId}/attempts`)
+      .set(auth(f.student))
+      .send({});
+    expect(resumed.status).toBe(201);
+    expect(resumed.body.data.attemptId).toBe(start.body.data.attemptId);
+    expect(resumed.body.data.resumed).toBe(true);
+    const questionId = start.body.data.questions[0].questionId;
+    const save = await request(app)
+      .put(`/api/student/attempts/${start.body.data.attemptId}/answers`)
+      .set(auth(f.student))
+      .send({ answers: [{ questionId, selectedKey: "A" }] });
+    expect(save.status).toBe(200);
+
+    const concurrentWarnings = await Promise.all(["TAB_SWITCH", "WINDOW_HIDDEN", "PAGE_LEAVE"].map((type) =>
+      request(app)
+        .post(`/api/student/attempts/${start.body.data.attemptId}/violations`)
+        .set(auth(f.student))
+        .send({ type })
+    ));
+    expect(concurrentWarnings.filter((response) => response.body.data.recorded)).toHaveLength(1);
+    expect(concurrentWarnings.filter((response) => response.body.data.deduped)).toHaveLength(2);
+
+    const teacherRoster = await request(app)
+      .get(`/api/teacher/assessments/${assessmentId}/attempts`)
+      .set(auth(f.teacher));
+    expect(teacherRoster.status).toBe(200);
+    const activeRosterRow = teacherRoster.body.data.roster.find((row) => row.student.id === String(f.student._id));
+    expect(activeRosterRow.latestAttempt.answers).toEqual([]);
+
+    const monitor = await request(app)
+      .get(`/api/sessions/${f.session._id}/classroom-assessment`)
+      .set(auth(f.teacher));
+    expect(monitor.status).toBe(200);
+    expect(monitor.body.data.roster).toHaveLength(2);
+    const inProgress = monitor.body.data.roster.find((row) => row.student.id === String(f.student._id));
+    const notStarted = monitor.body.data.roster.find((row) => row.student.id === String(f.student2._id));
+    expect(inProgress).toMatchObject({
+      status: "IN_PROGRESS",
+      answeredCount: 1,
+      questionCount: 1,
+      tabSwitchCount: 1,
+      fullscreenExitCount: 0,
+      warningCount: 1,
+      warnings: [{ type: expect.stringMatching(/^(TAB_SWITCH|WINDOW_HIDDEN|PAGE_LEAVE)$/) }],
+    });
+    expect(inProgress.latestWarningAt).toEqual(expect.any(String));
+    expect(inProgress.answers).toBeUndefined();
+    expect(inProgress.selectedKey).toBeUndefined();
+    expect(notStarted).toMatchObject({ status: "NOT_STARTED", answeredCount: 0, remainingSeconds: null });
+  });
+
+  test("quick bank import excludes questions already in the draft and redistributes exact 10 points after count changes", async () => {
+    const f = await seedAssessmentFixture();
+    const assessmentRes = await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assessments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Phân bổ điểm chọn nhanh",
+        assessmentType: "UNIT_QUIZ",
+        sessionId: String(f.session._id),
+        curriculumUnitId: String(f.unit._id),
+        openAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        closeAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+        durationMinutes: 30,
+        maxAttempts: 1,
+      });
+    expect(assessmentRes.status).toBe(201);
+    const assessmentId = assessmentRes.body.data.id;
+
+    const bankQuestions = [];
+    for (const [difficulty, prompt] of [["EASY", "Câu dễ quick"], ["MEDIUM", "Câu trung bình quick"], ["HARD", "Câu khó quick"]]) {
+      const created = await request(app)
+        .post("/api/teacher/question-bank")
+        .set(auth(f.teacher))
+        .send({
+          assessmentId,
+          questionType: "TRUE_FALSE",
+          difficulty,
+          prompt,
+          options: [{ key: "TRUE", text: "Đúng" }, { key: "FALSE", text: "Sai" }],
+          correctAnswerKey: "TRUE",
+          suggestedPoints: 1,
+        });
+      expect(created.status).toBe(201);
+      bankQuestions.push(created.body.data);
+    }
+
+    const importResult = await request(app)
+      .post(`/api/teacher/assessments/${assessmentId}/questions/import-bank`)
+      .set(auth(f.teacher))
+      .send({
+        items: bankQuestions.map((question) => ({ questionId: question.id, points: question.suggestedPoints })),
+        autoDistributePoints: true,
+      });
+    expect(importResult.status).toBe(200);
+    expect(importResult.body.data).toMatchObject({ addedCount: 3, totalPoints: 10, questionCount: 3, autoDistributePoints: true });
+
+    const detail = await request(app).get(`/api/teacher/assessments/${assessmentId}`).set(auth(f.teacher));
+    expect(detail.body.data.questions.map((question) => question.points).sort()).toEqual([3.33, 3.33, 3.34]);
+    const remainingBankQuestions = await request(app)
+      .get(`/api/teacher/question-bank?assessmentId=${assessmentId}`)
+      .set(auth(f.teacher));
+    expect(remainingBankQuestions.body.data.total).toBe(0);
+
+    await request(app)
+      .delete(`/api/teacher/assessments/${assessmentId}/questions/${detail.body.data.questions[0].id}`)
+      .set(auth(f.teacher))
+      .expect(200);
+    const afterDelete = await request(app).get(`/api/teacher/assessments/${assessmentId}`).set(auth(f.teacher));
+    expect(afterDelete.body.data.totalPoints).toBe(10);
+    expect(afterDelete.body.data.questions.map((question) => question.points)).toEqual([5, 5]);
+
+    await request(app)
+      .post(`/api/teacher/assessments/${assessmentId}/questions`)
+      .set(auth(f.teacher))
+      .send({
+        questionType: "TRUE_FALSE",
+        prompt: "Câu thêm khi đang tự chia điểm",
+        points: 1,
+        options: [{ key: "TRUE", text: "Đúng" }, { key: "FALSE", text: "Sai" }],
+        correctAnswerKey: "TRUE",
+      })
+      .expect(201);
+    const afterAdd = await request(app).get(`/api/teacher/assessments/${assessmentId}`).set(auth(f.teacher));
+    expect(afterAdd.body.data.totalPoints).toBe(10);
+    expect(afterAdd.body.data.questions.map((question) => question.points).sort()).toEqual([3.33, 3.33, 3.34]);
+  });
+
   test("Full lifecycle: draft -> questions & reorder -> publish -> lock after start -> reload resume -> auto-grade + manual essay -> publish -> edit GradeHistory -> parent view & revocation", async () => {
     const f = await seedAssessmentFixture();
     const openAt = new Date(Date.now() - 5 * 60_000).toISOString();

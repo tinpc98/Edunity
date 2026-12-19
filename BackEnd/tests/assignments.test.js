@@ -32,6 +32,8 @@ const PNG_BYTES = Buffer.from([
   0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
 ]);
 const PDF_BYTES = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+const JPG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+const DOCX_BYTES = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from("word/document.xml")]);
 const FAKE_BYTES = Buffer.from("not-a-valid-image-or-pdf");
 
 const tokenFor = (user) => signAccessToken(user);
@@ -57,7 +59,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
     if (tmpStorage) fs.rmSync(tmpStorage, { recursive: true, force: true });
   });
 
-  async function seedClassFixture({ isDemo = false, classStatus = "IN_PROGRESS" } = {}) {
+  async function seedClassFixture({ classStatus = "IN_PROGRESS" } = {}) {
     const actors = await seedActorsAndCatalog();
     const { admin, teacher, student, category, course, subject } = actors;
     await User.updateOne(
@@ -128,7 +130,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
 
     const now = new Date();
     const cls = await Class.create({
-      className: isDemo ? "Lớp Demo P06" : "Lớp Toán P06",
+      className: "Toan P06",
       categoryId: category._id,
       courseId: course._id,
       courseTitle: course.title,
@@ -140,7 +142,6 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
       capacity: 20,
       enrolledCount: 2,
       status: classStatus,
-      isDemo,
       syllabusVersionId: syllabus._id,
       syllabusVersionNumber: 1,
       startDate: new Date(now.getTime() - 24 * 3600_000),
@@ -157,7 +158,6 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
       startDatetime: new Date(now.getTime() + 2 * 3600_000),
       endDatetime: new Date(now.getTime() + 3 * 3600_000),
       status: "SCHEDULED",
-      isDemo,
     });
 
     const enr1 = await Enrollment.create({
@@ -296,6 +296,109 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
     const dl = await request(app).get(`/api${attPath}`).set(auth(f.student)).expect(200);
     expect(dl.headers["cache-control"]).toBe("private, no-store");
     await request(app).get(`/api${attPath}`).set(auth(f.outsiderStudent)).expect(403);
+  });
+
+  test("Official class attachments remain private and downloadable", async () => {
+    const f = await seedClassFixture();
+    await Session.updateOne({ _id: f.lesson._id }, { $set: { status: "IN_PROGRESS", roomState: "LIVE", actualStartAt: new Date() } });
+
+    const sessionMaterial = await request(app)
+      .post("/api/uploads/private")
+      .set(auth(f.teacher))
+      .field("purpose", "SESSION_MATERIAL")
+      .attach("file", PDF_BYTES, { filename: "buoi-hoc.pdf", contentType: "application/pdf" })
+      .expect(201);
+    await Session.updateOne({ _id: f.lesson._id }, { $set: { contents: [{
+      title: "Tài liệu buổi official",
+      type: "MATERIAL",
+      storageKey: sessionMaterial.body.data.storageKey,
+      fileName: "buoi-hoc.pdf",
+      mimeType: "application/pdf",
+      size: sessionMaterial.body.data.size,
+      uploadedAt: new Date(),
+      order: 1,
+      draft: false,
+    }] } });
+    const listedMaterials = (await request(app)
+      .get(`/api/sessions/${f.lesson._id}/materials`)
+      .set(auth(f.student))
+      .expect(200)).body.data;
+    const materialDownload = await request(app)
+      .get(`/api${listedMaterials[0].downloadPath}`)
+      .set(auth(f.student))
+      .expect(200);
+    expect(materialDownload.headers["content-type"]).toMatch(/^application\/pdf/);
+    expect(materialDownload.body).toEqual(PDF_BYTES);
+
+    const teacherFile = await request(app)
+      .post("/api/uploads/private")
+      .set(auth(f.teacher))
+      .field("purpose", "ASSIGNMENT_ATTACHMENT")
+      .attach("file", PDF_BYTES, { filename: "de-bai.pdf", contentType: "application/pdf" })
+      .expect(201);
+    const additionalFiles = [];
+    for (const file of [
+      { fileName: "anh-minh-hoa.jpg", mimeType: "image/jpeg", bytes: JPG_BYTES },
+      { fileName: "anh-bai-tap.png", mimeType: "image/png", bytes: PNG_BYTES },
+      { fileName: "phieu-hoc-tap.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes: DOCX_BYTES },
+    ]) {
+      const upload = await request(app)
+        .post("/api/uploads/private")
+        .set(auth(f.teacher))
+        .field("purpose", "ASSIGNMENT_ATTACHMENT")
+        .attach("file", file.bytes, { filename: file.fileName, contentType: file.mimeType })
+        .expect(201);
+      additionalFiles.push({ storageKey: upload.body.data.storageKey, fileName: file.fileName });
+    }
+    const assignment = (await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assignments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Bài tập official",
+        description: "Tài liệu thử nghiệm trong buổi official.",
+        sessionId: String(f.lesson._id),
+        dueAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
+        publishNow: true,
+        attachments: [
+          { storageKey: teacherFile.body.data.storageKey, fileName: "de-bai.pdf" },
+          ...additionalFiles,
+        ],
+      })
+      .expect(201)).body.data;
+
+    const attachmentPath = `/api${assignment.attachments[0].downloadPath}`;
+    await request(app).get(attachmentPath).set(auth(f.teacher)).expect(200);
+    const studentRead = await request(app).get(attachmentPath).set(auth(f.student));
+    expect(studentRead.statusCode).toBe(200);
+    expect(studentRead.headers["content-type"]).toMatch(/^application\/pdf/);
+    expect(studentRead.body).toEqual(PDF_BYTES);
+    for (const [index, mimeType] of ["image/jpeg", "image/png", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"].entries()) {
+      const response = await request(app)
+        .get(`/api${assignment.attachments[index + 1].downloadPath}`)
+        .set(auth(f.student))
+        .expect(200);
+      expect(response.headers["content-type"].split(";")[0]).toBe(mimeType);
+    }
+
+    const studentFile = await request(app)
+      .post("/api/uploads/private")
+      .set(auth(f.student))
+      .field("purpose", "SUBMISSION_FILE")
+      .attach("file", PNG_BYTES, { filename: "bai-lam.png", contentType: "image/png" })
+      .expect(201);
+    const submission = (await request(app)
+      .post(`/api/student/assignments/${assignment.id}/submissions`)
+      .set(auth(f.student))
+      .send({
+        textContent: "Bài làm official.",
+        attachments: [{ storageKey: studentFile.body.data.storageKey, fileName: "bai-lam.png" }],
+      })
+      .expect(201)).body.data.submission;
+    const storedSubmission = await AssignmentSubmission.findById(submission.id).lean();
+    expect(storedSubmission.enrollmentId).toBeTruthy();
+    const ownFilePath = `/api${submission.versions[0].attachments[0].downloadPath}`;
+    await request(app).get(ownFilePath).set(auth(f.student)).expect(200);
+    await request(app).get(ownFilePath).set(auth(f.student2)).expect(403);
   });
 
   test("5, 7-17: Submission versions, deadlines, late rules, idempotency, draft/publish grades, 0 score, edit history", async () => {
@@ -589,7 +692,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
     await request(app).get(`/api${parentDownloadPath}`).set(auth(f.parent)).expect(404);
   });
 
-  test("22-26: Draft replan retention, demo isolation, deadline reminder dedupe, and optimistic concurrency", async () => {
+  test("22-26: Draft replan retention, deadline reminder dedupe, and optimistic concurrency", async () => {
     // 1. Draft class replan preserves Assignment
     const draftFixture = await seedClassFixture({ classStatus: "DRAFT" });
     const aDraft = (
@@ -610,33 +713,6 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
     expect(afterReplan).toBeTruthy();
     expect(afterReplan.isDeleted).not.toBe(true);
     expect(String(afterReplan.classId)).toBe(String(draftFixture.cls._id));
-
-    // 2. Demo class excluded from official student global list, parent list, and gradebook helper
-    await clearDB();
-    const demoFixture = await seedClassFixture({ isDemo: true });
-    const aDemo = (
-      await request(app)
-        .post(`/api/teacher/classes/${demoFixture.cls._id}/assignments`)
-        .set(auth(demoFixture.teacher))
-        .send({
-          title: "Bài Demo",
-          description: "Demo",
-          sessionId: String(demoFixture.lesson._id),
-          dueAt: new Date(Date.now() + 12 * 3600_000).toISOString(),
-          publishNow: true,
-        })
-        .expect(201)
-    ).body.data;
-
-    const studentGlobal = await request(app).get("/api/student/assignments").set(auth(demoFixture.student)).expect(200);
-    expect(studentGlobal.body.data.items).toHaveLength(0);
-    const parentDemo = await request(app)
-      .get(`/api/parent/children/${demoFixture.student._id}/assignments`)
-      .set(auth(demoFixture.parent))
-      .expect(200);
-    expect(parentDemo.body.data.items).toHaveLength(0);
-    expect(await assignmentService.getPublishedAssignmentScores(String(demoFixture.cls._id))).toEqual([]);
-    expect(aDemo.isDemo).toBe(true);
 
     // 3. Deadline reminders are deduplicated & optimistic version conflict blocks stale grade overwrite
     await clearDB();

@@ -198,6 +198,7 @@ export interface AssessmentItem {
     note: string;
   }>;
   requireExactTenPoints?: boolean;
+  autoDistributePoints?: boolean;
   isDemo: boolean;
   stats?: AssessmentStats;
 }
@@ -560,11 +561,12 @@ export const assessmentApi = {
   importBankQuestions(
     assessmentId: string,
     items: Array<{ questionId: string; points?: number }>,
-    skipExisting = true
+    skipExisting = true,
+    autoDistributePoints = false
   ) {
-    return apiClient<{ addedCount: number; totalPoints: number; questionCount: number }>(
+    return apiClient<{ addedCount: number; totalPoints: number; questionCount: number; autoDistributePoints?: boolean }>(
       `/teacher/assessments/${encodeURIComponent(assessmentId)}/questions/import-bank`,
-      { method: "POST", body: JSON.stringify({ items, skipExisting }) }
+      { method: "POST", body: JSON.stringify({ items, skipExisting, autoDistributePoints }) }
     );
   },
 

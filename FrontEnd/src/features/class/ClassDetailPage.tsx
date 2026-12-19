@@ -68,13 +68,12 @@ export default function ClassDetailPage() {
       key: "reviews",
       label: (
         <span className="text-sm font-semibold px-1">
-          Đánh giá ({item.ratingCount || 0})
+          Đánh giá {item.teacherRatingAvailable === false || item.teacherRatingCount == null ? "" : `(${item.teacherRatingCount})`}
         </span>
       ),
       children: (
         <ClassReviewsTab
           classId={item.id}
-          className={item.className}
           teacherId={item.teacherId}
         />
       ),

@@ -222,6 +222,8 @@ export interface JoinSessionResponse {
 export interface SessionLiveStatusResponse {
   isDemo?: boolean;
   sessionId: string;
+  classId?: string;
+  teacherId?: string;
   title: string;
   className: string;
   status: SessionStatus;
@@ -269,6 +271,40 @@ export interface SessionLiveStatusResponse {
     detectedAt: string;
     reviewStatus: string;
   }>;
+}
+
+export interface ClassroomAssessmentItem {
+  id: string;
+  title: string;
+  status: string;
+  openAt: string;
+  closeAt: string;
+  durationMinutes: number;
+  questionCount: number;
+  startedAt: string | null;
+  canAnnounce?: boolean;
+}
+
+export interface ClassroomAssessmentRosterItem {
+  student: { id: string; fullName: string };
+  status: "NOT_STARTED" | "IN_PROGRESS" | "SUBMITTED";
+  answeredCount: number;
+  questionCount: number;
+  remainingSeconds: number | null;
+  attemptsCount: number;
+  tabSwitchCount: number;
+  fullscreenExitCount: number;
+  warningCount: number;
+  latestWarningAt: string | null;
+  warnings: Array<{ type: "TAB_SWITCH" | "WINDOW_HIDDEN" | "FULLSCREEN_EXIT" | "PAGE_LEAVE"; occurredAt: string }>;
+}
+
+export interface ClassroomAssessmentState {
+  sessionId: string;
+  classId?: string;
+  activeAssessment: ClassroomAssessmentItem | null;
+  assessments?: ClassroomAssessmentItem[];
+  roster?: ClassroomAssessmentRosterItem[];
 }
 
 export type IncidentType =

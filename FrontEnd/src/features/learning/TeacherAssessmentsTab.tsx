@@ -72,6 +72,7 @@ import {
 import { QuestionBankPickerModal } from "./TeacherQuestionBankPage";
 import { AiQuestionGeneratorModal, SpreadsheetImportModal } from "./QuestionBatchTools";
 import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
+import type { ClassroomAssessmentItem } from "../../types/session";
 
 const { Text, Paragraph } = Typography;
 
@@ -89,6 +90,11 @@ interface TeacherAssessmentsTabProps {
   canManage?: boolean;
   initialAssessmentId?: string | null;
   sessionId?: string;
+  classroomMode?: boolean;
+  classroomAssessments?: ClassroomAssessmentItem[];
+  activeClassroomAssessmentId?: string | null;
+  announcingAssessmentId?: string;
+  onAnnounceClassroomAssessment?: (assessmentId: string) => void;
 }
 
 export default function TeacherAssessmentsTab({
@@ -98,6 +104,11 @@ export default function TeacherAssessmentsTab({
   canManage = true,
   initialAssessmentId,
   sessionId,
+  classroomMode = false,
+  classroomAssessments = [],
+  activeClassroomAssessmentId = null,
+  announcingAssessmentId,
+  onAnnounceClassroomAssessment,
 }: TeacherAssessmentsTabProps) {
   const { message } = AntdApp.useApp();
   const queryClient = useQueryClient();
@@ -194,6 +205,11 @@ export default function TeacherAssessmentsTab({
     });
     return map;
   }, [sessions]);
+
+  const classroomAssessmentMap = useMemo(
+    () => new Map(classroomAssessments.map((assessment) => [assessment.id, assessment])),
+    [classroomAssessments]
+  );
 
   const overviewMetrics = useMemo(() => {
     let openCount = 0;
@@ -553,6 +569,9 @@ export default function TeacherAssessmentsTab({
                       </Tag>
                       <Tag color="default">Thời lượng: {item.durationMinutes} phút</Tag>
                       {item.lockedForEdit && <Tag color="orange">Đã khóa sửa nội dung</Tag>}
+                      {classroomMode && activeClassroomAssessmentId === item.id && (
+                        <Tag color="processing">Đang thông báo trong phòng</Tag>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
@@ -589,6 +608,21 @@ export default function TeacherAssessmentsTab({
                   </div>
 
                   <Space wrap className="shrink-0">
+                    {classroomMode && (() => {
+                      const liveItem = classroomAssessmentMap.get(item.id);
+                      const isActive = activeClassroomAssessmentId === item.id;
+                      return (
+                        <Button
+                          type="primary"
+                          className="bg-teal-700"
+                          disabled={!liveItem?.canAnnounce || isActive}
+                          loading={announcingAssessmentId === item.id}
+                          onClick={() => onAnnounceClassroomAssessment?.(item.id)}
+                        >
+                          {isActive ? "Đang kiểm tra" : "Bắt đầu kiểm tra"}
+                        </Button>
+                      );
+                    })()}
                     <Button
                       icon={<UnorderedListOutlined />}
                       onClick={() => setQuestionsTargetId(item.id)}
@@ -1202,10 +1236,13 @@ function QuestionManagerBody({
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const importBankMutation = useMutation({
-    mutationFn: (items: Array<{ questionId: string; points: number }>) =>
-      assessmentApi.importBankQuestions(assessmentId, items, true),
+    mutationFn: ({ items, autoDistributePoints }: {
+      items: Array<{ questionId: string; points: number }>;
+      autoDistributePoints: boolean;
+    }) => assessmentApi.importBankQuestions(assessmentId, items, true, autoDistributePoints),
     onSuccess: async (res) => {
       message.success(`Đã thêm ${res.addedCount} câu hỏi từ ngân hàng câu hỏi.`);
+      if (res.autoDistributePoints) message.info("Đã phân bổ đều tổng điểm đề nháp về 10 điểm.");
       setPickerOpen(false);
       await refresh();
     },
@@ -1246,6 +1283,7 @@ function QuestionManagerBody({
           <Tag color={totalHundredths === 1000 ? "green" : "orange"}>
             Tổng điểm: {totalDisplay}/10 · {pointDeltaText}
           </Tag>
+          {detail?.autoDistributePoints && <Tag color="blue">Tự phân bổ đều trên thang 10</Tag>}
           {detail?.lockedForEdit && (
             <Tag color="orange">Đã có học viên làm bài — chỉ xem, không thể chỉnh sửa câu hỏi</Tag>
           )}
@@ -1368,7 +1406,7 @@ function QuestionManagerBody({
         classSubjectName={detail?.classSubjectName}
         loading={importBankMutation.isPending}
         onClose={() => setPickerOpen(false)}
-        onConfirm={(items) => importBankMutation.mutate(items)}
+        onConfirm={(items, autoDistributePoints) => importBankMutation.mutate({ items, autoDistributePoints })}
       />
 
       {aiModalOpen && (
@@ -1549,7 +1587,7 @@ function QuestionEditorModal({
             />
           </Form.Item>
           <Form.Item name="points" label="Điểm tối đa của câu" rules={[{ required: true, message: "Nhập điểm câu hỏi." }]}>
-            <InputNumber min={0.25} max={10} step={0.25} className="w-full" />
+            <InputNumber min={0.01} max={10} step={0.01} className="w-full" />
           </Form.Item>
         </div>
 
@@ -1961,7 +1999,7 @@ function AttemptGraderPanel({
                             aria-label={`Điểm câu ${idx + 1}`}
                             min={0}
                             max={q.points}
-                            step={0.25}
+                            step={0.01}
                             className="w-full"
                             value={manualState?.score}
                             onChange={(val) =>

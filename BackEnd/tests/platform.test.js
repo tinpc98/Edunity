@@ -151,6 +151,7 @@ describe("Auth", () => {
   it("registers TEACHER and STUDENT, retires SPONSOR, never ADMIN", async () => {
     const t = await request(app).post("/api/auth/register").send({ fullName: "New Teacher", email: "nt@test.com", password: "secret12", role: "TEACHER" });
     expect(t.statusCode).toBe(201);
+    expect(t.body.data.authSession).toBeUndefined();
     const created = await User.findOne({ email: "nt@test.com" });
     expect(created.teacherProfile.verificationStatus).toBe("UNVERIFIED");
 
@@ -428,7 +429,7 @@ describe("Teacher verification, class approval and classroom", () => {
               { side: "BACK", storageKey: await uploadDoc(newTeacher, "IDENTITY") },
             ],
           },
-          { documentType: "QUALIFICATION", files: [{ storageKey: await uploadDoc(newTeacher, "QUALIFICATION") }] },
+          { documentType: "QUALIFICATION", files: [{ storageKey: await uploadDoc(newTeacher, "QUALIFICATION"), qualificationEvidenceType: "GRADUATION_DIPLOMA" }] },
         ],
       });
     expect(submitted.statusCode).toBe(201);

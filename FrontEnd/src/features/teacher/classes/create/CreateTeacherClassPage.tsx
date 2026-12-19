@@ -1,5 +1,5 @@
 import { formatSubjectLabel } from "../../../../utils/subjectLabel";
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { 
   Typography, Steps, Button, Card, Form, Input,
   message, Tag, Row, Col, Divider, Spin, Alert, Select
@@ -97,11 +97,6 @@ export default function CreateTeacherClassPage() {
     staleTime: 60_000,
   });
   const policyConfig = policyQuery.data;
-
-  useEffect(() => {
-    if (!policyConfig?.v4PolicyEnabled) return;
-    form.setFieldValue('minimumEnrollment', policyConfig.limits.PAID.minimumEnrollment);
-  }, [policyConfig?.v4PolicyEnabled, policyConfig?.limits.PAID.minimumEnrollment, form]);
 
   // 2. ACTIVE courses of an offered grade, all loaded at once so both filters always know their options.
   const {
@@ -586,7 +581,7 @@ export default function CreateTeacherClassPage() {
             </Col>
             <Col span={12}>
               <div className="text-sm text-gray-500 mb-0.5">Sĩ số tối đa</div>
-              <div className="font-semibold text-gray-900">{values.minimumEnrollment}–{values.capacity} học viên</div>
+              <div className="font-semibold text-gray-900">Tối thiểu 5 – tối đa {values.capacity} học viên</div>
             </Col>
             <Col span={12}>
               <div className="text-sm text-gray-500 mb-0.5">Số buổi</div>

@@ -19,6 +19,20 @@ class ScholarshipAwardController {
     }
   }
 
+  async revokeCompletedNominationAwardBatch(req, res, next) {
+    try {
+      const data = await awardService.revokeCompletedNominationAwardBatch(
+        req.user.id,
+        req.params.campaignId,
+        req.params.batchId,
+        req.body
+      );
+      res.json({ success: true, message: "Đã thu hồi học bổng và đưa chiến dịch về trạng thái chờ cấp.", data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async getSelectionReadiness(req, res, next) {
     try {
       const data = await awardService.getSelectionReadiness(req.params.campaignId);

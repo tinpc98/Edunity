@@ -137,7 +137,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
     const end = new Date(start.getTime() + 14 * DAY);
     const dayOfWeek = start.getUTCDay();
     return {
-      enrollmentStart: new Date(Date.now() - DAY).toISOString(),
+      enrollmentStart: new Date(Date.now() + DAY).toISOString(),
       startDate: start.toISOString(),
       endDate: end.toISOString(),
       schedule: [{ dayOfWeek, startTime, endTime }],
@@ -154,6 +154,12 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
     ...makeScheduleBody(10),
     ...overrides,
   });
+
+  const insertLegacyClass = async (fields) => {
+    const legacy = new Class(fields);
+    await Class.collection.insertOne(legacy.toObject());
+    return Class.findById(legacy._id);
+  };
 
   const createOpenV4Class = async (overrides = {}) => {
     const firstStart = new Date(Date.now() + 3 * DAY);
@@ -185,7 +191,6 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
         cutoffHours: 24,
         reminderHours: [48, 36],
         maxReschedules: 1,
-        maxDelayDays: 7,
         responseHours: 48,
         approvedAt: new Date(),
         minimumEnrollment: overrides.minimumEnrollment ?? 5,
@@ -339,9 +344,11 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
     const draftRes = await request(app)
       .post("/api/teacher/classes")
       .set(as(teacher))
-      .send(baseClassPayload({ className: "Draft V3", capacity: 30, minimumEnrollment: 3 }));
+      .send(baseClassPayload({ className: "Draft V3", capacity: 30 }));
     expect(draftRes.statusCode).toBe(201);
     const draftId = draftRes.body.data._id || draftRes.body.data.id;
+    expect(draftRes.body.data.minimumEnrollment).toBe(5);
+    await Class.collection.updateOne({ _id: new mongoose.Types.ObjectId(draftId) }, { $set: { minimumEnrollment: 3 } });
 
     const pendingDraftRes = await request(app)
       .post("/api/teacher/classes")
@@ -350,7 +357,6 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
         baseClassPayload({
           className: "Submitted Before V4",
           capacity: 30,
-          minimumEnrollment: 3,
           ...makeScheduleBody(11, "14:00", "16:00"),
         })
       );
@@ -360,9 +366,10 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
     if (preSubRes.statusCode !== 200) {
       throw new Error(`Submit failed (${preSubRes.statusCode}): ${JSON.stringify(preSubRes.body)}`);
     }
+    await Class.collection.updateOne({ _id: new mongoose.Types.ObjectId(preSubmittedId) }, { $set: { minimumEnrollment: 3 } });
 
     // Also a NEED_CHANGES legacy draft
-    const needChanges = await Class.create({
+    const needChanges = await insertLegacyClass({
       courseId: course._id,
       courseTitle: course.title,
       teacherId: teacher._id,
@@ -378,7 +385,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
       capacity: 25,
       minimumEnrollment: 3,
       enrollmentPolicyVersion: "V3",
-      enrollmentStart: new Date(Date.now() - DAY),
+      enrollmentStart: new Date(Date.now() + DAY),
       startDate: new Date(futureDayIso(12)),
       endDate: new Date(futureDayIso(24)),
       schedule: makeScheduleBody(12).schedule,
@@ -396,7 +403,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
     });
 
     // Existing OPEN V3 class with only 3 confirmed students past cutoff (kept safe!)
-    const oldOpen = await Class.create({
+    const oldOpen = await insertLegacyClass({
       courseId: course._id,
       courseTitle: course.title,
       teacherId: teacher._id,
@@ -529,7 +536,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
       .send(baseClassPayload({ className: "New V3 When Off", capacity: 28 }));
     expect(v3New.statusCode).toBe(201);
     expect(v3New.body.data.enrollmentPolicyVersion).toBe("V3");
-    expect(v3New.body.data.minimumEnrollment).toBe(3);
+    expect(v3New.body.data.minimumEnrollment).toBe(5);
   });
 
   // ---------------------------------------------------------------------------
@@ -797,14 +804,17 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
   // ---------------------------------------------------------------------------
   // 17, 18, 19, 20, 22 & TC-ENROLL-05: Cutoff, Start Blocking, Auto-Cancel Safety Gate
   // ---------------------------------------------------------------------------
-  test("17, 18, 19, 20, 22 & TC-ENROLL-05: Closed cutoff blocks enrollment; <5 blocks start/CONTINUE/unsafe CANCEL; auto-cancel skipped when flag OFF/Prompt02", async () => {
+  test("17, 18, 19, 20, 22 & TC-ENROLL-05: closed cutoff blocks enrollment/start/decisions and auto-cancels below five", async () => {
     const pastCutoff = new Date(Date.now() - HOUR);
     const futureFirst = new Date(Date.now() + 23 * HOUR);
-    const { cls } = await createOpenV4Class({
+    const { cls, firstSession } = await createOpenV4Class({
       capacity: 20,
       enrollmentEnd: pastCutoff,
       startDate: futureFirst,
     });
+    await Session.updateOne({ _id: firstSession._id }, { $set: {
+      startDatetime: futureFirst, endDatetime: new Date(futureFirst.getTime() + 2 * HOUR),
+    } });
     // Add 4 confirmed students (< 5)
     const stus = await User.insertMany(
       Array.from({ length: 4 }, (_, i) => ({ email: `under-${i}@test.com`, passwordHash: "h", role: "STUDENT", status: "ACTIVE" }))
@@ -829,7 +839,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
 
     // 19. Starting class with 4/5 confirmed fails
     await expect(assertClassCanStart(cls._id, new Date())).rejects.toMatchObject({
-      code: "V4_UNDERFILLED_CANNOT_START",
+      code: "FIXED_MINIMUM_CANNOT_START",
       statusCode: 409,
     });
 
@@ -839,7 +849,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
       .set(as(teacher))
       .send({ action: "CONTINUE", reason: "Vẫn muốn dạy" });
     expect(contRes.statusCode).toBe(409);
-    expect(contRes.body.error).toBe("V4_FORCE_CONTINUE_DISABLED");
+    expect(contRes.body.error).toBe("FIXED_MINIMUM_DECISION_DISABLED");
 
     setFlags({ policy: "true", autoCancel: "false" });
     const cancelOffRes = await request(app)
@@ -847,9 +857,9 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
       .set(as(teacher))
       .send({ action: "CANCEL" });
     expect(cancelOffRes.statusCode).toBe(409);
-    expect(cancelOffRes.body.error).toBe("V4_AUTO_CANCEL_DISABLED");
+    expect(cancelOffRes.body.error).toBe("FIXED_MINIMUM_DECISION_DISABLED");
 
-    // 17 & 22: Enrollment rejected on V4 when V4_AUTO_CANCEL_48H_ENABLED=false; cron detects candidate without V3 cancellation/refund!
+    // Policy flags remain unchanged; the fixed minimum still controls this class.
     const { cls: futureV4 } = await createOpenV4Class({ capacity: 15, className: "Future V4 Safe Gate" });
     const blockedEnroll = await request(app).post(`/api/classes/${futureV4._id}/enrollments`).set(as(student));
     expect(blockedEnroll.statusCode).toBe(409);
@@ -861,29 +871,20 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
       .send({
         action: "RESCHEDULE",
         reason: "Né hạn chốt",
-        proposedFirstSessionAt: new Date(Date.now() + 4 * DAY).toISOString(),
-        proposedEnrollmentEnd: new Date(Date.now() + 3 * DAY).toISOString(),
+        proposedStartDate: "2031-03-20",
       });
     expect(postCutoffReschedule.statusCode).toBe(409);
 
+    const detected = await evaluateUnderfilledV4Classes(new Date());
+    expect(detected).toEqual(
+      expect.arrayContaining([expect.objectContaining({ classId: String(cls._id), confirmedCount: 4, minimumEnrollment: 5 })]),
+    );
     const cronCancelled = await cancelUnderfilledClasses(new Date());
-    expect(cronCancelled).toEqual([]);
-    expect((await Class.findById(cls._id).lean()).status).toBe("OPEN");
+    expect(cronCancelled).toEqual([String(cls._id)]);
+    expect((await Class.findById(cls._id).lean()).status).toBe("CANCELLED");
     expect(await RefundCase.countDocuments({ relatedClassId: cls._id })).toBe(0);
     expect(await ScholarshipUsage.countDocuments({ classId: cls._id })).toBe(0);
 
-    // Detector accurately identifies underfilled V4 class
-    const detected = await evaluateUnderfilledV4Classes(new Date());
-    expect(detected).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          classId: String(cls._id),
-          confirmedCount: 4,
-          minimumEnrollment: 5,
-          requiresPrompt03TransferWorkflow: true,
-        }),
-      ])
-    );
   });
 
   // ---------------------------------------------------------------------------
@@ -906,20 +907,26 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
 
   test("23 & 24: Admin monitoring RBAC/filters/KPIs match backend counts; catalog/availability match; preflight dry-run is non-destructive", async () => {
     const soonCutoff = new Date(Date.now() + 12 * HOUR);
-    const { cls: underSoon } = await createOpenV4Class({
+    const { cls: underSoon, firstSession: underSoonSession } = await createOpenV4Class({
       className: "PAID Thiếu Sắp Chốt",
       classType: "PAID",
       capacity: 15,
       enrollmentEnd: soonCutoff,
       startDate: new Date(Date.now() + 36 * HOUR),
     });
-    const { cls: readyFullFree } = await createOpenV4Class({
+    await Session.updateOne({ _id: underSoonSession._id }, { $set: {
+      startDatetime: new Date(Date.now() + 36 * HOUR), endDatetime: new Date(Date.now() + 36 * HOUR + 2 * HOUR),
+    } });
+    const { cls: readyFullFree, firstSession: readyFullSession } = await createOpenV4Class({
       className: "FREE Đủ Sĩ Số Đầy Chỗ",
       classType: "FREE",
       capacity: 5,
       enrollmentEnd: new Date(Date.now() + 5 * DAY),
       startDate: new Date(Date.now() + 6 * DAY),
     });
+    await Session.updateOne({ _id: readyFullSession._id }, { $set: {
+      startDatetime: new Date(Date.now() + 6 * DAY), endDatetime: new Date(Date.now() + 6 * DAY + 2 * HOUR),
+    } });
     const freeStus = await User.insertMany(
       Array.from({ length: 5 }, (_, i) => ({ email: `full-f-${i}@test.com`, passwordHash: "h", role: "STUDENT", status: "ACTIVE" }))
     );

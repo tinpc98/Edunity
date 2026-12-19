@@ -1,7 +1,9 @@
 import { Link } from "react-router-dom";
 import { Breadcrumb } from "antd";
 import { HomeOutlined, StarFilled } from "@ant-design/icons";
+import { useQuery } from "@tanstack/react-query";
 import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
+import { reviewKeys, reviewService } from "../../../services/review.service";
 
 interface ClassDetailHeaderProps {
   item: ClassDiscoveryItem;
@@ -9,6 +11,12 @@ interface ClassDetailHeaderProps {
 
 export default function ClassDetailHeader({ item }: ClassDetailHeaderProps) {
   const isFree = item.classType === "FREE";
+  const { data: teacherReviews, isError: isTeacherRatingError, isLoading: isTeacherRatingLoading } = useQuery({
+    queryKey: reviewKeys.byTeacher(item.teacherId, { page: 1, pageSize: 5 }),
+    queryFn: () => reviewService.getTeacherReviews(item.teacherId, { page: 1, pageSize: 5 }),
+    enabled: Boolean(item.teacherId),
+    staleTime: 60_000,
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -94,9 +102,11 @@ export default function ClassDetailHeader({ item }: ClassDetailHeaderProps) {
           </div>
 
           <div className="flex items-center gap-1 font-semibold text-[#163B40]">
-            <StarFilled className="text-amber-400 text-xs" />
-            <span>{item.ratingAverage.toFixed(1)}</span>
-            <span className="text-slate-400 font-normal">({item.ratingCount} đánh giá)</span>
+            {isTeacherRatingError ? <span className="text-amber-700 font-normal">Đánh giá tạm thời không khả dụng</span>
+              : isTeacherRatingLoading ? <span className="text-slate-400 font-normal">Đang tải đánh giá…</span>
+              : (teacherReviews?.ratingCount ?? 0) > 0
+                ? <><StarFilled className="text-amber-400 text-xs" /><span>{teacherReviews!.ratingAverage.toFixed(1)}</span><span className="text-slate-400 font-normal">({teacherReviews!.ratingCount} đánh giá)</span></>
+                : <span className="text-slate-500 font-normal">Chưa có đánh giá</span>}
           </div>
         </div>
 

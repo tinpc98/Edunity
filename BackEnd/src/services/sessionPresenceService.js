@@ -2041,6 +2041,8 @@ const getSessionLiveStatus = async (user, sessionId) => {
 
   return {
     sessionId: session._id.toString(),
+    classId: session.classId.toString(),
+    teacherId: session.teacherId.toString(),
     isDemo: session.isDemo,
     title: session.title,
     className: session.className,

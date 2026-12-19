@@ -168,7 +168,7 @@ export const classService = {
   },
 
   async chooseEnrollmentPlan(classId: string, payload: {
-    action: EnrollmentPlanAction; reason?: string; proposedFirstSessionAt?: string; proposedEnrollmentEnd?: string;
+    action: EnrollmentPlanAction; reason?: string; proposedStartDate?: string;
   }) {
     return apiClient(`/teacher/classes/${classId}/enrollment-plan`, { method: "POST", body: JSON.stringify(payload) });
   },

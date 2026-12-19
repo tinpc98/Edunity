@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Alert,
   App as AntdApp,
@@ -80,12 +81,20 @@ export function StudentAssessmentsPanel({
   sessionId,
   title = "Bài kiểm tra",
   showFilters = false,
+  classroomMode = false,
+  classroomMedia,
+  onAttemptActiveChange,
+  onClassroomSubmitted,
 }: {
   assessmentId?: string;
   classId?: string;
   sessionId?: string;
   title?: string;
   showFilters?: boolean;
+  classroomMode?: boolean;
+  classroomMedia?: ReactNode;
+  onAttemptActiveChange?: (active: boolean) => void;
+  onClassroomSubmitted?: () => void;
 }) {
   const { message } = AntdApp.useApp();
   const queryClient = useQueryClient();
@@ -112,14 +121,31 @@ export function StudentAssessmentsPanel({
     mutationFn: (assessmentId: string) => assessmentApi.startOrResumeAttempt(assessmentId),
     onSuccess: async (payload) => {
       setPendingStartItem(null);
-      await requestExamFullscreen();
+      if (!classroomMode) await requestExamFullscreen();
       setActiveAttempt(payload);
+      onAttemptActiveChange?.(true);
     },
     onError: (err) => message.error(getFriendlyErrorMessage(err, "Không thể bắt đầu bài kiểm tra.")),
   });
 
   const items = query.data?.items ?? [];
   const summary = query.data?.summary;
+
+  if (activeAttempt && classroomMode) {
+    return (
+      <AssessmentTakerFullscreen
+        initialAttempt={activeAttempt}
+        classroomMode
+        classroomMedia={classroomMedia}
+        onSubmitted={() => {
+          setActiveAttempt(null);
+          onAttemptActiveChange?.(false);
+          void queryClient.invalidateQueries({ queryKey: assessmentKeys });
+          onClassroomSubmitted?.();
+        }}
+      />
+    );
+  }
 
   return (
     <Card
@@ -189,7 +215,9 @@ export function StudentAssessmentsPanel({
           zIndex={1100}
           title={`Quy định kiểm tra — ${pendingStartItem.assessment.title}`}
           onCancel={() => !startMutation.isPending && setPendingStartItem(null)}
-          okText={pendingStartItem.inProgressAttemptId ? "Tiếp tục làm bài (Toàn màn hình)" : "Bắt đầu làm bài (Toàn màn hình)"}
+          okText={pendingStartItem.inProgressAttemptId
+            ? classroomMode ? "Tiếp tục làm bài trong phòng" : "Tiếp tục làm bài (Toàn màn hình)"
+            : classroomMode ? "Bắt đầu làm bài trong phòng" : "Bắt đầu làm bài (Toàn màn hình)"}
           cancelText="Quay lại"
           okButtonProps={{
             loading: startMutation.isPending,
@@ -204,8 +232,10 @@ export function StudentAssessmentsPanel({
               <span><strong>Lượt còn lại:</strong> {pendingStartItem.remainingAttempts}/{pendingStartItem.assessment.maxAttempts}</span>
             </div>
             <ul className="m-0 pl-5 space-y-1.5">
-              <li>Bài kiểm tra sẽ mở ở <strong>chế độ toàn màn hình</strong> (hoặc toàn trang nếu trình duyệt không hỗ trợ Fullscreen).</li>
-              <li>Không chuyển tab, thu nhỏ trình duyệt hoặc thoát toàn màn hình trong lúc làm bài. Hệ thống sẽ ghi nhận số lần cảnh báo gửi giáo viên.</li>
+              <li>{classroomMode ? "Bài làm hiển thị trong phòng học; camera và micro vẫn được điều khiển tại khung LiveKit bên cạnh." : <>Bài kiểm tra sẽ mở ở <strong>chế độ toàn màn hình</strong> (hoặc toàn trang nếu trình duyệt không hỗ trợ Fullscreen).</>}</li>
+              <li>{classroomMode
+                ? "Không chuyển tab hoặc rời trang làm bài. Các điều khiển camera, micro và LiveKit trong phòng này vẫn dùng được."
+                : "Không chuyển tab, thu nhỏ trình duyệt hoặc thoát toàn màn hình trong lúc làm bài. Hệ thống sẽ ghi nhận số lần cảnh báo gửi giáo viên."}</li>
               <li>Đồng hồ đếm ngược chạy theo giờ máy chủ và <strong>tự động nộp bài khi hết giờ</strong>.</li>
               <li>Câu trả lời được lưu tự động liên tục; tải lại trang không làm mất bài đã lưu.</li>
             </ul>
@@ -216,11 +246,15 @@ export function StudentAssessmentsPanel({
       {activeAttempt && (
         <AssessmentTakerFullscreen
           initialAttempt={activeAttempt}
+          classroomMode={classroomMode}
+          classroomMedia={classroomMedia}
           onSubmitted={async (attemptId) => {
-            await exitExamFullscreen();
+            if (!classroomMode) await exitExamFullscreen();
             setActiveAttempt(null);
+            onAttemptActiveChange?.(false);
             void queryClient.invalidateQueries({ queryKey: assessmentKeys });
-            setViewingResultAttemptId(attemptId);
+            if (classroomMode) onClassroomSubmitted?.();
+            else setViewingResultAttemptId(attemptId);
           }}
         />
       )}
@@ -313,12 +347,17 @@ interface LocalAnswer {
 function AssessmentTakerFullscreen({
   initialAttempt,
   onSubmitted,
+  classroomMode = false,
+  classroomMedia,
 }: {
   initialAttempt: ActiveAttemptPayload;
   onSubmitted: (attemptId: string) => void | Promise<void>;
+  classroomMode?: boolean;
+  classroomMedia?: ReactNode;
 }) {
   const { message, modal } = AntdApp.useApp();
   const [currentIdx, setCurrentIdx] = useState(0);
+  const restoredLocalDraftRef = useRef(false);
   const [answersMap, setAnswersMap] = useState<Record<string, LocalAnswer>>(() => {
     const map: Record<string, LocalAnswer> = {};
     const existing = new Map((initialAttempt.savedAnswers || []).map((a) => [String(a.questionId), a]));
@@ -329,6 +368,23 @@ function AssessmentTakerFullscreen({
         textAnswer: e?.textAnswer ?? "",
         flaggedForReview: Boolean(e?.flaggedForReview),
       };
+    }
+    try {
+      const cached = sessionStorage.getItem(`assessment-attempt:${initialAttempt.attemptId}:draft`);
+      if (cached) {
+        const draft = JSON.parse(cached) as Record<string, LocalAnswer>;
+        restoredLocalDraftRef.current = true;
+        for (const q of initialAttempt.questions) {
+          const answer = draft[String(q.questionId)];
+          if (answer) map[String(q.questionId)] = {
+            selectedKey: answer.selectedKey ?? null,
+            textAnswer: answer.textAnswer ?? "",
+            flaggedForReview: Boolean(answer.flaggedForReview),
+          };
+        }
+      }
+    } catch {
+      // A malformed or unavailable browser draft never blocks restoring the server attempt.
     }
     return map;
   });
@@ -359,14 +415,23 @@ function AssessmentTakerFullscreen({
   const answersRef = useRef(answersMap);
   answersRef.current = answersMap;
   const submitKeyRef = useRef<string>(`submit-${initialAttempt.attemptId}-${Date.now()}`);
-  const dirtyRef = useRef(false);
+  const dirtyRef = useRef(restoredLocalDraftRef.current);
+  const answersVersionRef = useRef(0);
+  const saveInFlightRef = useRef(false);
   const autoSubmittedRef = useRef(false);
+  const autoSubmitPendingRef = useRef(false);
+  const submitRetryAtRef = useRef(0);
   const lastViolationRef = useRef<Record<string, number>>({});
+  const lastLeaveWarningAtRef = useRef(0);
 
   const reportViolation = useCallback(
     (type: "TAB_SWITCH" | "WINDOW_HIDDEN" | "FULLSCREEN_EXIT" | "PAGE_LEAVE", text: string) => {
       if (autoSubmittedRef.current) return;
       const nowMs = Date.now();
+      if (["TAB_SWITCH", "WINDOW_HIDDEN", "PAGE_LEAVE"].includes(type)) {
+        if (nowMs - lastLeaveWarningAtRef.current < 5000) return;
+        lastLeaveWarningAtRef.current = nowMs;
+      }
       const last = lastViolationRef.current[type] || 0;
       if (nowMs - last < 5000) return;
       lastViolationRef.current[type] = nowMs;
@@ -379,7 +444,7 @@ function AssessmentTakerFullscreen({
     [initialAttempt.attemptId]
   );
 
-  // Monitor tab switching, fullscreen exit, and page leave
+  // Fullscreen changes caused by LiveKit controls are not exam violations in classroom mode.
   useEffect(() => {
     const onVisibility = () => {
       if (document.hidden) {
@@ -392,7 +457,7 @@ function AssessmentTakerFullscreen({
     const onFullscreenChange = () => {
       const active = Boolean(document.fullscreenElement);
       setIsFullscreen(active);
-      if (!active && !autoSubmittedRef.current) {
+      if (!classroomMode && !active && !autoSubmittedRef.current) {
         reportViolation(
           "FULLSCREEN_EXIT",
           "Cảnh báo: Bạn vừa thoát chế độ toàn màn hình. Vui lòng quay lại chế độ toàn màn hình để tiếp tục làm bài."
@@ -413,7 +478,7 @@ function AssessmentTakerFullscreen({
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [reportViolation]);
+  }, [classroomMode, reportViolation]);
 
   const buildAnswerPayload = useCallback(() => {
     return Object.entries(answersRef.current).map(([questionId, val]) => ({
@@ -425,10 +490,18 @@ function AssessmentTakerFullscreen({
   }, []);
 
   const persistAnswers = useCallback(async () => {
+    if (saveInFlightRef.current || !dirtyRef.current) return;
+    saveInFlightRef.current = true;
+    const savedVersion = answersVersionRef.current;
     setSaveState("saving");
+    let saved = false;
     try {
       const res = await assessmentApi.saveAttemptAnswers(initialAttempt.attemptId, buildAnswerPayload());
-      dirtyRef.current = false;
+      saved = true;
+      if (answersVersionRef.current === savedVersion) {
+        dirtyRef.current = false;
+        try { sessionStorage.removeItem(`assessment-attempt:${initialAttempt.attemptId}:draft`); } catch { /* ignore */ }
+      }
       setSaveState("saved");
       setLastSavedAt(dayjs(res.savedAt).format("HH:mm:ss"));
 
@@ -449,20 +522,38 @@ function AssessmentTakerFullscreen({
       setSaveState("error");
       const code = (err as { code?: string })?.code;
       if (code === "ATTEMPT_TIME_EXPIRED_AUTO_SUBMITTED") {
+        autoSubmittedRef.current = true;
+        try { sessionStorage.removeItem(`assessment-attempt:${initialAttempt.attemptId}:draft`); } catch { /* ignore */ }
         message.info("Đã hết thời gian làm bài. Hệ thống đã tự động nộp bài của bạn.");
         void onSubmitted(initialAttempt.attemptId);
       }
+    } finally {
+      saveInFlightRef.current = false;
+      if (saved && dirtyRef.current) window.setTimeout(() => void persistAnswers(), 250);
     }
   }, [buildAnswerPayload, initialAttempt.attemptId, message, onSubmitted]);
 
   // Debounced auto-save when answers change
   useEffect(() => {
     if (!dirtyRef.current) return;
+    try {
+      sessionStorage.setItem(`assessment-attempt:${initialAttempt.attemptId}:draft`, JSON.stringify(answersMap));
+    } catch {
+      // Server autosave remains the source of truth when browser storage is unavailable.
+    }
     const timer = window.setTimeout(() => {
       void persistAnswers();
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [answersMap, persistAnswers]);
+  }, [answersMap, initialAttempt.attemptId, persistAnswers]);
+
+  useEffect(() => {
+    const retryWhenOnline = () => {
+      if (dirtyRef.current) void persistAnswers();
+    };
+    window.addEventListener("online", retryWhenOnline);
+    return () => window.removeEventListener("online", retryWhenOnline);
+  }, [persistAnswers]);
 
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -478,13 +569,18 @@ function AssessmentTakerFullscreen({
     },
     onSuccess: (res) => {
       autoSubmittedRef.current = true;
+      autoSubmitPendingRef.current = false;
+      try { sessionStorage.removeItem(`assessment-attempt:${initialAttempt.attemptId}:draft`); } catch { /* ignore */ }
       message.success(res.autoSubmitted ? "Hết giờ — bài đã được tự động nộp." : "Đã nộp bài kiểm tra thành công.");
       void onSubmitted(initialAttempt.attemptId);
     },
     onError: (err) => {
       const code = (err as { code?: string })?.code;
+      autoSubmitPendingRef.current = false;
+      submitRetryAtRef.current = Date.now() + 5000;
       if (code === "ATTEMPT_ALREADY_SUBMITTED") {
         autoSubmittedRef.current = true;
+        try { sessionStorage.removeItem(`assessment-attempt:${initialAttempt.attemptId}:draft`); } catch { /* ignore */ }
         void onSubmitted(initialAttempt.attemptId);
         return;
       }
@@ -502,8 +598,8 @@ function AssessmentTakerFullscreen({
       const approxServerNow = Date.now() + serverOffsetMsRef.current;
       const secsLeft = Math.max(0, Math.floor((expiresMsRef.current - approxServerNow) / 1000));
       setRemainingSeconds(secsLeft);
-      if (secsLeft <= 0 && !autoSubmittedRef.current) {
-        autoSubmittedRef.current = true;
+      if (secsLeft <= 0 && !autoSubmittedRef.current && !autoSubmitPendingRef.current && Date.now() >= submitRetryAtRef.current) {
+        autoSubmitPendingRef.current = true;
         submitMutation.mutate();
       }
     }, 1000);
@@ -529,6 +625,7 @@ function AssessmentTakerFullscreen({
   const updateCurrentAnswer = (patch: Partial<LocalAnswer>) => {
     if (!currentQ) return;
     dirtyRef.current = true;
+    answersVersionRef.current += 1;
     setAnswersMap((prev) => ({
       ...prev,
       [String(currentQ.questionId)]: {
@@ -555,12 +652,15 @@ function AssessmentTakerFullscreen({
 
   return (
     <div
-      className="fixed inset-0 z-[1050] flex flex-col bg-[#f4faf8] overflow-hidden"
+      className={classroomMode
+        ? "fixed inset-0 z-[1050] flex flex-col gap-2 bg-slate-950 p-2 lg:flex-row overflow-hidden"
+        : "fixed inset-0 z-[1050] flex flex-col bg-[#f4faf8] overflow-hidden"}
       role="dialog"
-      aria-modal="true"
+      aria-modal={!classroomMode}
       aria-label={`Đang làm bài kiểm tra: ${initialAttempt.assessmentTitle}`}
     >
       {/* Dedicated Top Bar */}
+      <div className={classroomMode ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl" : "contents"}>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-200 bg-white px-4 py-3 shadow-xs">
         <div className="min-w-0 flex-1">
           <div className="truncate text-base font-bold text-slate-900">{initialAttempt.assessmentTitle}</div>
@@ -585,7 +685,7 @@ function AssessmentTakerFullscreen({
           <Button size="small" icon={<SaveOutlined />} onClick={() => void persistAnswers()}>
             Lưu nháp
           </Button>
-          {!isFullscreen && typeof document.documentElement.requestFullscreen === "function" && (
+          {!classroomMode && !isFullscreen && typeof document.documentElement.requestFullscreen === "function" && (
             <Button size="small" icon={<FullscreenOutlined />} onClick={() => void requestExamFullscreen()}>
               Toàn màn hình
             </Button>
@@ -601,7 +701,9 @@ function AssessmentTakerFullscreen({
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-3 overflow-auto p-4 lg:flex-row">
+      <main className={classroomMode
+        ? "flex w-full min-h-0 flex-1 flex-col gap-3 overflow-auto bg-[#f4faf8] p-4 lg:flex-row"
+        : "mx-auto flex w-full max-w-6xl flex-1 flex-col gap-3 overflow-auto p-4 lg:flex-row"}>
         <div className="min-w-0 flex-1 space-y-3">
           {warningBanner && (
             <Alert
@@ -753,6 +855,8 @@ function AssessmentTakerFullscreen({
           </Button>
         </div>
       </footer>
+      </div>
+      {classroomMode && classroomMedia}
     </div>
   );
 }

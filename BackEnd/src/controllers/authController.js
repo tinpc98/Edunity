@@ -143,6 +143,9 @@ exports.register = async (req, res, next) => {
       throw err;
     }
 
+    const authSession = role === "STUDENT" ? await exports.issueSession(user, req) : null;
+    if (authSession) res.set("Cache-Control", "private, no-store");
+
     res.status(201).json({
       success: true,
       data: {
@@ -151,6 +154,7 @@ exports.register = async (req, res, next) => {
         email: user.email,
         fullName: getProfile(user).fullName,
         role: user.role,
+        ...(authSession && { authSession }),
         ...(parentInvitation && { parentInvitation }),
       }
     });

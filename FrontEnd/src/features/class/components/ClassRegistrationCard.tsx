@@ -414,6 +414,14 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
 
       {/* Schedule & Information Details */}
       <div className="flex flex-col gap-3.5 text-xs">
+        {studentStatusDisplay.code === "NOT_OPEN_YET" && item.enrollmentStart && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400 font-medium">Ngày mở tuyển sinh</span>
+            <span className="font-semibold text-amber-700">
+              {new Date(item.enrollmentStart).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+            </span>
+          </div>
+        )}
         {item.enrollmentEnd && (
           <div className="flex items-center justify-between">
             <span className="text-slate-400 font-medium">Chốt tuyển sinh</span>

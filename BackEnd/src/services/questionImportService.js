@@ -3,6 +3,7 @@ const { TeacherQuestion, Assessment, AssessmentQuestion, Class, Subject } = requ
 const { GRADE_LEVELS } = require("../models/constants");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { assertId, validationError } = require("../utils/http");
+const { syncAssessmentQuestionTotals } = require("../utils/assessmentScoring");
 const aiProvider = require("./aiProvider");
 const {
   resolveTeacherTeachingScope,
@@ -882,20 +883,7 @@ async function commitBatchQuestions(teacherId, body = {}) {
     await AssessmentQuestion.insertMany(assDocsToInsert);
   }
 
-  const allQuestions = await AssessmentQuestion.find({
-    assessmentId: target.assessment._id,
-    ...NOT_DELETED,
-  })
-    .select("points gradingMode")
-    .lean();
-  const totalHundredths = allQuestions.reduce((acc, q) => acc + Math.round(Number(q.points || 0) * 100), 0);
-  const totalPoints = totalHundredths / 100;
-  const hasManualQuestions = allQuestions.some((q) => q.gradingMode === "MANUAL");
-
-  await Assessment.updateOne(
-    { _id: target.assessment._id },
-    { $set: { totalPoints, questionCount: allQuestions.length, hasManualQuestions } }
-  );
+  const totals = await syncAssessmentQuestionTotals(target.assessment._id);
 
   return {
     mode: "ASSESSMENT",
@@ -904,8 +892,7 @@ async function commitBatchQuestions(teacherId, body = {}) {
     addedToAssessmentCount: assDocsToInsert.length,
     addedToBankCount,
     skippedDuplicateCount,
-    totalPoints,
-    questionCount: allQuestions.length,
+    ...totals,
   };
 }
 

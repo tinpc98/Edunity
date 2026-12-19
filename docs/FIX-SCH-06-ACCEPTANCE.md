@@ -1,6 +1,6 @@
 # FIX-SCH-06 — Báo cáo nghiệm thu
 
-Ngày cập nhật: 15/12/2026  
+Ngày cập nhật: 15/12/2026
 Nhánh: `feature/teacher-admin`
 
 ## Trạng thái FIX-SCH

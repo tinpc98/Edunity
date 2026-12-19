@@ -174,4 +174,11 @@ classSchema.pre("validate", function classPriceRule() {
   }
 });
 
+classSchema.pre("validate", function defaultMinimumEnrollmentForNewClasses() {
+  if (this.isDemo) return;
+  if (this.isNew && (this.minimumEnrollment === null || this.minimumEnrollment === undefined)) {
+    this.minimumEnrollment = 5;
+  }
+});
+
 module.exports = mongoose.model("Class", classSchema);

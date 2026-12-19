@@ -37,7 +37,7 @@ const assessmentQuestionSchema = new Schema(
     correctAnswerKey: { type: String, default: null, select: false },
     sampleAnswerGuide: { type: String, default: "", maxlength: 3000, select: false },
     explanation: { type: String, default: "", maxlength: 3000, select: false },
-    points: { type: Number, required: true, min: 0.25, max: 100 },
+    points: { type: Number, required: true, min: 0.01, max: 100 },
     difficulty: {
       type: String,
       enum: ["EASY", "MEDIUM", "HARD"],

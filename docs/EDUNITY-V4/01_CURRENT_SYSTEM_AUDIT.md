@@ -1,6 +1,6 @@
 # 01 — KHẢO SÁT HỆ THỐNG HIỆN TẠI (CURRENT SYSTEM AUDIT)
 
-> **Phạm vi:** Tài liệu ghi nhận hiện trạng thực tế của dự án Edunity tại thời điểm khảo sát (chỉ đọc mã nguồn, không thay đổi code/database).  
+> **Phạm vi:** Tài liệu ghi nhận hiện trạng thực tế của dự án Edunity tại thời điểm khảo sát (chỉ đọc mã nguồn, không thay đổi code/database).
 > **Trạng thái đối chiếu:** Mọi nhận định đều gắn bằng chứng file, hàm, model hoặc route đã đọc trực tiếp trong workspace `D:\Dự Án\Edunity`.
 
 ---

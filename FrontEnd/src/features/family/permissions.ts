@@ -13,4 +13,3 @@ export function usePermissions() {
     queryFn: () => apiClient<{ version: number; permissions: string[] }>("/me/permissions") });
   return { ...query, can: (key: string) => query.data?.permissions.includes(key) ?? false };
 }
-

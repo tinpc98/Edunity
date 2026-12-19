@@ -221,6 +221,34 @@ describe("TIN-04A: Catalog Search, Filtering, Pagination & Stable Sorting Test S
     expect((await request(app).get(`/api/classes/${classFree1._id}`)).status).toBe(200);
   });
 
+  it("hides courses under an inactive subject from public choices and preserves historical records", async () => {
+    await Subject.updateOne({ _id: subjectNode._id }, { $set: { status: "INACTIVE" } });
+
+    const publicList = await request(app).get("/api/courses").query({ subjectId: subjectNode._id.toString() });
+    expect(publicList.status).toBe(200);
+    expect(publicList.body.data.total).toBe(0);
+    expect((await request(app).get(`/api/courses/${courseNode._id}`)).status).toBe(200);
+    expect((await request(app).get(`/api/courses/${courseNode._id}/classes`)).status).toBe(200);
+    expect((await request(app).get(`/api/subjects/${subjectNode._id}`)).body.error).toBe("SUBJECT_NOT_FOUND");
+
+    const filters = await request(app).get("/api/catalog/filters");
+    expect(filters.body.data.subjects).not.toContainEqual(expect.objectContaining({ id: subjectNode._id.toString() }));
+    expect(filters.body.data.courses).not.toContainEqual(expect.objectContaining({ id: courseNode._id.toString() }));
+    const categories = await request(app).get("/api/catalog/categories");
+    expect(categories.body.data.flatMap((category) => category.subjects)).not.toContainEqual(
+      expect.objectContaining({ id: subjectNode._id.toString() })
+    );
+
+    expect((await request(app).get(`/api/admin/courses/${courseNode._id}`).set(as(admin))).status).toBe(200);
+    const adminSubject = await request(app).get(`/api/subjects/${subjectNode._id}`).set(as(admin));
+    expect(adminSubject.status).toBe(200);
+    expect(adminSubject.body.data.status).toBe("INACTIVE");
+    expect(adminSubject.body.data.courses).toContainEqual(expect.objectContaining({ title: courseNode.title }));
+    expect((await request(app).get(`/api/classes/${classFree1._id}`)).status).toBe(200);
+    expect(await Course.exists({ _id: courseNode._id })).toBeTruthy();
+    expect(await Class.countDocuments({ subjectId: subjectNode._id })).toBe(4);
+  });
+
   it("paginates the student's complete tuition history and preserves the unpaged response", async () => {
     const parent = await User.create({
       email: "parent-history@example.test",

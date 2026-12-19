@@ -1,6 +1,6 @@
 const { AppError } = require("./errors");
 
-const DEFAULT_MINIMUM_ENROLLMENT = 3;
+const DEFAULT_MINIMUM_ENROLLMENT = 5;
 const V4_MINIMUM_ENROLLMENT = 5;
 const V4_CAPACITY_RANGES = Object.freeze({
   PAID: Object.freeze({ min: 5, max: 20 }),
@@ -9,7 +9,7 @@ const V4_CAPACITY_RANGES = Object.freeze({
 const V4_HOLD_MINUTES = 10;
 const HOUR_MS = 60 * 60 * 1000;
 const DEFAULT_ENROLLMENT_POLICY = Object.freeze({
-  cutoffHours: 24, reminderHours: [48, 36], maxReschedules: 1, maxDelayDays: 7, responseHours: 48,
+  cutoffHours: 24, reminderHours: [48, 36], maxReschedules: 1, responseHours: 48,
 });
 const ENROLLMENT_CUTOFF_MS = DEFAULT_ENROLLMENT_POLICY.cutoffHours * HOUR_MS;
 
@@ -24,6 +24,12 @@ const resolveClassPolicyVersion = (cls) =>
 
 const isV4Class = (cls) =>
   Boolean(cls && !cls.isDemo && resolveClassPolicyVersion(cls) === "V4");
+
+// FIX 25.1: the fixed minimum of five also applies to V3 classes created after
+// the default changed. Keep feature flags scoped to policy rollout; they do not
+// re-enable the old underfilled CONTINUE path for these classes.
+const isFixedMinimumEnrollmentClass = (cls) =>
+  Boolean(cls && !cls.isDemo && (isV4Class(cls) || Number(cls.minimumEnrollment) === V4_MINIMUM_ENROLLMENT));
 
 const shouldEnforceV4OnClass = (cls) =>
   isV4Class(cls) ||
@@ -106,13 +112,13 @@ const buildTeacherPolicyConfig = (holdMinutes = V4_HOLD_MINUTES) => {
       : {
           PAID: {
             minimumEnrollment: DEFAULT_MINIMUM_ENROLLMENT,
-            minimumFixed: false,
+            minimumFixed: true,
             minCapacity: DEFAULT_MINIMUM_ENROLLMENT,
             maxCapacity: null,
           },
           FREE: {
             minimumEnrollment: DEFAULT_MINIMUM_ENROLLMENT,
-            minimumFixed: false,
+            minimumFixed: true,
             minCapacity: DEFAULT_MINIMUM_ENROLLMENT,
             maxCapacity: null,
           },
@@ -286,6 +292,7 @@ module.exports = {
   isV4AutoCancelEnabled,
   resolveClassPolicyVersion,
   isV4Class,
+  isFixedMinimumEnrollmentClass,
   shouldEnforceV4OnClass,
   getV4CapacityRange,
   validateV4ClassConstraints,

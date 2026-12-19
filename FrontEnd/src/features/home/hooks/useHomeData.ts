@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { classDiscoveryService } from "../../../services/classDiscovery.service";
 import { catalogKeys, catalogService } from "../../../services/catalog.service";
@@ -6,6 +7,9 @@ import type { ClassDiscoveryItem, FilterState } from "../../../types/classDiscov
 import type { Category, ClassItem } from "../../../types/home";
 
 const HOME_STALE_TIME = 1000 * 60 * 2;
+const HOME_CATEGORY_LIMIT = 4;
+const THPT_GRADES = new Set(["GRADE_10", "GRADE_11", "GRADE_12", "UNIVERSITY_EXAM_PREP"]);
+const THCS_GRADES = new Set(["GRADE_6", "GRADE_7", "GRADE_8", "GRADE_9"]);
 
 const baseFilters: FilterState = {
   search: "",
@@ -13,7 +17,7 @@ const baseFilters: FilterState = {
   classTypes: [],
   timeOfDay: [],
   statuses: ["OPEN"],
-  // P2-01: Backend keeps only enrollable classes and ranks them by recommendation score before paging
+  // Backend keeps approved public classes, including upcoming registration, ranked before paging.
   sort: "recommended",
   page: 1,
   pageSize: 100,
@@ -28,7 +32,7 @@ export function useHomeRecommendedClasses() {
   });
 }
 
-/** Enrollable classes (best recommendation first): shared by the THPT/THCS sections and teacher stats. */
+/** Approved open classes (best recommendation first): shared by Home sections and teacher stats. */
 export function useHomeOpenClasses() {
   return useQuery({
     queryKey: ["home", "openClasses"],
@@ -44,6 +48,41 @@ export function useHomeFreeClasses(limit = 4) {
       (await classDiscoveryService.fetchClasses({ ...baseFilters, classTypes: ["FREE"], pageSize: limit })).items,
     staleTime: HOME_STALE_TIME,
   });
+}
+
+/** Shares one public class pool across Home sections and avoids repeating recommendation cards. */
+export function useHomeDistinctClassSections() {
+  const { data: classes = [], isLoading: classesLoading } = useHomeOpenClasses();
+  const { data: recommended = [], isLoading: recommendationsLoading } = useHomeRecommendedClasses();
+
+  const sections = useMemo(() => {
+    const recommendedIds = new Set(recommended.map((item) => item.id));
+    const remaining = classes.filter((item) => !recommendedIds.has(item.id));
+    const thpt = remaining.filter((item) => item.gradeLevel !== null && THPT_GRADES.has(item.gradeLevel));
+    const thcs = remaining.filter((item) => item.gradeLevel !== null && THCS_GRADES.has(item.gradeLevel));
+
+    // Keep the first four classes in each visible section distinct from the free section where possible.
+    const reservedForGradeSections = new Set(
+      [...thpt.slice(0, HOME_CATEGORY_LIMIT), ...thcs.slice(0, HOME_CATEGORY_LIMIT)].map((item) => item.id)
+    );
+    const freePool = remaining.filter((item) => item.classType === "FREE");
+    const distinctFree = freePool.filter((item) => !reservedForGradeSections.has(item.id)).slice(0, HOME_CATEGORY_LIMIT);
+    if (distinctFree.length < HOME_CATEGORY_LIMIT) {
+      const selectedIds = new Set(distinctFree.map((item) => item.id));
+      distinctFree.push(
+        ...freePool
+          .filter((item) => !selectedIds.has(item.id))
+          .slice(0, HOME_CATEGORY_LIMIT - distinctFree.length)
+      );
+    }
+
+    return { thpt, thcs, free: distinctFree };
+  }, [classes, recommended]);
+
+  return {
+    ...sections,
+    isLoading: classesLoading || recommendationsLoading,
+  };
 }
 
 export function useHomeFeaturedTeachers(limit = 4) {
@@ -93,6 +132,7 @@ export function toHomeClassItem(item: ClassDiscoveryItem): ClassItem {
     price: item.price,
     image: item.coverImage,
     startDate: item.startDate,
+    enrollmentStart: item.enrollmentStart,
     schedule: item.scheduleText,
     seatsLeft: item.seatsLeft,
     capacity: item.capacity,

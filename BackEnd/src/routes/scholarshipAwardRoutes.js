@@ -14,6 +14,9 @@ router.get("/admin/campaigns/:campaignId/nomination-awards/readiness", (req, res
 router.post("/admin/campaigns/:campaignId/nomination-awards/batches", (req, res, next) =>
   controller.createAndLockNominationAwardBatch(req, res, next)
 );
+router.post("/admin/campaigns/:campaignId/nomination-awards/batches/:batchId/revoke", (req, res, next) =>
+  controller.revokeCompletedNominationAwardBatch(req, res, next)
+);
 
 // Selection readiness checklist
 router.get("/admin/campaigns/:campaignId/awards/readiness", (req, res, next) =>

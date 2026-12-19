@@ -63,6 +63,7 @@ describe("LiveSession lifecycle fix: heartbeat presence, connection mapping, Liv
       classType: "FREE",
       price: 0,
       capacity: 10,
+      isDemo: true,
       status: "OPEN",
     });
     await Enrollment.create({

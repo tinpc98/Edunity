@@ -405,7 +405,7 @@ export default function StudentEnrollmentsPage() {
                       </Link>
                     )}
 
-                    {(isConfirmed || isCompleted) && classInfo?.status === "COMPLETED" && (
+                    {isCompleted && classInfo?.status === "COMPLETED" && (
                       <ReviewAction classId={enrollment.classId} className={classInfo.className || "Lớp học"} eligible />
                     )}
 

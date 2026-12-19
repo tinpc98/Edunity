@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Alert,
   App as AntdApp,
@@ -16,13 +16,14 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 
-import { loginUser, registerUser } from "../../services/auth.service";
+import { registerUser } from "../../services/auth.service";
 import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
-import type { RegisterPayload } from "../../types/auth";
+import type { StudentRegisterPayload } from "../../types/auth";
 import { getAuthErrorMessage } from "../../utils/apiErrorMap";
+import { getRoleHome } from "./authRedirect";
 import {
   parentPhoneApi,
   relationshipOptions,
@@ -49,37 +50,34 @@ const benefits = [
 export default function RegisterPage() {
   const [form] = Form.useForm<RegisterFormValues>();
   const [step, setStep] = useState(1);
-  const [student, setStudent] = useState<RegisterFormValues>();
+  const [emailError, setEmailError] = useState<string | undefined>(undefined);
+  const studentDraft = useRef<RegisterFormValues | undefined>(undefined);
   const { notification: notificationApi } = AntdApp.useApp();
   const navigate = useNavigate();
   const setAuth = useAuthStore((state) => state.setAuth);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const user = useAuthStore((state) => state.user);
 
   const registerMutation = useMutation({
-    mutationFn: async (payload: RegisterPayload) => {
-      const registration = await registerUser(payload);
-      // The account is ACTIVE right away: sign in with the same credentials
-      try {
-        const session = await loginUser({
-          email: payload.email,
-          password: payload.password,
-        });
-        setAuth(session.user, session.accessToken, session.refreshToken, true);
-        return { loggedIn: true as const, registration };
-      } catch {
-        return { loggedIn: false as const, registration };
-      }
-    },
-    onSuccess: () => {
-      setStudent(undefined);
+    mutationFn: (payload: StudentRegisterPayload) => registerUser(payload),
+    onSuccess: (registration) => {
+      const session = registration.authSession;
+      setAuth(session.user, session.accessToken, session.refreshToken, true);
+      studentDraft.current = undefined;
+      setEmailError(undefined);
       form.resetFields();
+      notificationApi.success({
+        title: "Đăng ký tài khoản thành công",
+        description: `Chào mừng ${session.user.fullName} đến với Edunity.`,
+        placement: "topRight",
+      });
+      navigate(ROUTES.STUDENT.HOME, { replace: true });
     },
     onError: (error: unknown) => {
       const message = getAuthErrorMessage(error);
       if ((error as { code?: string })?.code === "DUPLICATE_EMAIL") {
         setStep(1);
-        form.setFields([
-          { name: "email", errors: ["Email này đã được sử dụng."] },
-        ]);
+        setEmailError("Email này đã được sử dụng.");
       }
       notificationApi.error({
         title: "Đăng ký thất bại",
@@ -91,14 +89,14 @@ export default function RegisterPage() {
   const resend = useMutation({
     mutationFn: (id: string) => parentPhoneApi.resend(id),
   });
-  const invitationId = registerMutation.data?.registration.parentInvitation?.id;
+  const invitationId = registerMutation.data?.parentInvitation?.id;
   const deliveryStatus = useQuery({
     queryKey: ["registration-phone-invitation", invitationId],
     queryFn: async () =>
       (await parentPhoneApi.studentLinks()).find(
         (link) => link.id === invitationId,
       )?.delivery ?? null,
-    enabled: Boolean(registerMutation.data?.loggedIn && invitationId),
+    enabled: Boolean(registerMutation.data?.authSession && invitationId),
     retry: false,
     refetchInterval: (state) =>
       ["SENT", "DELIVERED", "FAILED", "CANCELLED"].includes(
@@ -110,11 +108,19 @@ export default function RegisterPage() {
 
   const handleSubmit = (values: RegisterFormValues) => {
     if (step === 1) {
-      setStudent(values);
+      studentDraft.current = values;
       setStep(2);
       return;
     }
-    if (!student) return;
+    const student = studentDraft.current ?? form.getFieldsValue(true);
+    if (!student?.fullName || !student.email || !student.password || !student.dateOfBirth) {
+      notificationApi.error({
+        title: "Không tìm thấy thông tin học sinh",
+        description: "Quay lại bước đầu để kiểm tra và tiếp tục đăng ký.",
+        placement: "topRight",
+      });
+      return;
+    }
     registerMutation.mutate({
       fullName: student.fullName.trim(),
       email: student.email.trim(),
@@ -124,6 +130,10 @@ export default function RegisterPage() {
       role: "STUDENT",
     });
   };
+
+  if (isAuthenticated && user && !registerMutation.isPending && !registerMutation.isSuccess) {
+    return <Navigate to={getRoleHome(user.role)} replace />;
+  }
 
   return (
     <>
@@ -163,8 +173,7 @@ export default function RegisterPage() {
                 <p>
                   Edunity đã ghi nhận số điện thoại phụ huynh{" "}
                   {
-                    registerMutation.data.registration.parentInvitation
-                      ?.phoneMasked
+                    registerMutation.data.parentInvitation?.phoneMasked
                   }
                   .
                 </p>
@@ -180,17 +189,12 @@ export default function RegisterPage() {
                   size="large"
                   block
                   onClick={() =>
-                    navigate(
-                      registerMutation.data.loggedIn
-                        ? ROUTES.STUDENT.HOME
-                        : ROUTES.AUTH.LOGIN,
-                    )
+                    navigate(ROUTES.STUDENT.HOME, { replace: true })
                   }
                 >
                   Tiếp tục sử dụng Edunity
                 </Button>
-                {registerMutation.data.loggedIn &&
-                  registerMutation.data.registration.parentInvitation && (
+                {registerMutation.data.parentInvitation && (
                     <>
                       <Button
                         size="large"
@@ -198,8 +202,7 @@ export default function RegisterPage() {
                         loading={resend.isPending}
                         onClick={() =>
                           resend.mutate(
-                            registerMutation.data!.registration
-                              .parentInvitation!.id,
+                            registerMutation.data!.parentInvitation!.id,
                           )
                         }
                       >
@@ -285,6 +288,8 @@ export default function RegisterPage() {
                       <Form.Item
                         label="Email"
                         name="email"
+                        validateStatus={emailError ? "error" : undefined}
+                        help={emailError}
                         rules={[
                           {
                             required: true,
@@ -302,6 +307,7 @@ export default function RegisterPage() {
                           placeholder="example@email.com"
                           autoComplete="email"
                           size="large"
+                          onChange={() => setEmailError(undefined)}
                         />
                       </Form.Item>
 
