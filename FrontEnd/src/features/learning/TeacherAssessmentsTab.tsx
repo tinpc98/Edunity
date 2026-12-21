@@ -1699,10 +1699,12 @@ function AssessmentGradingModal({
   return (
     <Modal
       open
+      centered
       title={data ? `Chấm bài & Kết quả — ${data.assessment.title}` : "Chấm bài & Kết quả"}
       onCancel={onClose}
       footer={<Button onClick={onClose}>Đóng</Button>}
-      width={1020}
+      width="min(1020px, calc(100vw - 24px))"
+      styles={{ body: { maxHeight: "calc(100vh - 180px)", overflowY: "auto" } }}
     >
       {rosterQuery.isPending ? (
         <Card loading />

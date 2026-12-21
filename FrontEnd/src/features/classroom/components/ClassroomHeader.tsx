@@ -78,43 +78,43 @@ export default function ClassroomHeader({
   }, [startDatetime]);
 
   return (
-    <header className="h-16 px-4 md:px-6 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 flex items-center justify-between text-white shrink-0 z-20">
+    <header className="z-20 flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-2 text-white backdrop-blur-md md:px-5">
       {/* Left: Session / Class info */}
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="w-10 h-10 rounded-xl bg-teal-600/30 border border-teal-500/30 flex items-center justify-center text-teal-400 shrink-0">
-          <VideoCameraOutlined className="text-lg" />
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-teal-500/30 bg-teal-600/30 text-teal-400 sm:flex">
+          <VideoCameraOutlined className="text-base" />
         </div>
 
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-bold text-sm md:text-base text-slate-100 truncate max-w-[200px] md:max-w-xs">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 overflow-hidden">
+            <span className="truncate text-sm font-bold text-slate-100 md:text-base" title={sessionTitle}>
               {sessionTitle}
             </span>
             {/* LIVE only once the backend confirmed the Teacher's Start; unknown status is not LIVE */}
             {status !== "IN_PROGRESS" ? (
-              <Tag color="gold" className="m-0 font-bold text-[10px] tracking-wider uppercase px-2 py-0 border-0">
+              <Tag color="gold" className="m-0 shrink-0 border-0 px-1.5 py-0 text-[10px] font-bold uppercase tracking-wider">
                 {isWaiting || !status ? "Chưa bắt đầu" : status === "INTERRUPTED" ? "Gián đoạn" : "Đã kết thúc"}
               </Tag>
             ) : (
-              <Tag color="error" className="m-0 font-bold text-[10px] tracking-wider uppercase px-2 py-0 border-0 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+              <Tag color="error" className="m-0 flex shrink-0 items-center gap-1 border-0 px-1.5 py-0 text-[10px] font-bold uppercase tracking-wider">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
                 LIVE
               </Tag>
             )}
             {isRecording && (
               <Tooltip title="Buổi học đang được ghi hình. Bản ghi chỉ dành cho giáo viên, học viên của lớp và quản trị viên.">
-                <Tag color="red" className="m-0 font-semibold text-[10px] px-2 py-0 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                <Tag color="red" className="m-0 hidden shrink-0 items-center gap-1 px-1.5 py-0 text-[10px] font-semibold md:flex">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />
                   Đang ghi hình
                 </Tag>
               </Tooltip>
             )}
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
-            {className && <span className="truncate max-w-[150px]">{className}</span>}
-            {className && <span>•</span>}
-            <span className="flex items-center gap-1 font-mono text-slate-300">
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
+            {className && <span className="hidden truncate sm:inline sm:max-w-[160px] md:max-w-[240px]">{className}</span>}
+            {className && <span className="hidden sm:inline">•</span>}
+            <span className="flex shrink-0 items-center gap-1 font-mono text-slate-300">
               <ClockCircleOutlined className="text-[11px]" />
               {elapsedTime}
             </span>
@@ -123,10 +123,10 @@ export default function ClassroomHeader({
       </div>
 
       {/* Right: Actions */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         {/* Participant Counter */}
         <Tooltip title="Số người đang trong phòng">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800/80 rounded-xl border border-slate-700/60 text-xs font-semibold text-slate-300">
+          <div className="flex items-center gap-1 rounded-xl border border-slate-700/60 bg-slate-800/80 px-2 py-1 text-xs font-semibold text-slate-300 sm:px-2.5">
             <TeamOutlined className="text-teal-400" />
             <span>{participantCount}</span>
           </div>
@@ -134,23 +134,31 @@ export default function ClassroomHeader({
 
         {/* Teacher-only: View Attendance button */}
         {isTeacher && onOpenAttendance && (
-          <Button
-            onClick={onOpenAttendance}
-            icon={<TeamOutlined />}
-            className="bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700 rounded-xl text-xs font-semibold"
-          >
-            <span className="hidden sm:inline">Điểm danh</span>
-          </Button>
+          <Tooltip title="Điểm danh">
+            <Button
+              size="small"
+              onClick={onOpenAttendance}
+              icon={<TeamOutlined />}
+              aria-label="Điểm danh"
+              className="rounded-xl border-slate-700 bg-slate-800 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              <span className="hidden lg:inline">Điểm danh</span>
+            </Button>
+          </Tooltip>
         )}
 
         {/* Leave Room action (Available to both Teacher and Student) */}
-        <Button
-          onClick={onLeaveRoom}
-          icon={<LogoutOutlined />}
-          className="bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700 rounded-xl text-xs font-semibold"
-        >
-          <span className="hidden sm:inline">Rời phòng</span>
-        </Button>
+        <Tooltip title="Rời phòng">
+          <Button
+            size="small"
+            onClick={onLeaveRoom}
+            icon={<LogoutOutlined />}
+            aria-label="Rời phòng"
+            className="rounded-xl border-slate-700 bg-slate-800 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+          >
+            <span className="hidden lg:inline">Rời phòng</span>
+          </Button>
+        </Tooltip>
 
         {/* Teacher-only: start teaching (starts the recording first) */}
         {isTeacher && isWaiting && sessionControl?.onStart && (
@@ -162,31 +170,39 @@ export default function ClassroomHeader({
             cancelText="Hủy"
             okButtonProps={{ loading: sessionControl.isStarting }}
           >
-            <Button
-              type="primary"
-              icon={<PlayCircleOutlined />}
-              loading={sessionControl.isStarting}
-              className="bg-teal-600 hover:bg-teal-700 rounded-xl text-xs font-semibold border-none focus-visible:ring-2 focus-visible:ring-teal-300"
-            >
-              <span className="hidden sm:inline">Bắt đầu buổi học</span>
-              <span className="sm:hidden">Bắt đầu</span>
-            </Button>
+            <Tooltip title="Bắt đầu buổi học">
+              <Button
+                size="small"
+                type="primary"
+                icon={<PlayCircleOutlined />}
+                loading={sessionControl.isStarting}
+                aria-label="Bắt đầu buổi học"
+                className="rounded-xl border-none bg-teal-600 text-xs font-semibold hover:bg-teal-700 focus-visible:ring-2 focus-visible:ring-teal-300"
+              >
+                <span className="hidden md:inline">Bắt đầu buổi học</span>
+                <span className="hidden sm:inline md:hidden">Bắt đầu</span>
+              </Button>
+            </Tooltip>
           </Popconfirm>
         )}
 
         {/* Teacher-only: End Session for Everyone */}
         {isTeacher && onEndSession && (
-          <Button
-            danger
-            type="primary"
-            icon={<PoweroffOutlined />}
-            loading={isEndingSession}
-            onClick={onEndSession}
-            className="bg-rose-600 hover:bg-rose-700 rounded-xl text-xs font-semibold"
-          >
-            <span className="hidden sm:inline">Kết thúc buổi học</span>
-            <span className="sm:hidden">Kết thúc</span>
-          </Button>
+          <Tooltip title="Kết thúc buổi học">
+            <Button
+              size="small"
+              danger
+              type="primary"
+              icon={<PoweroffOutlined />}
+              loading={isEndingSession}
+              onClick={onEndSession}
+              aria-label="Kết thúc buổi học"
+              className="rounded-xl bg-rose-600 text-xs font-semibold hover:bg-rose-700"
+            >
+              <span className="hidden md:inline">Kết thúc buổi học</span>
+              <span className="hidden sm:inline md:hidden">Kết thúc</span>
+            </Button>
+          </Tooltip>
         )}
       </div>
     </header>

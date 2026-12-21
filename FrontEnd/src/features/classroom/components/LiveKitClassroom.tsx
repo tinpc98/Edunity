@@ -150,7 +150,7 @@ export default function LiveKitClassroom(props: LiveKitClassroomProps) {
         setConnectionError(describeConnectionError(undefined, error));
       }}
       data-lk-theme="default"
-      className="flex-1 flex flex-col h-screen w-screen bg-slate-950 overflow-hidden"
+      className="flex h-[100dvh] w-full flex-1 flex-col overflow-hidden bg-slate-950"
     >
       <ClassroomInner
         sessionTitle={props.sessionTitle}

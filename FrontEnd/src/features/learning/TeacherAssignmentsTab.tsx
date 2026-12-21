@@ -27,6 +27,7 @@ import {
   DeleteOutlined,
   EditOutlined,
   FileTextOutlined,
+  FundProjectionScreenOutlined,
   LeftOutlined,
   PlusOutlined,
   RightOutlined,
@@ -73,6 +74,7 @@ interface TeacherAssignmentsTabProps {
   canManage?: boolean;
   initialAssignmentId?: string | null;
   sessionId?: string;
+  onPresentAssignment?: (item: AssignmentItem) => void;
 }
 
 export default function TeacherAssignmentsTab({
@@ -82,6 +84,7 @@ export default function TeacherAssignmentsTab({
   canManage = true,
   initialAssignmentId,
   sessionId,
+  onPresentAssignment,
 }: TeacherAssignmentsTabProps) {
   const queryClient = useQueryClient();
   const now = useNow(60_000);
@@ -514,6 +517,17 @@ export default function TeacherAssignmentsTab({
                     )}
                   </div>
                   <Space wrap>
+                    {onPresentAssignment && (
+                      <Button
+                        type="primary"
+                        size="small"
+                        icon={<FundProjectionScreenOutlined />}
+                        onClick={() => onPresentAssignment(item)}
+                        className="rounded-lg border-none bg-teal-600 font-semibold hover:bg-teal-700"
+                      >
+                        Trình chiếu / Chữa bài
+                      </Button>
+                    )}
                     <Button
                       type="primary"
                       ghost
