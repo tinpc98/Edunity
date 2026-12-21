@@ -9,9 +9,18 @@ import TeacherAssessmentsTab from "../../learning/TeacherAssessmentsTab";
 import { StudentAssessmentsPanel } from "../../learning/StudentAssessmentsPanel";
 import TeacherAssignmentsTab from "../../learning/TeacherAssignmentsTab";
 import { StudentAssignmentsPanel } from "../../learning/StudentAssignmentsPanel";
-import type { AssignmentItem } from "../../learning/assignmentApi";
+import {
+  assignmentApi,
+  assignmentKeys,
+  type AssignmentItem,
+  type ProtectedAttachment,
+} from "../../learning/assignmentApi";
 import SessionMaterials from "../../../components/common/SessionMaterials";
-import { getFileIcon } from "../../../components/common/DocumentPreviewModal";
+import {
+  formatFileSize,
+  getFileIcon,
+  getFileTypeLabel,
+} from "../../../components/common/DocumentPreviewModal";
 import { sessionKeys, sessionService, type SessionMaterial } from "../../../services/session.service";
 import type { ClassroomAssessmentItem, ClassroomRole } from "../../../types/session";
 import ClassroomAssessmentMonitor from "./ClassroomAssessmentMonitor";
@@ -62,6 +71,18 @@ export default function ClassroomLearningWorkspace({
     queryKey: [...sessionKeys.materials(sessionId), "classroom-presenter"],
     queryFn: () => sessionService.listMaterials(sessionId),
     enabled: Boolean(sessionId && teacherMode),
+    staleTime: 15_000,
+  });
+
+  const sessionAssignmentsQuery = useQuery({
+    queryKey: [...assignmentKeys, "classroom-presenter", classId, sessionId],
+    queryFn: () =>
+      assignmentApi.listClassAssignments(classId!, {
+        sessionId,
+        page: 1,
+        pageSize: 50,
+      }),
+    enabled: Boolean(sessionId && classId && teacherMode),
     staleTime: 15_000,
   });
 
@@ -134,6 +155,10 @@ export default function ClassroomLearningWorkspace({
   };
 
   const handlePresentMaterial = (material: SessionMaterial) => {
+    if (material.draft) {
+      message.warning("Tài liệu đang ở trạng thái bản nháp, cần công bố trước khi trình chiếu cho học sinh.");
+      return;
+    }
     setReturnTabAfterPresenter(activeTab);
     setMaterialsPopoverOpen(false);
     setActiveTab("lesson");
@@ -152,7 +177,42 @@ export default function ClassroomLearningWorkspace({
     });
   };
 
+  const handlePresentAssignmentAttachment = (
+    item: AssignmentItem,
+    attachmentIndex: number
+  ) => {
+    if (item.status === "DRAFT") {
+      message.warning("Bài tập đang ở trạng thái bản nháp, cần công bố trước khi trình chiếu cho học sinh.");
+      return;
+    }
+    setReturnTabAfterPresenter(activeTab);
+    setMaterialsPopoverOpen(false);
+    setActiveTab("lesson");
+    const attachments = (item.attachments || []).map((att) => ({
+      fileName: att.fileName,
+      mimeType: att.mimeType,
+      downloadPath: att.downloadPath,
+    }));
+    board.setPresentedContent({
+      kind: "assignment",
+      id: item.id,
+      title: item.title,
+      description: item.description || undefined,
+      instructions: item.instructions || undefined,
+      dueAt: item.dueAt,
+      maxScore: item.maxScore,
+      attachmentIndex,
+      attachments,
+      page: 1,
+      zoom: 100,
+    });
+  };
+
   const handlePresentAssignment = (item: AssignmentItem) => {
+    if (item.status === "DRAFT") {
+      message.warning("Bài tập đang ở trạng thái bản nháp, cần công bố trước khi trình chiếu cho học sinh.");
+      return;
+    }
     setReturnTabAfterPresenter("assignments");
     setActiveTab("lesson");
     const attachments = (item.attachments || []).map((att) => ({
@@ -175,26 +235,139 @@ export default function ClassroomLearningWorkspace({
     });
   };
 
+  const teachingMaterials = materialsQuery.data || [];
+  const assignmentMaterials: Array<{
+    key: string;
+    assignment: AssignmentItem;
+    attachment: ProtectedAttachment;
+    attachmentIndex: number;
+  }> = (sessionAssignmentsQuery.data?.items || []).flatMap((item) =>
+    (item.attachments || []).map((attachment, attachmentIndex) => ({
+      key: `${item.id}:${attachment.id || attachmentIndex}`,
+      assignment: item,
+      attachment,
+      attachmentIndex,
+    }))
+  );
+  const isMaterialsLoading =
+    materialsQuery.isPending || (Boolean(classId) && sessionAssignmentsQuery.isPending);
+  const hasAnyMaterial = teachingMaterials.length > 0 || assignmentMaterials.length > 0;
+
   const materialsPopoverContent = (
-    <div className="w-72 space-y-2">
-      <div className="text-xs font-semibold text-slate-600">Chọn tài liệu buổi học để trình chiếu & vẽ trực tiếp</div>
-      {materialsQuery.isPending ? (
-        <div className="py-4 text-center"><Spin size="small" /></div>
-      ) : (materialsQuery.data?.length ?? 0) === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Buổi học chưa có tài liệu. Bạn có thể tải lên ở tab Bài tập." />
+    <div className="w-[340px] max-w-[88vw] space-y-3">
+      <div className="text-xs font-semibold text-slate-600">
+        Chọn tài liệu của buổi học để trình chiếu & vẽ trực tiếp
+      </div>
+      {isMaterialsLoading ? (
+        <div className="py-5 text-center"><Spin size="small" /></div>
+      ) : !hasAnyMaterial ? (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description="Buổi học chưa có tài liệu giảng dạy hoặc tài liệu bài tập."
+        />
       ) : (
-        <div className="max-h-64 space-y-1.5 overflow-y-auto">
-          {(materialsQuery.data || []).map((mat) => (
-            <button
-              key={mat.id}
-              type="button"
-              onClick={() => handlePresentMaterial(mat)}
-              className="flex w-full items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-left text-xs hover:border-teal-500 hover:bg-teal-50"
-            >
-              <span className="shrink-0 text-base">{getFileIcon({ fileName: mat.fileName || mat.title, title: mat.title, mimeType: mat.mimeType })}</span>
-              <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{mat.title || mat.fileName}</span>
-            </button>
-          ))}
+        <div className="max-h-80 space-y-3 overflow-y-auto pr-0.5">
+          {/* Group 1: Tài liệu giảng dạy */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-teal-700">
+              <span>Tài liệu giảng dạy</span>
+              <span>({teachingMaterials.length})</span>
+            </div>
+            {teachingMaterials.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 px-2.5 py-2 text-xs text-slate-400">
+                Chưa có tài liệu giảng dạy.
+              </div>
+            ) : (
+              teachingMaterials.map((mat) => {
+                const fileMeta = {
+                  fileName: mat.fileName || mat.title,
+                  title: mat.title,
+                  mimeType: mat.mimeType,
+                };
+                const sizeText = formatFileSize(mat.size);
+                return (
+                  <div
+                    key={mat.id}
+                    className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2"
+                  >
+                    <span className="shrink-0 text-base">{getFileIcon(fileMeta)}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-semibold text-slate-800" title={mat.title || mat.fileName || ""}>
+                        {mat.title || mat.fileName}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <Tag className="m-0 px-1 py-0 text-[10px] leading-4">{getFileTypeLabel(fileMeta)}</Tag>
+                        {sizeText && <span>{sizeText}</span>}
+                        {mat.draft && <Tag color="gold" className="m-0 px-1 py-0 text-[10px] leading-4">Bản nháp</Tag>}
+                      </div>
+                    </div>
+                    <Button
+                      size="small"
+                      type="primary"
+                      disabled={Boolean(mat.draft)}
+                      className="shrink-0 border-none bg-teal-600 text-xs hover:bg-teal-700"
+                      onClick={() => handlePresentMaterial(mat)}
+                    >
+                      Trình chiếu
+                    </Button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Group 2: Tài liệu bài tập */}
+          <div className="space-y-1.5 border-t border-slate-100 pt-2">
+            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-indigo-700">
+              <span>Tài liệu bài tập</span>
+              <span>({assignmentMaterials.length})</span>
+            </div>
+            {assignmentMaterials.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 px-2.5 py-2 text-xs text-slate-400">
+                Chưa có tài liệu đính kèm trong bài tập của buổi học.
+              </div>
+            ) : (
+              assignmentMaterials.map(({ key, assignment, attachment, attachmentIndex }) => {
+                const fileMeta = {
+                  fileName: attachment.fileName,
+                  title: attachment.fileName,
+                  mimeType: attachment.mimeType,
+                };
+                const sizeText = formatFileSize(attachment.size);
+                const isDraft = assignment.status === "DRAFT";
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2"
+                  >
+                    <span className="shrink-0 text-base">{getFileIcon(fileMeta)}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-semibold text-slate-800" title={attachment.fileName}>
+                        {attachment.fileName}
+                      </div>
+                      <div className="truncate text-[11px] text-slate-500" title={assignment.title}>
+                        Bài tập: {assignment.title}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <Tag className="m-0 px-1 py-0 text-[10px] leading-4">{getFileTypeLabel(fileMeta)}</Tag>
+                        {sizeText && <span>{sizeText}</span>}
+                        {isDraft && <Tag color="gold" className="m-0 px-1 py-0 text-[10px] leading-4">Bản nháp</Tag>}
+                      </div>
+                    </div>
+                    <Button
+                      size="small"
+                      type="primary"
+                      disabled={isDraft}
+                      className="shrink-0 border-none bg-teal-600 text-xs hover:bg-teal-700"
+                      onClick={() => handlePresentAssignmentAttachment(assignment, attachmentIndex)}
+                    >
+                      Trình chiếu
+                    </Button>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -226,7 +399,10 @@ export default function ClassroomLearningWorkspace({
             open={materialsPopoverOpen}
             onOpenChange={(open) => {
               setMaterialsPopoverOpen(open);
-              if (open) void materialsQuery.refetch();
+              if (open) {
+                void materialsQuery.refetch();
+                if (classId) void sessionAssignmentsQuery.refetch();
+              }
             }}
           >
             <Button
