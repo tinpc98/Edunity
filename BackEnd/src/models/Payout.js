@@ -33,6 +33,13 @@ const payoutSchema = new Schema(
   {
     teacherId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     amount: { type: Schema.Types.Decimal128, required: true },
+    allocations: [
+      {
+        earningId: { type: Schema.Types.ObjectId, ref: "TeacherEarning", required: true },
+        amount: { type: Schema.Types.Decimal128, required: true },
+        _id: false,
+      },
+    ],
 
     status: {
       type: String,

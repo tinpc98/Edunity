@@ -785,6 +785,7 @@ const joinSession = async (user, sessionId) => {
   if (!mongoose.isValidObjectId(sessionId)) throw sessionNotFound();
   const session = await Session.findById(sessionId);
   if (!session) throw sessionNotFound();
+  if (session.isDemo) demoAccess.assertEnabled();
   if (session.isDemo && videoProvider.getProviderName() !== "LIVEKIT") {
     throw new AppError("Cần cấu hình LiveKit cho lớp demo.", "VIDEO_PROVIDER_UNAVAILABLE", 503);
   }
@@ -1057,6 +1058,7 @@ const startSession = async (teacherId, sessionId) => {
   await getVerifiedTeacher(teacherId);
   const session = await getOwnSession(teacherId, sessionId);
   if (session.isDemo) {
+    demoAccess.assertEnabled();
     return require("./demoModeService").exclusive(async () => {
       const current = await getOwnSession(teacherId, sessionId);
       if (demoAccess.isLive(current)) return current;

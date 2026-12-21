@@ -12,7 +12,7 @@ const mongoose = require("mongoose");
 const { User, RefreshToken, ScholarshipCampaign, Class, Session, Enrollment, Category, Subject, Course } = require("../src/models");
 const { hashPassword } = require("../src/utils/password");
 const { getSecret } = require("../src/utils/jwt");
-const { validateEnv } = require("../src/config/env");
+const { validateEnv, isDemoModeEnabled } = require("../src/config/env");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 
 const STRONG = {
@@ -153,6 +153,14 @@ describe("P0: startup configuration", () => {
 
   it("accepts development with nothing but NODE_ENV", () => {
     expect(validateEnv({ NODE_ENV: "development" })).toEqual([]);
+  });
+
+  it("keeps Demo Mode off by default and rejects it in production", () => {
+    expect(isDemoModeEnabled({ NODE_ENV: "development" })).toBe(false);
+    expect(isDemoModeEnabled({ NODE_ENV: "development", DEMO_MODE_ENABLED: "true" })).toBe(true);
+    expect(isDemoModeEnabled({ NODE_ENV: "production", DEMO_MODE_ENABLED: "true" })).toBe(false);
+    expect(validateEnv({ ...PROD, DEMO_MODE_ENABLED: "true" }).join()).toMatch(/DEMO_MODE_ENABLED=true is not allowed in production/);
+    expect(validateEnv({ NODE_ENV: "development", DEMO_MODE_ENABLED: "enabled" }).join()).toMatch(/DEMO_MODE_ENABLED must be true or false/);
   });
 
   it("allows parent login sandbox for a dedicated loopback development database", () => {

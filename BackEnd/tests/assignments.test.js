@@ -10,6 +10,7 @@ const {
   Class,
   Course,
   CurriculumUnit,
+  DemoConfiguration,
   Enrollment,
   FamilyLink,
   GradeHistory,
@@ -38,6 +39,7 @@ const FAKE_BYTES = Buffer.from("not-a-valid-image-or-pdf");
 
 const tokenFor = (user) => signAccessToken(user);
 const auth = (user) => ({ Authorization: `Bearer ${tokenFor(user)}` });
+afterEach(() => jest.restoreAllMocks());
 
 describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () => {
   let tmpStorage;
@@ -59,7 +61,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
     if (tmpStorage) fs.rmSync(tmpStorage, { recursive: true, force: true });
   });
 
-  async function seedClassFixture({ classStatus = "IN_PROGRESS" } = {}) {
+  async function seedClassFixture({ classStatus = "IN_PROGRESS", isDemo = false } = {}) {
     const actors = await seedActorsAndCatalog();
     const { admin, teacher, student, category, course, subject } = actors;
     await User.updateOne(
@@ -142,6 +144,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
       capacity: 20,
       enrolledCount: 2,
       status: classStatus,
+      isDemo,
       syllabusVersionId: syllabus._id,
       syllabusVersionNumber: 1,
       startDate: new Date(now.getTime() - 24 * 3600_000),
@@ -158,6 +161,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
       startDatetime: new Date(now.getTime() + 2 * 3600_000),
       endDatetime: new Date(now.getTime() + 3 * 3600_000),
       status: "SCHEDULED",
+      isDemo,
     });
 
     const enr1 = await Enrollment.create({
@@ -365,6 +369,7 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
         ],
       })
       .expect(201)).body.data;
+    expect(assignment.isDemo).toBe(false);
 
     const attachmentPath = `/api${assignment.attachments[0].downloadPath}`;
     await request(app).get(attachmentPath).set(auth(f.teacher)).expect(200);
@@ -395,10 +400,74 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
       })
       .expect(201)).body.data.submission;
     const storedSubmission = await AssignmentSubmission.findById(submission.id).lean();
+    expect(storedSubmission.isDemo).toBe(false);
     expect(storedSubmission.enrollmentId).toBeTruthy();
     const ownFilePath = `/api${submission.versions[0].attachments[0].downloadPath}`;
     await request(app).get(ownFilePath).set(auth(f.student)).expect(200);
     await request(app).get(ownFilePath).set(auth(f.student2)).expect(403);
+  });
+
+  test("Demo assignments remain available and submittable across Demo session cycles", async () => {
+    jest.replaceProperty(process, "env", { ...process.env, DEMO_MODE_ENABLED: "true" });
+    const f = await seedClassFixture({ isDemo: true, classStatus: "DRAFT" });
+    const nextDemoSession = await Session.create({
+      classId: f.cls._id,
+      className: f.cls.className,
+      teacherId: f.teacher._id,
+      title: "Buổi Demo tiếp theo",
+      isDemo: true,
+      demoDurationMinutes: 60,
+      startDatetime: new Date(),
+      endDatetime: new Date(Date.now() + 60 * 60_000),
+      status: "WAITING",
+      roomState: "WAITING",
+    });
+    await DemoConfiguration.create({
+      _id: "system", classId: f.cls._id, sessionId: nextDemoSession._id,
+      controllerIds: [f.teacher._id], durationMinutes: 60,
+    });
+
+    const assignment = (await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assignments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Bài tập thử Demo",
+        description: "Bài tập giữ nguyên qua các buổi Demo.",
+        sessionId: String(f.lesson._id),
+        dueAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
+        publishNow: true,
+      })
+      .expect(201)).body.data;
+    expect(assignment.isDemo).toBe(true);
+
+    const visible = await request(app)
+      .get(`/api/student/classes/${f.cls._id}/assignments?sessionId=${nextDemoSession._id}`)
+      .set(auth(f.student)).expect(200);
+    expect(visible.body.data.items.map((item) => item.assignment.id)).toContain(assignment.id);
+
+    const submitted = await request(app)
+      .post(`/api/student/assignments/${assignment.id}/submissions`)
+      .set(auth(f.student)).send({ textContent: "Bài làm thử." }).expect(201);
+    const storedSubmission = await AssignmentSubmission.findOne({ assignmentId: assignment.id, studentId: f.student._id }).lean();
+    expect(storedSubmission).toMatchObject({ isDemo: true, enrollmentId: f.enr1._id });
+    expect(await AssignmentSubmission.countDocuments({ assignmentId: assignment.id, isDemo: true })).toBe(1);
+  });
+
+  test("Demo class assignment APIs are blocked when Demo Mode is disabled", async () => {
+    jest.replaceProperty(process, "env", { ...process.env, DEMO_MODE_ENABLED: "false" });
+    const f = await seedClassFixture({ isDemo: true, classStatus: "DRAFT" });
+
+    await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assignments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Disabled Demo assignment",
+        description: "Backend Demo Mode is disabled.",
+        sessionId: String(f.lesson._id),
+        dueAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
+        publishNow: true,
+      })
+      .expect(403);
   });
 
   test("5, 7-17: Submission versions, deadlines, late rules, idempotency, draft/publish grades, 0 score, edit history", async () => {
@@ -714,6 +783,37 @@ describe("Prompt 06 — Assignments, Submissions, Grading & GradeHistory", () =>
     expect(afterReplan.isDeleted).not.toBe(true);
     expect(String(afterReplan.classId)).toBe(String(draftFixture.cls._id));
 
+    // 2. Demo class excluded from official student global list, parent list, and gradebook helper
+    await clearDB();
+    jest.replaceProperty(process, "env", { ...process.env, DEMO_MODE_ENABLED: "true" });
+    const demoFixture = await seedClassFixture({ isDemo: true });
+    await DemoConfiguration.create({
+      _id: "system", classId: demoFixture.cls._id, sessionId: demoFixture.lesson._id,
+      controllerIds: [demoFixture.teacher._id], durationMinutes: 60,
+    });
+    const aDemo = (
+      await request(app)
+        .post(`/api/teacher/classes/${demoFixture.cls._id}/assignments`)
+        .set(auth(demoFixture.teacher))
+        .send({
+          title: "Bài Demo",
+          description: "Demo",
+          sessionId: String(demoFixture.lesson._id),
+          dueAt: new Date(Date.now() + 12 * 3600_000).toISOString(),
+          publishNow: true,
+        })
+        .expect(201)
+    ).body.data;
+
+    const studentGlobal = await request(app).get("/api/student/assignments").set(auth(demoFixture.student)).expect(200);
+    expect(studentGlobal.body.data.items).toHaveLength(0);
+    const parentDemo = await request(app)
+      .get(`/api/parent/children/${demoFixture.student._id}/assignments`)
+      .set(auth(demoFixture.parent))
+      .expect(200);
+    expect(parentDemo.body.data.items).toHaveLength(0);
+    expect(await assignmentService.getPublishedAssignmentScores(String(demoFixture.cls._id))).toEqual([]);
+    expect(aDemo.isDemo).toBe(true);
     // 3. Deadline reminders are deduplicated & optimistic version conflict blocks stale grade overwrite
     await clearDB();
     const f = await seedClassFixture();

@@ -756,7 +756,7 @@ const listClassAssignmentsForStaff = async (user, classId, query = {}, paging = 
   if (query.status && Assignment.ASSIGNMENT_STATUSES.includes(query.status)) {
     filter.status = query.status;
   }
-  if (query.sessionId) {
+  if (query.sessionId && !cls.isDemo) {
     assertId(query.sessionId, "Buổi học không hợp lệ.", "VALIDATION_ERROR");
     filter.sessionId = query.sessionId;
   }
@@ -1308,11 +1308,15 @@ const listStudentAssignments = async (studentUser, query = {}, paging = { page: 
     };
   }
 
-  const classFilter = {
-    _id: { $in: enrolledClassIds },
-    status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] },
-    ...NOT_DELETED,
-  };
+  const classFilter = { _id: { $in: enrolledClassIds }, ...NOT_DELETED };
+  if (query.classId) {
+    classFilter.$or = [
+      { status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] } },
+      { isDemo: true },
+    ];
+  } else {
+    classFilter.status = { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] };
+  }
   // Global overview excludes demo classes; explicit classId view still respects demo if enrolled
   if (!query.classId) {
     classFilter.isDemo = { $ne: true };
@@ -1320,6 +1324,7 @@ const listStudentAssignments = async (studentUser, query = {}, paging = { page: 
 
   const classes = await Class.find(classFilter).select("_id className courseTitle status isDemo").lean();
   const classMap = new Map(classes.map((c) => [String(c._id), c]));
+  const demoClassScope = Boolean(query.classId && classes.some((c) => String(c._id) === String(query.classId) && c.isDemo));
   const validClassIds = classes.map((c) => c._id);
   if (!validClassIds.length) {
     return {
@@ -1334,7 +1339,7 @@ const listStudentAssignments = async (studentUser, query = {}, paging = { page: 
     $or: [{ publishAt: null }, { publishAt: { $lte: now } }],
     ...NOT_DELETED,
   };
-  if (query.sessionId) {
+  if (query.sessionId && !demoClassScope) {
     assertId(query.sessionId, "Buổi học không hợp lệ.", "VALIDATION_ERROR");
     assignmentFilter.sessionId = query.sessionId;
   }
@@ -1433,7 +1438,7 @@ const saveStudentDraft = async (studentUser, assignmentId, body = {}) => {
   const assignment = await loadAssignmentOrThrow(assignmentId);
   const cls = await loadLearningClass(assignment.classId);
   const { enrollment } = await authorizeLearning(studentUser, cls);
-  if (!SUBMITTABLE_CLASS_STATUSES.includes(cls.status)) {
+  if (!cls.isDemo && !SUBMITTABLE_CLASS_STATUSES.includes(cls.status)) {
     throw new AppError("Lớp học không còn ở trạng thái nhận bài tập.", "CLASS_NOT_ACCEPTING_SUBMISSIONS", 409);
   }
   if (!enrollment) throw new AppError("Học sinh chưa có quyền tham gia lớp này.", "NOT_ENROLLED", 403);
@@ -1487,7 +1492,7 @@ const submitAssignment = async (studentUser, assignmentId, body = {}, { idempote
   const preAssignment = await loadAssignmentOrThrow(assignmentId);
   const cls = await loadLearningClass(preAssignment.classId);
   await authorizeLearning(studentUser, cls);
-  if (!SUBMITTABLE_CLASS_STATUSES.includes(cls.status)) {
+  if (!cls.isDemo && !SUBMITTABLE_CLASS_STATUSES.includes(cls.status)) {
     throw new AppError("Lớp học đã kết thúc hoặc đã hủy, không thể nộp bài.", "CLASS_NOT_ACCEPTING_SUBMISSIONS", 409);
   }
 

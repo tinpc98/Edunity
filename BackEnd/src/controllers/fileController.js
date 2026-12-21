@@ -2,6 +2,7 @@ const path = require("node:path");
 const storage = require("../services/storageService");
 const {
   User,
+  Payout,
   ScholarshipApplication,
   VerificationOrganization,
   VerificationOrganizationMember,
@@ -24,6 +25,7 @@ exports.uploadPrivate = handle(async (req) => {
     throw validationError(`purpose must be one of ${storage.PRIVATE_PURPOSES.join(", ")}`);
   }
   if (purpose === "REFUND_PROOF" && req.user.role !== "ADMIN") throw FORBIDDEN("Only ADMIN can upload refund proof");
+  if (purpose === "PAYOUT_PROOF" && req.user.role !== "ADMIN") throw FORBIDDEN("Only ADMIN can upload payout proof");
 
   if (req.user.role === "TEACHER") {
     if (purpose === "SCHOLARSHIP_PROOF") {
@@ -117,6 +119,12 @@ exports.createSignedUrl = handle(async (req) => {
   let isAllowed = false;
   if (req.user.role === "ADMIN" || (req.user.role !== "VERIFIER" && parsed.ownerId === req.user.id.toString())) {
     isAllowed = true;
+  } else if (req.user.role === "TEACHER" && parsed.purpose === "PAYOUT_PROOF") {
+    const ownsPayout = await Payout.exists({
+      teacherId: req.user.id,
+      "bankTransferProof.proofDocumentKey": storageKey,
+    });
+    isAllowed = Boolean(ownsPayout);
   } else if (req.user.role === "VERIFIER" && parsed.purpose === "SCHOLARSHIP_PROOF") {
     await require("../services/rolePermissionService").assertPermission("verifier.dossiers", req.user.role);
     const member = await VerificationOrganizationMember.findOne({

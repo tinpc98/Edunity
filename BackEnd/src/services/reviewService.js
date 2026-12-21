@@ -1,5 +1,5 @@
 const mongoose = require("mongoose");
-const { Review, Enrollment, Class, Session, User, FamilyLink, Report, AuditLog } = require("../models");
+const { Review, Enrollment, Class, Session, User, Report, AuditLog } = require("../models");
 const { AppError, FORBIDDEN, CLASS_NOT_FOUND } = require("../utils/errors");
 const { assertId, paged, validationError, escapeRegex } = require("../utils/http");
 const { notify } = require("./notificationService");
@@ -74,9 +74,11 @@ const createReview = async (reviewerId, classId, body = {}, reviewerRole = "STUD
   const preCls = await Class.findOne({ _id: classId, ...NOT_DELETED });
   if (!preCls) throw CLASS_NOT_FOUND();
 
-  if (!["STUDENT", "PARENT"].includes(reviewerRole)) throw FORBIDDEN();
-  const studentId = reviewerRole === "PARENT" ? body.studentId : reviewerId;
-  if (!mongoose.isValidObjectId(studentId)) throw FORBIDDEN("Only the linked parent may review for this student");
+  if (reviewerRole !== "STUDENT") {
+    throw new AppError("Chá»‰ há»c sinh Ä‘Ã£ hoÃ n thÃ nh khÃ³a há»c má»›i Ä‘Æ°á»£c Ä‘Ã¡nh giÃ¡ giÃ¡o viÃªn.", "REVIEW_NOT_ALLOWED", 403);
+  }
+  const studentId = reviewerId;
+  if (!mongoose.isValidObjectId(studentId)) throw FORBIDDEN("A valid student account is required to submit a review.");
   const ratingDetails = {};
   const hasRatingDetails = RATING_CRITERIA.some((key) => body[key] !== undefined);
   if (hasRatingDetails) {
@@ -115,24 +117,15 @@ const createReview = async (reviewerId, classId, body = {}, reviewerRole = "STUD
         throw new AppError("You can review this class after the full program is completed", "REVIEW_NOT_ALLOWED", 403);
       }
 
-      if (reviewerRole === "PARENT" && !(await FamilyLink.exists({
-        parentId: reviewerId,
-        studentId,
-        status: "LINKED",
-      }).session(session))) {
-        throw new AppError("Only a linked parent may review this student's class", "REVIEW_NOT_ALLOWED", 403);
-      }
-
       const enrollment = await Enrollment.findOne({
         studentId,
         classId: cls._id,
-        enrollmentStatus: { $in: ["CONFIRMED", "COMPLETED"] },
+        enrollmentStatus: "COMPLETED",
       }).session(session);
-      if (!enrollment) throw new AppError("Only enrolled students can review this class", "REVIEW_NOT_ALLOWED", 403);
+      if (!enrollment) throw new AppError("Chá»‰ há»c sinh Ä‘Ã£ hoÃ n thÃ nh khÃ³a há»c má»›i Ä‘Æ°á»£c Ä‘Ã¡nh giÃ¡.", "REVIEW_NOT_ALLOWED", 403);
 
-      const duplicateFilter = reviewerRole === "STUDENT"
-        ? { classId: cls._id, studentId, $or: [{ reviewerId }, { reviewerId: { $exists: false } }, { reviewerId: null }] }
-        : { classId: cls._id, studentId, reviewerId };
+      const duplicateFilter = { classId: cls._id, studentId,
+        $or: [{ reviewerId }, { reviewerId: { $exists: false } }, { reviewerId: null }] };
       if (await Review.exists(duplicateFilter).session(session)) {
         throw new AppError("You have already reviewed this class", "DUPLICATE_REVIEW", 409);
       }

@@ -6,12 +6,14 @@ const {
   Class,
   Course,
   CurriculumUnit,
+  DemoConfiguration,
   Enrollment,
   GradeHistory,
   Session,
   Subject,
   User,
 } = require("../models");
+const demoAccess = require("./demoAccess");
 const { AppError, FORBIDDEN, NOT_FOUND } = require("../utils/errors");
 const { assertId, isBlank, paged, validationError } = require("../utils/http");
 const clock = require("../utils/clock");
@@ -43,12 +45,33 @@ const parseDate = (value, fieldName, { required = false } = {}) => {
   return date;
 };
 
+const isAuthorizedDemoController = async (teacherId, cls, dbSession = null) => {
+  if (!cls?.isDemo) return false;
+  demoAccess.assertEnabled();
+  const q = DemoConfiguration.findOne({ _id: demoAccess.DEMO_ID, classId: cls._id });
+  if (dbSession) q.session(dbSession);
+  const config = await q.lean();
+  return Boolean(demoAccess.hasController(config, teacherId));
+};
+
+const assertTeacherCanManageClass = async (teacherId, cls, forbiddenMessage, dbSession = null) => {
+  if (!cls) throw FORBIDDEN(forbiddenMessage);
+  if (cls.isDemo) {
+    if (await isAuthorizedDemoController(teacherId, cls, dbSession)) return;
+  }
+  if (String(cls.teacherId) !== String(teacherId)) {
+    throw FORBIDDEN(forbiddenMessage);
+  }
+};
+
 const loadOwnedClassForTeacher = async (teacherId, classId) => {
   await getVerifiedTeacher(teacherId);
   const cls = await loadLearningClass(classId);
-  if (String(cls.teacherId) !== String(teacherId)) {
-    throw FORBIDDEN("Bạn chỉ được quản lý bài kiểm tra trong lớp do mình phụ trách.");
-  }
+  await assertTeacherCanManageClass(
+    teacherId,
+    cls,
+    "Bạn chỉ được quản lý bài kiểm tra trong lớp do mình phụ trách."
+  );
   return cls;
 };
 
@@ -1193,7 +1216,8 @@ const getAssessmentDetailForStaff = async (user, assessmentId) => {
 const getAssessmentAttemptsRoster = async (user, assessmentId, query = {}) => {
   const assessment = await loadAssessmentOrThrow(assessmentId);
   const cls = await loadLearningClass(assessment.classId);
-  if (user.role !== "ADMIN" && !isClassTeacher(user, cls)) {
+  const canDemoView = user.role === "TEACHER" && (await isAuthorizedDemoController(user.id, cls));
+  if (user.role !== "ADMIN" && !isClassTeacher(user, cls) && !canDemoView) {
     throw FORBIDDEN("Bạn không có quyền xem bài làm kiểm tra của lớp này.");
   }
 
@@ -1324,10 +1348,15 @@ const gradeAttempt = async (teacherId, attemptId, body = {}) => {
 
       assessmentDoc = await loadAssessmentOrThrow(attempt.assessmentId, dbSession);
       clsDoc = await Class.findOne({ _id: assessmentDoc.classId, ...NOT_DELETED }).session(dbSession).lean();
-      if (!clsDoc || String(clsDoc.teacherId) !== String(teacherId)) {
-        throw FORBIDDEN("Bạn chỉ được chấm bài kiểm tra trong lớp do mình phụ trách.");
+      await assertTeacherCanManageClass(
+        teacherId,
+        clsDoc,
+        "Bạn chỉ được chấm bài kiểm tra trong lớp do mình phụ trách.",
+        dbSession
+      );
+      if (!clsDoc.isDemo) {
+        await assertGradeEditAllowed(clsDoc._id, dbSession, attempt.studentId);
       }
-      await assertGradeEditAllowed(clsDoc._id, dbSession, attempt.studentId);
 
       if (body.version !== undefined && Number(body.version) !== Number(attempt.version || 0)) {
         throw new AppError("Lượt làm bài đã thay đổi từ thao tác khác. Vui lòng tải lại.", "GRADE_VERSION_CONFLICT", 409);
@@ -1445,7 +1474,7 @@ const gradeAttempt = async (teacherId, attemptId, body = {}) => {
 
       attempt.version = (attempt.version || 0) + 1;
       await attempt.save({ session: dbSession });
-      if (action === "PUBLISH" && (!wasPublished || prevTotal !== attempt.totalScore)) {
+      if (!clsDoc.isDemo && action === "PUBLISH" && (!wasPublished || prevTotal !== attempt.totalScore)) {
         const reason = String(body.reason || "Công bố điểm kiểm tra").trim().slice(0, 500);
         await flagFinalSummaryNeedsUpdate(clsDoc._id, attempt.studentId, reason, dbSession);
       }
@@ -1479,7 +1508,7 @@ const bulkPublishResults = async (teacherId, assessmentId) => {
   await getVerifiedTeacher(teacherId);
   const assessment = await loadAssessmentOrThrow(assessmentId);
   const cls = await loadLearningClass(assessment.classId);
-  if (String(cls.teacherId) !== String(teacherId)) throw FORBIDDEN("Bạn không có quyền công bố điểm lớp này.");
+  await assertTeacherCanManageClass(teacherId, cls, "Bạn không có quyền công bố điểm lớp này.");
 
   const now = clock.getNow();
   const publishedAttempts = [];
@@ -1504,44 +1533,60 @@ const bulkPublishResults = async (teacherId, assessmentId) => {
         status: "GRADED",
         totalScore: { $ne: null },
       }).session(dbSession);
-      await assertGradeEditAllowed(cls._id, dbSession, targets.map((attempt) => attempt.studentId));
+      if (!cls.isDemo) {
+        await assertGradeEditAllowed(cls._id, dbSession, targets.map((attempt) => attempt.studentId));
+      }
 
       for (const att of targets) {
-        att.status = "PUBLISHED";
-        att.publishedBy = teacherId;
-        att.publishedAt = now;
-        att.version = (att.version || 0) + 1;
-        await att.save({ session: dbSession });
+        const updatedAtt = await AssessmentAttempt.findOneAndUpdate(
+          {
+            _id: att._id,
+            status: "GRADED",
+            totalScore: { $ne: null },
+          },
+          {
+            $set: {
+              status: "PUBLISHED",
+              publishedBy: teacherId,
+              publishedAt: now,
+            },
+            $inc: { version: 1 },
+          },
+          { session: dbSession, returnDocument: "after" }
+        );
+        if (!updatedAtt) continue;
 
         await GradeHistory.create(
           [
             {
-              classId: att.classId,
-              studentId: att.studentId,
+              classId: updatedAtt.classId,
+              studentId: updatedAtt.studentId,
               entityType: "ASSESSMENT_ATTEMPT",
-              entityId: att._id,
+              entityId: updatedAtt._id,
               action: "INITIAL_PUBLISH",
               actorId: teacherId,
               actorRole: "TEACHER",
-              previousValue: { status: "GRADED", totalScore: att.totalScore },
+              previousValue: { status: "GRADED", totalScore: updatedAtt.totalScore },
               newValue: {
                 status: "PUBLISHED",
-                totalScore: att.totalScore,
-                maxScoreSnapshot: att.maxScoreSnapshot,
-                normalizedScore10: att.normalizedScore10,
-                attemptNumber: att.attemptNumber,
+                totalScore: updatedAtt.totalScore,
+                maxScoreSnapshot: updatedAtt.maxScoreSnapshot,
+                normalizedScore10: updatedAtt.normalizedScore10,
+                attemptNumber: updatedAtt.attemptNumber,
               },
               reason: "Công bố kết quả kiểm tra hàng loạt",
             },
           ],
           { session: dbSession }
         );
-        publishedAttempts.push(att.toObject());
+        publishedAttempts.push(updatedAtt.toObject());
       }
 
-      const studentIds = new Set(targets.map((att) => String(att.studentId)));
-      for (const studentId of studentIds) {
-        await flagFinalSummaryNeedsUpdate(cls._id, studentId, "Công bố điểm kiểm tra hàng loạt", dbSession);
+      if (!cls.isDemo) {
+        const studentIds = new Set(publishedAttempts.map((att) => String(att.studentId)));
+        for (const studentId of studentIds) {
+          await flagFinalSummaryNeedsUpdate(cls._id, studentId, "Công bố điểm kiểm tra hàng loạt", dbSession);
+        }
       }
 
       await Assessment.updateOne(
@@ -1576,7 +1621,8 @@ const bulkPublishResults = async (teacherId, assessmentId) => {
 const getAssessmentGradeHistory = async (user, assessmentId) => {
   const assessment = await loadAssessmentOrThrow(assessmentId);
   const cls = await loadLearningClass(assessment.classId);
-  if (user.role !== "ADMIN" && !isClassTeacher(user, cls)) {
+  const canDemoView = user.role === "TEACHER" && (await isAuthorizedDemoController(user.id, cls));
+  if (user.role !== "ADMIN" && !isClassTeacher(user, cls) && !canDemoView) {
     throw FORBIDDEN("Bạn không có quyền xem lịch sử điểm của đề kiểm tra này.");
   }
   const attemptIds = (await AssessmentAttempt.find({ assessmentId: assessment._id }).select("_id").lean()).map((a) => a._id);
@@ -1632,8 +1678,16 @@ const listStudentAssessments = async (studentUser, query = {}, paging = { page: 
     };
   }
 
-  const classFilter = { _id: { $in: classIds }, status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] }, ...NOT_DELETED };
-  if (!query.classId) classFilter.isDemo = { $ne: true };
+  const classFilter = { _id: { $in: classIds }, ...NOT_DELETED };
+  if (query.classId) {
+    classFilter.$or = [
+      { status: { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] } },
+      { isDemo: true },
+    ];
+  } else {
+    classFilter.status = { $in: ["OPEN", "IN_PROGRESS", "COMPLETED"] };
+    classFilter.isDemo = { $ne: true };
+  }
 
   const classes = await Class.find(classFilter).select("_id className courseTitle status isDemo").lean();
   const classMap = new Map(classes.map((c) => [String(c._id), c]));
@@ -1685,7 +1739,7 @@ const listStudentAssessments = async (studentUser, query = {}, paging = { page: 
       a.status === "PUBLISHED" &&
       now >= new Date(a.openAt) &&
       now < new Date(a.closeAt) &&
-      ACTIVE_CLASS_STATUSES.includes(classMap.get(String(a.classId))?.status);
+      (classMap.get(String(a.classId))?.isDemo || ACTIVE_CLASS_STATUSES.includes(classMap.get(String(a.classId))?.status));
 
     return {
       assessment: presentAssessment(a, { ...maps, classMap }),
@@ -1759,7 +1813,7 @@ const startOrResumeAttempt = async (studentUser, assessmentId, { idempotencyKey 
   const preAssessment = await loadAssessmentOrThrow(assessmentId);
   const cls = await loadLearningClass(preAssessment.classId);
   await authorizeLearning(studentUser, cls);
-  if (!ACTIVE_CLASS_STATUSES.includes(cls.status)) {
+  if (!cls.isDemo && !ACTIVE_CLASS_STATUSES.includes(cls.status)) {
     throw new AppError("Lớp học đã kết thúc hoặc đã hủy, không thể làm bài kiểm tra.", "CLASS_NOT_ACCEPTING_ATTEMPTS", 409);
   }
   const enrollment = await Enrollment.findOne({

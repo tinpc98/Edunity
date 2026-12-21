@@ -15,9 +15,141 @@ const { serializeDecimal128 } = require("../utils/serialize");
 const {
   isMondayWithdrawalWindow,
   isFridayPayoutWindow,
+  canBypassPayoutDayWindowForTeacher,
   getVietnamTimeParts,
 } = require("./settlementService");
 const { claimBankProof, verifyBankProof } = require("./bankProofService");
+const storage = require("./storageService");
+
+const round2 = (v) => Math.round(Number(v || 0) * 100) / 100;
+
+const getRemainingAvailableForEarning = (e) => {
+  if (!e || e.status !== "AVAILABLE") return 0;
+  const net = toNum(e.netAmount);
+  const paid = toNum(e.paidOutAmount);
+  const alloc = toNum(e.allocatedAmount);
+  // Legacy fallback: older earning locked by payoutId with 0 tracked partial amounts
+  if (paid === 0 && alloc === 0 && e.payoutId) return 0;
+  return Math.max(0, round2(net - paid - alloc));
+};
+
+const settlePayoutAllocations = async (payout, bankReference, now, session) => {
+  const allocations = Array.isArray(payout.allocations) ? payout.allocations : [];
+  if (allocations.length > 0) {
+    const fullyPaidEarningIds = [];
+    for (const alloc of allocations) {
+      const earning = await TeacherEarning.findById(alloc.earningId).session(session);
+      if (!earning) continue;
+      const slice = round2(toNum(alloc.amount));
+      const net = toNum(earning.netAmount);
+      const nextPaid = Math.min(net, round2(toNum(earning.paidOutAmount) + slice));
+      const nextAlloc = Math.max(0, round2(toNum(earning.allocatedAmount) - slice));
+      const isFullyPaid = nextPaid >= net - 0.001;
+
+      await TeacherEarning.updateOne(
+        { _id: earning._id },
+        {
+          $set: {
+            paidOutAmount: toDec(nextPaid),
+            allocatedAmount: toDec(nextAlloc),
+            status: isFullyPaid ? "PAID_OUT" : "AVAILABLE",
+            payoutId: isFullyPaid ? payout._id : nextAlloc > 0 ? earning.payoutId : null,
+          },
+          $push: {
+            settlementAuditTrail: {
+              action: isFullyPaid ? "PAID_OUT" : "PARTIAL_PAID_OUT",
+              note: `Disbursed ${slice.toLocaleString("vi-VN")}đ via Payout #${payout._id} with bank ref ${bankReference || "N/A"}`,
+              timestamp: now,
+            },
+          },
+        },
+        { session },
+      );
+
+      if (isFullyPaid) fullyPaidEarningIds.push(earning._id);
+    }
+
+    if (TeacherSettlement && fullyPaidEarningIds.length > 0) {
+      await TeacherSettlement.updateMany(
+        { earningId: { $in: fullyPaidEarningIds } },
+        { $set: { status: "PAID_OUT" } },
+        { session },
+      );
+    }
+    return;
+  }
+
+  // Legacy fallback for payouts created before partial allocation tracking
+  await TeacherEarning.updateMany(
+    { payoutId: payout._id },
+    {
+      $set: { status: "PAID_OUT" },
+      $push: {
+        settlementAuditTrail: {
+          action: "PAID_OUT",
+          note: `Disbursed via Payout #${payout._id} with bank ref ${bankReference || "N/A"}`,
+          timestamp: now,
+        },
+      },
+    },
+    { session },
+  );
+
+  if (TeacherSettlement) {
+    const attachedEarnings = await TeacherEarning.find({ payoutId: payout._id }).select("_id").session(session);
+    await TeacherSettlement.updateMany(
+      { earningId: { $in: attachedEarnings.map((e) => e._id) } },
+      { $set: { status: "PAID_OUT" } },
+      { session },
+    );
+  }
+};
+
+const releasePayoutAllocations = async (payout, reasonNote, now, session) => {
+  const allocations = Array.isArray(payout.allocations) ? payout.allocations : [];
+  if (allocations.length > 0) {
+    for (const alloc of allocations) {
+      const earning = await TeacherEarning.findById(alloc.earningId).session(session);
+      if (!earning) continue;
+      const slice = round2(toNum(alloc.amount));
+      const nextAlloc = Math.max(0, round2(toNum(earning.allocatedAmount) - slice));
+      await TeacherEarning.updateOne(
+        { _id: earning._id },
+        {
+          $set: {
+            allocatedAmount: toDec(nextAlloc),
+            payoutId: nextAlloc > 0 ? earning.payoutId : null,
+          },
+          $push: {
+            settlementAuditTrail: {
+              action: "PAYOUT_RELEASED",
+              note: `Released ${slice.toLocaleString("vi-VN")}đ from rejected Payout #${payout._id}: ${reasonNote}`,
+              timestamp: now,
+            },
+          },
+        },
+        { session },
+      );
+    }
+    return;
+  }
+
+  // Legacy fallback
+  await TeacherEarning.updateMany(
+    { payoutId: payout._id },
+    {
+      $set: { payoutId: null },
+      $push: {
+        settlementAuditTrail: {
+          action: "PAYOUT_RELEASED",
+          note: `Released from rejected Payout #${payout._id}: ${reasonNote}`,
+          timestamp: now,
+        },
+      },
+    },
+    { session },
+  );
+};
 
 const payoutNotFound = () =>
   new AppError("Payout not found", "PAYOUT_NOT_FOUND", 404);
@@ -48,8 +180,9 @@ function getNextFriday(from = new Date()) {
 const requestPayout = async (teacherId, body = {}, options = {}) => {
   const now = options.now instanceof Date ? options.now : new Date();
 
-  // BR-09: Monday 08:00–17:00 window check
-  if (!options.skipWindowCheck && !isMondayWithdrawalWindow(now)) {
+  // BR-09: Monday 08:00–17:00 window check (bypassed ONLY in development + DEMO_MODE_ENABLED=true for Nguyễn Thu Hà)
+  const demoDayBypass = canBypassPayoutDayWindowForTeacher(teacherId);
+  if (!options.skipWindowCheck && !isMondayWithdrawalWindow(now) && !demoDayBypass) {
     throw new AppError(
       "Yêu cầu rút tiền chỉ được gửi vào Thứ Hai từ 08:00 đến 17:00 (giờ Việt Nam)",
       "WITHDRAWAL_WINDOW_CLOSED",
@@ -90,14 +223,18 @@ const requestPayout = async (teacherId, body = {}, options = {}) => {
       const availableEarnings = await TeacherEarning.find({
         teacherId,
         status: "AVAILABLE",
-        payoutId: null,
-      }).session(session);
+      })
+        .sort({ availableAt: 1, createdAt: 1 })
+        .session(session);
 
-      const totalAvailable = availableEarnings.reduce(
-        (sum, e) => sum + toNum(e.netAmount),
-        0,
+      const candidates = availableEarnings
+        .map((e) => ({ earning: e, remaining: getRemainingAvailableForEarning(e) }))
+        .filter((c) => c.remaining > 0);
+
+      const totalAvailable = round2(
+        candidates.reduce((sum, c) => sum + c.remaining, 0),
       );
-      if (!availableEarnings.length || totalAvailable <= 0) {
+      if (!candidates.length || totalAvailable <= 0) {
         throw new AppError(
           "Không có thu nhập khả dụng để rút tiền",
           "INSUFFICIENT_AVAILABLE_BALANCE",
@@ -106,33 +243,35 @@ const requestPayout = async (teacherId, body = {}, options = {}) => {
       }
 
       let payoutAmount = totalAvailable;
-      let targetEarnings = availableEarnings;
 
       if (requestedAmount !== undefined && requestedAmount !== null) {
-        const reqNum = toNum(requestedAmount);
-        if (reqNum <= 0) {
+        const reqNum = round2(toNum(requestedAmount));
+        if (!Number.isFinite(reqNum) || reqNum <= 0) {
           throw new AppError(
             "Số tiền rút phải lớn hơn 0",
             "INVALID_AMOUNT",
             400,
           );
         }
-        if (reqNum > totalAvailable) {
+        if (reqNum > totalAvailable + 0.001) {
           throw new AppError(
             `Số tiền yêu cầu (${reqNum.toLocaleString("vi-VN")}đ) vượt quá số dư khả dụng (${totalAvailable.toLocaleString("vi-VN")}đ)`,
             "INSUFFICIENT_AVAILABLE_BALANCE",
             400,
           );
         }
-        // Allocate earnings to cover requested amount
         payoutAmount = reqNum;
-        let runningSum = 0;
-        targetEarnings = [];
-        for (const e of availableEarnings) {
-          targetEarnings.push(e);
-          runningSum += toNum(e.netAmount);
-          if (runningSum >= reqNum) break;
-        }
+      }
+
+      // Allocate exact slices across available earnings (supports partial & multi-earning withdrawals)
+      let stillNeeded = payoutAmount;
+      const allocations = [];
+      for (const { earning, remaining } of candidates) {
+        if (stillNeeded <= 0.001) break;
+        const slice = round2(Math.min(remaining, stillNeeded));
+        if (slice <= 0) continue;
+        allocations.push({ earning, amount: slice });
+        stillNeeded = round2(stillNeeded - slice);
       }
 
       [payout] = await Payout.create(
@@ -140,6 +279,10 @@ const requestPayout = async (teacherId, body = {}, options = {}) => {
           {
             teacherId,
             amount: toDec(payoutAmount),
+            allocations: allocations.map((a) => ({
+              earningId: a.earning._id,
+              amount: toDec(a.amount),
+            })),
             status: "PENDING",
             bankAccountSnapshot: {
               bankName: bankName.trim(),
@@ -161,22 +304,32 @@ const requestPayout = async (teacherId, body = {}, options = {}) => {
         { session },
       );
 
-      const attached = await TeacherEarning.updateMany(
-        {
-          _id: { $in: targetEarnings.map((e) => e._id) },
-          status: "AVAILABLE",
-          payoutId: null,
-        },
-        { $set: { payoutId: payout._id } },
-        { session },
-      );
-
-      if (attached.modifiedCount !== targetEarnings.length) {
-        throw new AppError(
-          "Earnings changed while requesting the payout; please retry",
-          "PAYOUT_CONFLICT",
-          409,
+      for (const { earning, amount: slice } of allocations) {
+        const prevAlloc = earning.allocatedAmount;
+        const prevPaid = earning.paidOutAmount;
+        const nextAlloc = round2(toNum(prevAlloc) + slice);
+        const res = await TeacherEarning.updateOne(
+          {
+            _id: earning._id,
+            status: "AVAILABLE",
+            allocatedAmount: prevAlloc,
+            paidOutAmount: prevPaid,
+          },
+          {
+            $set: {
+              allocatedAmount: toDec(nextAlloc),
+              payoutId: payout._id,
+            },
+          },
+          { session },
         );
+        if (res.modifiedCount !== 1) {
+          throw new AppError(
+            "Earnings changed while requesting the payout; please retry",
+            "PAYOUT_CONFLICT",
+            409,
+          );
+        }
       }
     });
   } finally {
@@ -204,7 +357,31 @@ const listMyPayouts = async (teacherId) => {
   const payouts = await Payout.find({ teacherId })
     .sort({ requestedAt: -1 })
     .lean();
-  return payouts.map(present);
+  const actorIds = [
+    ...new Set(
+      payouts
+        .flatMap((p) => [p.processedBy, p.bankTransferProof?.executedBy, p.bankTransferProof?.verifiedBy])
+        .filter(Boolean)
+        .map(String),
+    ),
+  ];
+  const [teacher, actors] = await Promise.all([
+    User.findById(teacherId).select("email teacherProfile.fullName").lean(),
+    actorIds.length
+      ? User.find({ _id: { $in: actorIds } }).select("email fullName adminProfile").lean()
+      : Promise.resolve([]),
+  ]);
+  const actorMap = new Map(actors.map((a) => [String(a._id), a.fullName || a.email || "Quản trị viên"]));
+
+  return payouts.map((p) => {
+    const actorId = p.bankTransferProof?.executedBy || p.bankTransferProof?.verifiedBy || p.processedBy;
+    return {
+      ...present(p),
+      teacherName: teacher?.teacherProfile?.fullName || null,
+      teacherEmail: teacher?.email || null,
+      processedByName: actorId ? actorMap.get(String(actorId)) || "Quản trị viên" : null,
+    };
+  });
 };
 
 const adminListPayouts = async (query = {}, paging) => {
@@ -247,20 +424,35 @@ const adminListPayouts = async (query = {}, paging) => {
     Payout.countDocuments(filter),
   ]);
 
-  const teachers = await User.find({
-    _id: { $in: items.map((p) => p.teacherId) },
-  })
-    .select("email teacherProfile.fullName")
-    .lean();
+  const actorIds = [
+    ...new Set(
+      items
+        .flatMap((p) => [p.processedBy, p.bankTransferProof?.executedBy, p.bankTransferProof?.verifiedBy])
+        .filter(Boolean)
+        .map(String),
+    ),
+  ];
+  const [teachers, actors] = await Promise.all([
+    User.find({ _id: { $in: items.map((p) => p.teacherId) } })
+      .select("email teacherProfile.fullName")
+      .lean(),
+    actorIds.length
+      ? User.find({ _id: { $in: actorIds } }).select("email fullName").lean()
+      : Promise.resolve([]),
+  ]);
   const byId = new Map(teachers.map((t) => [t._id.toString(), t]));
+  const actorMap = new Map(actors.map((a) => [String(a._id), a.fullName || a.email || "Quản trị viên"]));
 
   return paged(
     items.map((p) => {
       const teacher = byId.get(p.teacherId.toString());
+      const actorId = p.bankTransferProof?.executedBy || p.bankTransferProof?.verifiedBy || p.processedBy;
       return {
         ...present(p),
         teacherName: teacher?.teacherProfile?.fullName || null,
         teacherEmail: teacher?.email || null,
+        processedByName: actorId ? actorMap.get(String(actorId)) || "Quản trị viên" : null,
+        demoBypassActive: canBypassPayoutDayWindowForTeacher(p.teacherId),
       };
     }),
     total,
@@ -376,8 +568,13 @@ const completePayout = async (adminId, payoutId, body = {}, options = {}) => {
   const now = options.now instanceof Date ? options.now : new Date();
   const requireDualVerification = Boolean(options.requireDualVerification);
 
-  // BR-10: Friday 08:00–17:00 window check
+  // BR-10: Friday 08:00–17:00 window check (bypassed ONLY in development + DEMO_MODE_ENABLED=true for Nguyễn Thu Hà)
+  let demoDayBypass = false;
   if (!options.skipWindowCheck && !isFridayPayoutWindow(now)) {
+    const payoutOwner = await Payout.findById(payoutId).select("teacherId").lean();
+    demoDayBypass = Boolean(payoutOwner && canBypassPayoutDayWindowForTeacher(payoutOwner.teacherId));
+  }
+  if (!options.skipWindowCheck && !isFridayPayoutWindow(now) && !demoDayBypass) {
     throw new AppError(
       "Thao tác giải ngân chỉ được thực hiện vào Thứ Sáu từ 08:00 đến 17:00 (giờ Việt Nam)",
       "PAYOUT_EXECUTION_WINDOW_CLOSED",
@@ -387,7 +584,13 @@ const completePayout = async (adminId, payoutId, body = {}, options = {}) => {
 
   // BR-11: Valid bank transfer proof required
   const bankReference = body.bankReference || body.referenceNumber;
-  const proofDocumentKey = body.proofDocumentKey || null;
+  const proofDocumentKey = body.proofDocumentKey ? String(body.proofDocumentKey).trim() : null;
+  if (proofDocumentKey) {
+    const parsedKey = storage.parsePrivateKey(proofDocumentKey);
+    if (!parsedKey || parsedKey.purpose !== "PAYOUT_PROOF") {
+      throw validationError("Ảnh minh chứng chuyển khoản không hợp lệ.");
+    }
+  }
 
   if (!bankReference && !proofDocumentKey && !options.skipProofCheck) {
     // Cannot mark COMPLETED; set to PENDING_BANK_TRANSFER and require proof
@@ -609,33 +812,7 @@ const completePayout = async (adminId, payoutId, body = {}, options = {}) => {
         );
       }
 
-      await TeacherEarning.updateMany(
-        { payoutId: payout._id },
-        {
-          $set: { status: "PAID_OUT" },
-          $push: {
-            settlementAuditTrail: {
-              action: "PAID_OUT",
-              note: `Disbursed via Payout #${payout._id} with bank ref ${bankReference || "N/A"}`,
-              timestamp: now,
-            },
-          },
-        },
-        { session },
-      );
-
-      if (TeacherSettlement) {
-        const attachedEarnings = await TeacherEarning.find({
-          payoutId: payout._id,
-        })
-          .select("_id")
-          .session(session);
-        await TeacherSettlement.updateMany(
-          { earningId: { $in: attachedEarnings.map((e) => e._id) } },
-          { $set: { status: "PAID_OUT" } },
-          { session },
-        );
-      }
+      await settlePayoutAllocations(payout, bankReference, now, session);
 
       await Transaction.create(
         [
@@ -748,20 +925,7 @@ const rejectPayout = async (adminId, payoutId, body = {}, options = {}) => {
         );
       }
 
-      await TeacherEarning.updateMany(
-        { payoutId: payout._id },
-        {
-          $set: { payoutId: null },
-          $push: {
-            settlementAuditTrail: {
-              action: "PAYOUT_RELEASED",
-              note: `Released from rejected Payout #${payout._id}: ${body.note}`,
-              timestamp: now,
-            },
-          },
-        },
-        { session },
-      );
+      await releasePayoutAllocations(payout, body.note, now, session);
     });
   } finally {
     await session.endSession();
@@ -905,29 +1069,7 @@ const verifyPayoutProof = async (verifierAdminId, payoutId, body = {}, options =
         { session, returnDocument: "after" }
       );
 
-      await TeacherEarning.updateMany(
-        { payoutId: payout._id },
-        {
-          $set: { status: "PAID_OUT" },
-          $push: {
-            settlementAuditTrail: {
-              action: "PAID_OUT",
-              note: `Disbursed via Payout #${payout._id} with verified bank ref ${trimmedRef}`,
-              timestamp: now,
-            },
-          },
-        },
-        { session }
-      );
-
-      if (TeacherSettlement) {
-        const attachedEarnings = await TeacherEarning.find({ payoutId: payout._id }).select("_id").session(session);
-        await TeacherSettlement.updateMany(
-          { earningId: { $in: attachedEarnings.map((e) => e._id) } },
-          { $set: { status: "PAID_OUT" } },
-          { session }
-        );
-      }
+      await settlePayoutAllocations(payout, trimmedRef, now, session);
 
       await Transaction.create(
         [

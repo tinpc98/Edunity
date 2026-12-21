@@ -2,7 +2,7 @@ const mongoose = require("mongoose");
 const { Session, Class, Enrollment, Assessment, AssessmentAttempt, User } = require("../models");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const clock = require("../utils/clock");
-
+const demoAccess = require("./demoAccess");
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const ACTIVE_ENROLLMENT = ["CONFIRMED"];
@@ -17,16 +17,22 @@ async function loadClassroomAccess(user, sessionId) {
   if (!session) throw notFound();
   const cls = await Class.findOne({ _id: session.classId, ...NOT_DELETED }).select("_id teacherId status isDemo").lean();
   if (!cls || String(cls.teacherId) !== String(session.teacherId)) throw notFound();
-  if (cls.isDemo || session.isDemo) throw notFound();
+  if (Boolean(cls.isDemo) !== Boolean(session.isDemo)) throw notFound();
 
   if (user.role === "TEACHER") {
     if (String(session.teacherId) !== String(user.id) || String(cls.teacherId) !== String(user.id)) {
       throw FORBIDDEN("Ch\u1ec9 gi\u00e1o vi\u00ean ph\u1ee5 tr\u00e1ch l\u1edbp m\u1edbi \u0111\u01b0\u1ee3c \u0111i\u1ec1u h\u00e0nh b\u00e0i ki\u1ec3m tra trong bu\u1ed5i h\u1ecdc n\u00e0y.");
     }
-
+    if (session.isDemo) await demoAccess.assertController(session, user.id);
     return { session, cls, isTeacher: true };
   }
   if (user.role === "STUDENT") {
+    if (session.isDemo) {
+      if (!await demoAccess.studentEligible(session, user.id, { live: true })) {
+        throw FORBIDDEN("Ch\u1ec9 h\u1ecdc sinh \u0111\u00e3 ghi danh h\u1ee3p l\u1ec7 m\u1edbi \u0111\u01b0\u1ee3c l\u00e0m b\u00e0i ki\u1ec3m tra trong bu\u1ed5i demo.");
+      }
+      return { session, cls, isTeacher: false };
+    }
     const enrollment = await Enrollment.exists({
       classId: cls._id,
       studentId: user.id,
@@ -52,7 +58,7 @@ const presentAnnouncement = (assessment, announcement) => assessment ? ({
 async function buildTeacherRoster(assessment, now) {
   const [enrollments, attempts] = await Promise.all([
     Enrollment.find({ classId: assessment.classId, enrollmentStatus: { $in: ACTIVE_ENROLLMENT } }).select("studentId").lean(),
-    AssessmentAttempt.find({ assessmentId: assessment._id, isDemo: { $ne: true } }).sort({ attemptNumber: 1 }).lean(),
+    AssessmentAttempt.find({ assessmentId: assessment._id, isDemo: assessment.isDemo ? true : { $ne: true } }).sort({ attemptNumber: 1 }).lean(),
   ]);
   const studentIds = [...new Set(enrollments.map((row) => String(row.studentId)))];
   const users = studentIds.length
@@ -105,7 +111,7 @@ async function getClassroomAssessment(user, sessionId) {
         _id: activeId,
         classId: cls._id,
         sessionId: session._id,
-        isDemo: { $ne: true },
+        isDemo: session.isDemo ? true : { $ne: true },
         ...NOT_DELETED,
       }).select("_id classId title status openAt closeAt durationMinutes questionCount isDemo").lean()
     : null;
@@ -118,7 +124,7 @@ async function getClassroomAssessment(user, sessionId) {
   }
 
   const assessments = await Assessment.find({ classId: cls._id, sessionId: session._id,
-    isDemo: { $ne: true }, ...NOT_DELETED })
+    isDemo: session.isDemo ? true : { $ne: true }, ...NOT_DELETED })
     .select("_id title status openAt closeAt durationMinutes questionCount")
     .sort({ openAt: 1, createdAt: 1 })
     .lean();
@@ -150,7 +156,7 @@ async function announceClassroomAssessment(user, sessionId, assessmentId) {
     classId: cls._id,
     sessionId: session._id,
     teacherId: user.id,
-    isDemo: { $ne: true },
+    isDemo: session.isDemo ? true : { $ne: true },
     status: "PUBLISHED",
     ...NOT_DELETED,
   }).select("_id title status openAt closeAt durationMinutes questionCount").lean();

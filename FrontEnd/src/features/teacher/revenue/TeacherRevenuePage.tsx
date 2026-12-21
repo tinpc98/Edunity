@@ -77,12 +77,15 @@ export default function TeacherRevenuePage() {
   };
 
   const setSummary = settlementData?.summary;
+  const totalGross = setSummary?.totalGross ?? rawSummary.totalGross;
+  const totalCommission = setSummary?.totalCommission ?? rawSummary.totalCommission;
   const pendingHeld = (setSummary?.pendingHeld ?? 0) + (setSummary?.heldSettlement ?? rawSummary.held ?? 0);
   const pendingMaturing = setSummary?.pendingMaturing ?? 0;
   const availableAmount = setSummary?.available ?? rawSummary.available;
   const inPayoutAmount = setSummary?.inPayout ?? 0;
   const paidOutAmount = setSummary?.paidOut ?? rawSummary.paidOut;
   const totalNet = setSummary?.totalNet ?? rawSummary.totalNet;
+  const remainingUnpaid = setSummary?.remainingUnpaid ?? Math.max(0, totalNet - paidOutAmount);
 
   const columns: ColumnsType<TeacherEarningItem> = [
     {
@@ -180,28 +183,28 @@ export default function TeacherRevenuePage() {
         </Button>
       </div>
 
-      {/* Top 3 High-Level Financial Cards */}
+      {/* Top 4 High-Level Financial Cards */}
       <Row gutter={[16, 16]}>
-        <Col xs={24} sm={12} lg={8}>
-          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="rounded-2xl border-slate-200/80 shadow-xs h-full">
             <Statistic
               title={<span className="text-xs font-semibold text-slate-500 uppercase">Tổng doanh thu gộp</span>}
-              value={rawSummary.totalGross}
+              value={totalGross}
               formatter={(val) => formatVND(Number(val))}
               prefix={<DollarOutlined className="text-teal-500 text-lg mr-2" />}
               valueStyle={{ color: "#1e293b", fontWeight: "bold" }}
             />
             <div className="mt-2 text-xs text-slate-400">
-              Tổng số tiền học phí từ tất cả các lượt ghi danh đã thanh toán
+              Tổng học phí từ các lượt ghi danh hợp lệ
             </div>
           </Card>
         </Col>
 
-        <Col xs={24} sm={12} lg={8}>
-          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="rounded-2xl border-slate-200/80 shadow-xs h-full">
             <Statistic
               title={<span className="text-xs font-semibold text-slate-500 uppercase">Phí nền tảng</span>}
-              value={rawSummary.totalCommission}
+              value={totalCommission}
               formatter={(val) => formatVND(Number(val))}
               prefix={<PercentageOutlined className="text-amber-500 text-lg mr-2" />}
               valueStyle={{ color: "#d97706", fontWeight: "bold" }}
@@ -212,17 +215,33 @@ export default function TeacherRevenuePage() {
           </Card>
         </Col>
 
-        <Col xs={24} sm={12} lg={8}>
-          <Card className="rounded-2xl border-slate-200/80 shadow-xs bg-emerald-50/50 border-emerald-200">
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="rounded-2xl border-emerald-200 bg-emerald-50/50 shadow-xs h-full">
             <Statistic
-              title={<span className="text-xs font-semibold text-emerald-800 uppercase">Doanh thu thực nhận tích lũy</span>}
+              title={<span className="text-xs font-semibold text-emerald-800 uppercase">Thu nhập ròng tích lũy</span>}
               value={totalNet}
               formatter={(val) => formatVND(Number(val))}
               prefix={<BankOutlined className="text-emerald-600 text-lg mr-2" />}
               valueStyle={{ color: "#059669", fontWeight: "bold" }}
             />
-            <div className="mt-2 text-xs text-emerald-600/80">
-              Tổng thu nhập sau khi trừ phí nền tảng
+            <div className="mt-2 text-xs text-emerald-700/80">
+              Tổng thu nhập sau phí · Đã chi trả: <strong>{formatVND(paidOutAmount)}</strong>
+            </div>
+          </Card>
+        </Col>
+
+        <Col xs={24} sm={12} xl={6}>
+          <Card className="rounded-2xl border-teal-200 bg-teal-50/50 shadow-xs h-full">
+            <Statistic
+              title={<span className="text-xs font-semibold text-teal-800 uppercase">Thu nhập còn lại chưa chi trả</span>}
+              value={remainingUnpaid}
+              formatter={(val) => formatVND(Number(val))}
+              prefix={<WalletOutlined className="text-teal-600 text-lg mr-2" />}
+              valueStyle={{ color: "#0f766e", fontWeight: "bold" }}
+            />
+            <div className="mt-2 text-xs text-teal-700/80">
+              Khả dụng: <strong>{formatVND(availableAmount)}</strong>
+              {pendingHeld + pendingMaturing > 0 ? ` · Chờ quyết toán: ${formatVND(pendingHeld + pendingMaturing)}` : ""}
             </div>
           </Card>
         </Col>

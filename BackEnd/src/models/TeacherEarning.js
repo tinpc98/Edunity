@@ -35,8 +35,10 @@ const teacherEarningSchema = new Schema(
       },
     ],
 
-    // Gắn với Payout khi earning được gộp vào một lần rút tiền (status -> PAID_OUT).
+    // Gắn với Payout khi earning được gộp vào một lần rút tiền (hỗ trợ rút từng phần nhiều lần).
     payoutId: { type: Schema.Types.ObjectId, ref: "Payout", default: null },
+    allocatedAmount: { type: Schema.Types.Decimal128, default: 0 }, // Số tiền đang giữ trong phiếu rút chờ giải ngân
+    paidOutAmount: { type: Schema.Types.Decimal128, default: 0 }, // Số tiền đã thực chi trả qua các phiếu COMPLETED
   },
   { timestamps: true }
 );

@@ -718,6 +718,7 @@ export interface TeacherSettlementSummaryResponse {
     totalGross: number;
     totalCommission: number;
     totalNet: number;
+    remainingUnpaid?: number;
     pendingHeld: number;
     heldSettlement?: number;
     cancelledAmount?: number;
@@ -728,12 +729,22 @@ export interface TeacherSettlementSummaryResponse {
     paidOut: number;
     totalEarned: number;
   };
+  withdrawalWindow?: {
+    isOpen: boolean;
+    isActualMondayWindow?: boolean;
+    demoBypassActive?: boolean;
+    day: string;
+    time: string;
+    rule: string;
+  };
   window: {
     isMondayWithdrawalWindow: boolean;
-    currentServerTime: string;
-    vietnamTime: string;
-    dayOfWeek: number;
-    windowHours: string;
+    isActualMondayWindow?: boolean;
+    demoBypassActive?: boolean;
+    currentServerTime?: string;
+    vietnamTime?: string;
+    dayOfWeek?: number;
+    windowHours?: string;
     notice: string;
   };
   items: any[];

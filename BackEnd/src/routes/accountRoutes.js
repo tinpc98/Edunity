@@ -8,9 +8,10 @@ const admin = [authMiddleware, requireRole("ADMIN")];
 const teacher = [authMiddleware, requireRole("TEACHER")];
 const student = [authMiddleware, requireRole("STUDENT")];
 const reviewUser = [authMiddleware, requireRole("STUDENT", "PARENT")];
+const studentReviewUser = [authMiddleware, requireRole("STUDENT")];
 
 // Reviews (Class-level) & Moderation
-router.post("/classes/:id/reviews", reviewUser, controller.createReview);
+router.post("/classes/:id/reviews", studentReviewUser, controller.createReview);
 router.get("/classes/:id/reviews", controller.getClassReviews);
 router.get("/teachers/:id/reviews", controller.getTeacherReviews);
 router.get("/me/reviews", reviewUser, controller.getMyReviews);

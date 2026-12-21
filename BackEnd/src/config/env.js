@@ -6,6 +6,8 @@
 const BOOTABLE_ENVS = ["development", "production"]; // "test" only ever runs through supertest, never as a server
 const MIN_SECRET_LENGTH = 32;
 const PLACEHOLDER = /change-?me|edunity-dev|your[-_]?secret|example/i;
+const isDemoModeEnabled = (env = process.env) =>
+  env.NODE_ENV !== "production" && String(env.DEMO_MODE_ENABLED || "false").trim().toLowerCase() === "true";
 const isParentDemoDatabase = (host, name) =>
   ["127.0.0.1", "localhost", "::1", "[::1]"].includes(host) && /^edunity_dev_parent_[a-z0-9_]+$/.test(name || "");
 
@@ -46,6 +48,14 @@ const validateEnv = (env = process.env) => {
   if (!BOOTABLE_ENVS.includes(env.NODE_ENV)) {
     problems.push(`NODE_ENV must be one of: ${BOOTABLE_ENVS.join(", ")}`);
     return problems; // every other rule depends on knowing the environment
+  }
+
+  const demoModeValue = String(env.DEMO_MODE_ENABLED || "false").trim().toLowerCase();
+  if (!["true", "false"].includes(demoModeValue)) {
+    problems.push("DEMO_MODE_ENABLED must be true or false");
+  }
+  if (env.NODE_ENV === "production" && demoModeValue === "true") {
+    problems.push("DEMO_MODE_ENABLED=true is not allowed in production");
   }
 
   const origins = parseCorsOrigins(env.CORS_ORIGIN);
@@ -105,4 +115,4 @@ const getAllowedOrigins = () => {
   return process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173"];
 };
 
-module.exports = { validateEnv, assertEnv, parseCorsOrigins, getAllowedOrigins, isParentDemoDatabase };
+module.exports = { validateEnv, assertEnv, parseCorsOrigins, getAllowedOrigins, isParentDemoDatabase, isDemoModeEnabled };

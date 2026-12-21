@@ -8,6 +8,7 @@ const {
   Class,
   Course,
   CurriculumUnit,
+  DemoConfiguration,
   Enrollment,
   FamilyLink,
   GradeHistory,
@@ -26,6 +27,7 @@ const { connectDB, clearDB, syncIndexes, disconnectDB } = require("./helpers/db"
 const { seedActorsAndCatalog } = require("./helpers/financialFixtures");
 
 const auth = (user) => ({ Authorization: `Bearer ${signAccessToken(user)}` });
+afterEach(() => jest.restoreAllMocks());
 
 async function seedAssessmentFixture() {
   const { admin, teacher, student, category, course, subject } = await seedActorsAndCatalog();
@@ -327,6 +329,81 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
     expect(notStarted).toMatchObject({ status: "NOT_STARTED", answeredCount: 0, remainingSeconds: null });
   });
 
+  test("Demo classroom reuses assessment attempts and teacher monitoring without official class status", async () => {
+    jest.replaceProperty(process, "env", { ...process.env, DEMO_MODE_ENABLED: "true" });
+    const f = await seedAssessmentFixture();
+    await Enrollment.create({
+      classId: f.cls._id,
+      courseId: f.course._id,
+      teacherId: f.teacher._id,
+      studentId: f.student2._id,
+      paymentSource: "FREE",
+      enrollmentStatus: "CONFIRMED",
+      confirmedAt: new Date(),
+    });
+    await Class.updateOne({ _id: f.cls._id }, { $set: { isDemo: true, status: "DRAFT" } });
+    await Session.updateOne({ _id: f.session._id }, { $set: {
+      isDemo: true, status: "IN_PROGRESS", roomState: "LIVE", actualStartAt: new Date(), demoDurationMinutes: 60,
+    } });
+    await DemoConfiguration.create({
+      _id: "system", classId: f.cls._id, sessionId: f.session._id,
+      controllerIds: [f.teacher._id], durationMinutes: 60,
+    });
+
+    const create = await request(app)
+      .post(`/api/teacher/classes/${f.cls._id}/assessments`)
+      .set(auth(f.teacher))
+      .send({
+        title: "Kiểm tra thử trong phòng",
+        assessmentType: "UNIT_QUIZ",
+        sessionId: String(f.session._id),
+        curriculumUnitId: String(f.unit._id),
+        openAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        closeAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+        durationMinutes: 30,
+        maxAttempts: 1,
+      });
+    expect(create.status).toBe(201);
+    const assessmentId = create.body.data.id;
+    expect(create.body.data.isDemo).toBe(true);
+    const question = await request(app)
+      .post(`/api/teacher/assessments/${assessmentId}/questions`)
+      .set(auth(f.teacher))
+      .send({ questionType: "SINGLE_CHOICE", prompt: "2 + 2 = ?", points: 10,
+        options: [{ key: "A", text: "4" }, { key: "B", text: "5" }], correctAnswerKey: "A" });
+    expect(question.status).toBe(201);
+    await request(app).post(`/api/teacher/assessments/${assessmentId}/publish`)
+      .set(auth(f.teacher)).send({ action: "PUBLISH" }).expect(200);
+
+    const studentList = await request(app)
+      .get(`/api/student/assessments?classId=${f.cls._id}&sessionId=${f.session._id}`)
+      .set(auth(f.student)).expect(200);
+    expect(studentList.body.data.items).toHaveLength(1);
+    expect(studentList.body.data.items[0]).toMatchObject({ canStart: true, assessment: { isDemo: true } });
+
+    const announced = await request(app)
+      .post(`/api/teacher/sessions/${f.session._id}/classroom-assessment`)
+      .set(auth(f.teacher)).send({ assessmentId }).expect(200);
+    expect(announced.body.data.activeAssessment.id).toBe(assessmentId);
+    const studentState = await request(app)
+      .get(`/api/sessions/${f.session._id}/classroom-assessment`).set(auth(f.student)).expect(200);
+    expect(studentState.body.data.activeAssessment.id).toBe(assessmentId);
+
+    const start = await request(app)
+      .post(`/api/student/assessments/${assessmentId}/attempts`).set(auth(f.student)).send({}).expect(201);
+    const savedAttempt = await AssessmentAttempt.findById(start.body.data.attemptId).lean();
+    expect(savedAttempt).toMatchObject({ isDemo: true, classId: f.cls._id, enrollmentId: f.enrollment._id });
+    const questionId = start.body.data.questions[0].questionId;
+    await request(app).put(`/api/student/attempts/${start.body.data.attemptId}/answers`)
+      .set(auth(f.student)).send({ answers: [{ questionId, selectedKey: "A" }] }).expect(200);
+
+    const monitor = await request(app)
+      .get(`/api/sessions/${f.session._id}/classroom-assessment`).set(auth(f.teacher)).expect(200);
+    expect(monitor.body.data.roster).toHaveLength(2);
+    const inProgress = monitor.body.data.roster.find((row) => row.student.id === String(f.student._id));
+    expect(inProgress).toMatchObject({ status: "IN_PROGRESS", answeredCount: 1, questionCount: 1 });
+    expect(inProgress.answers).toBeUndefined();
+  });
   test("quick bank import excludes questions already in the draft and redistributes exact 10 points after count changes", async () => {
     const f = await seedAssessmentFixture();
     const assessmentRes = await request(app)

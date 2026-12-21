@@ -42,7 +42,7 @@ exports.teacherListPayouts = async (req, res, next) => {
     }
     const { page, pageSize } = parsePaging(req.query);
     const result = await payoutService.listMyPayouts(req.user.id, { ...req.query, page, pageSize });
-    res.status(200).json({ success: true, data: result, ...result });
+    res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }

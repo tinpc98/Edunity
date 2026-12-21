@@ -130,11 +130,19 @@ app.use((err, req, res, next) => {
     });
   }
 
+  if (err.code === 11000) {
+    return res.status(409).json({
+      success: false,
+      error: "DUPLICATE_KEY",
+      message: "Dữ liệu đã tồn tại hoặc vừa được xử lý trước đó. Vui lòng tải lại trang.",
+    });
+  }
+
   console.error("Unhandled Error:", err);
   res.status(500).json({
     success: false,
     error: "INTERNAL_SERVER_ERROR",
-    message: "An unexpected error occurred"
+    message: "Hệ thống đang gặp sự cố ngoài ý muốn. Vui lòng thử lại sau."
   });
 });
 

@@ -16,7 +16,7 @@ export default function DemoClassCard() {
     mutationFn: startDemo,
     onSuccess: (lesson) => navigate(`/classroom/${lesson.id}`, { state: { autoDemoStart: true } }),
   });
-  if (!data) return null;
+  if (!data?.enabled || !data.configured) return null;
   const { session, state } = data;
   const ownsCurrent = data.canPrepare || session?.teacherId === user?.userId;
   const teacher = user?.role === "TEACHER";
@@ -34,7 +34,7 @@ export default function DemoClassCard() {
       {teacher && data.canControl && ownsCurrent && <Button type="primary" loading={start.isPending} onClick={() => start.mutate()}>
         {session?.actualStartAt && state !== "COMPLETED" ? "Tiếp tục Demo" : "Bắt đầu Demo ngay"}
       </Button>}
-      {!teacher && state === "LIVE" && session && <Button type="primary"
+      {!teacher && data.canJoin && state === "LIVE" && session && <Button type="primary"
         onClick={() => navigate(`/classroom/${session.id}`, { state: { autoJoin: true } })}>Tham gia ngay</Button>}
     </div>
     {start.isError && <Alert className="mt-3" type="error" showIcon

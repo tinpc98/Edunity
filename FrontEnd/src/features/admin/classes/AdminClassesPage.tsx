@@ -16,6 +16,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ROUTES } from '../../../routes/routePaths';
 import { usePermissions } from '../../family/permissions';
 import { classService, classKeys } from '../../../services/class.service';
+import { demoKey, demoStatus } from '../../demo/demoMode';
 import type {
   AdminEnrollmentMonitoringParams,
   ClassModel,
@@ -46,6 +47,7 @@ export default function AdminClassesPage() {
   const [monitorDeadlineWindow, setMonitorDeadlineWindow] = useState<NonNullable<AdminEnrollmentMonitoringParams['deadlineWindow']> | 'all'>('all');
 
   const queryClient = useQueryClient();
+  const demoModeStatus = useQuery({ queryKey: [...demoKey, "admin-link"], queryFn: demoStatus, refetchInterval: 5_000, refetchIntervalInBackground: true });
   const [deleteTargetClass, setDeleteTargetClass] = useState<ClassModel | null>(null);
   const [deleteReason, setDeleteReason] = useState<string>('');
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -240,12 +242,12 @@ export default function AdminClassesPage() {
         description="Giám sát, theo dõi và phê duyệt mở lớp trực tuyến từ các giảng viên."
         extra={<Space wrap>
           {can('admin.learning') && <Button onClick={() => navigate(`${ROUTES.ADMIN.HOME}#giam-sat-hoc-tap`)}>Giám sát học tập</Button>}
-          <Button
+          {demoModeStatus.data?.enabled && <Button
             onClick={() => navigate("/admin/demo-mode")}
             className="rounded-xl font-semibold border-[#D6E5E2] text-[#0F766E] hover:!border-[#0D9488] hover:!text-[#0F766E]"
           >
             Quản lý lớp demo
-          </Button>
+          </Button>}
         </Space>}
       />
 

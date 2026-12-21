@@ -32,15 +32,20 @@ export interface Payout {
   approvedAt?: string | null;
   scheduledAt?: string | null;
   processedAt?: string | null;
+  processedByName?: string | null;
   reviewNote?: string | null;
   bankTransferProof?: {
     bankReference?: string | null;
+    referenceNumber?: string | null;
+    proofDocumentKey?: string | null;
     transferProofImage?: string | null;
     paidAt?: string | null;
+    transferredAt?: string | null;
     executedBy?: any;
     note?: string | null;
   };
   attachedEarningsCount?: number;
+  demoBypassActive?: boolean;
   isTestData?: boolean;
   testDataTag?: string;
 }
@@ -162,10 +167,26 @@ export const financeService = {
     return apiClient<Payout>(`/admin/payouts/${id}/approve`, { method: "POST", body: JSON.stringify({ note }) });
   },
 
+  /** Admin: upload private payout transfer proof image (JPG/PNG/WebP, max 10MB). */
+  async uploadPayoutProof(file: File): Promise<{ storageKey: string; mimeType: string; size: number; originalName: string }> {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("purpose", "PAYOUT_PROOF");
+    return apiClient("/uploads/private", { method: "POST", body: fd });
+  },
+
+  /** Get short-lived signed URL for an authorized private file (Admin or payout owner Teacher). */
+  async getSignedFileUrl(storageKey: string): Promise<{ url: string; expiresInSeconds: number }> {
+    return apiClient("/files/signed-url", {
+      method: "POST",
+      body: JSON.stringify({ storageKey }),
+    });
+  },
+
   /** Admin: bank transfer done with proof. POST /api/admin/payouts/:id/complete */
   async completePayout(
     id: string,
-    payload: { bankReference?: string; transferProofImage?: string; note?: string } | string = {}
+    payload: { bankReference?: string; proofDocumentKey?: string; transferProofImage?: string; note?: string } | string = {}
   ): Promise<Payout> {
     const body = typeof payload === "string" ? { note: payload } : payload;
     return apiClient<Payout>(`/admin/payouts/${id}/complete`, { method: "POST", body: JSON.stringify(body) });

@@ -5,6 +5,7 @@ import {
   App as AntdApp,
   Button,
   Form,
+  Image,
   Input,
   Modal,
   Radio,
@@ -14,16 +15,20 @@ import {
   Tag,
   Tooltip,
   Alert,
+  Upload,
 } from "antd";
 import {
   BankOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
+  DeleteOutlined,
+  EyeOutlined,
   FileDoneOutlined,
   SyncOutlined,
   SearchOutlined,
   TransactionOutlined,
   SafetyCertificateOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
 import {
   financeService,
@@ -41,6 +46,10 @@ import AdminPageHero from "../../../components/admin/AdminPageHero";
 import { AdminTableCard } from "../../../components/admin/AdminFilterBar";
 import AdminStatusBadge from "../../../components/admin/AdminStatusBadge";
 import AdminBankAccountsTab from "./AdminBankAccountsTab";
+import PayoutDetailModal from "../../teacher/revenue/PayoutDetailModal";
+
+const ALLOWED_PROOF_MIME = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+const MAX_PROOF_BYTES = 10 * 1024 * 1024;
 
 
 export default function AdminPayoutsPage() {
@@ -80,13 +89,22 @@ export default function AdminPayoutsPage() {
   const [approving, setApproving] = useState<Payout | null>(null);
   const [approvalNote, setApprovalNote] = useState("");
 
-  // Completion modal state (requires bank transfer proof)
+  // Completion modal state (requires bank transfer proof image upload)
   const [completing, setCompleting] = useState<Payout | null>(null);
+  const [viewingPayout, setViewingPayout] = useState<Payout | null>(null);
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
+  const [uploadingProof, setUploadingProof] = useState(false);
   const [completeForm] = Form.useForm<{
     bankReference: string;
-    transferProofImage?: string;
     note?: string;
   }>();
+
+  const clearProofSelection = () => {
+    if (proofPreviewUrl) URL.revokeObjectURL(proofPreviewUrl);
+    setProofFile(null);
+    setProofPreviewUrl(null);
+  };
 
   // Query for Tab 1 (Payouts)
   const { data, isLoading } = useQuery({
@@ -130,15 +148,30 @@ export default function AdminPayoutsPage() {
   });
 
   const completeMutation = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       id,
       payload,
+      file,
     }: {
       id: string;
-      payload: { bankReference: string; transferProofImage?: string; note?: string };
-    }) => financeService.completePayout(id, payload),
+      payload: { bankReference: string; note?: string };
+      file: File;
+    }) => {
+      setUploadingProof(true);
+      try {
+        const uploaded = await financeService.uploadPayoutProof(file);
+        return await financeService.completePayout(id, {
+          bankReference: payload.bankReference,
+          proofDocumentKey: uploaded.storageKey,
+          note: payload.note,
+        });
+      } finally {
+        setUploadingProof(false);
+      }
+    },
     onSuccess: () => {
       message.success("Đã xác nhận hoàn tất chuyển khoản và hạch toán chi trả thành công!");
+      clearProofSelection();
       setCompleting(null);
       completeForm.resetFields();
       refresh();
@@ -278,6 +311,9 @@ export default function AdminPayoutsPage() {
                         {p.isTestData && (
                           <AdminStatusBadge label="Thử nghiệm" type="warning" />
                         )}
+                        {p.demoBypassActive && !p.isTestData && (
+                          <AdminStatusBadge label="Demo bảo vệ" type="teal" />
+                        )}
                       </div>
                       <div className="text-xs text-[#64748B]">{p.teacherEmail}</div>
                     </div>
@@ -392,6 +428,7 @@ export default function AdminPayoutsPage() {
                             icon={<BankOutlined />}
                             className="!bg-emerald-600 hover:!bg-emerald-700 rounded-lg text-xs"
                             onClick={() => {
+                              clearProofSelection();
                               setCompleting(p);
                               completeForm.resetFields();
                             }}
@@ -416,7 +453,14 @@ export default function AdminPayoutsPage() {
                         )}
 
                         {!canApprove && !canComplete && !canReject && (
-                          <span className="text-xs text-[#64748B]">{p.reviewNote || "—"}</span>
+                          <Button
+                            size="small"
+                            icon={<EyeOutlined />}
+                            className="rounded-lg text-xs"
+                            onClick={() => setViewingPayout(p)}
+                          >
+                            Xem giao dịch
+                          </Button>
                         )}
                       </Space>
                     );
@@ -513,19 +557,27 @@ export default function AdminPayoutsPage() {
           </div>
         }
         open={Boolean(completing)}
-        onCancel={() => setCompleting(null)}
+        onCancel={() => {
+          if (completeMutation.isPending || uploadingProof) return;
+          clearProofSelection();
+          setCompleting(null);
+        }}
         onOk={() => {
           if (completing?.isTestData) {
             message.error("Bản ghi thử nghiệm (TEST) không thể thực hiện xác nhận chi trả thật.");
             return;
           }
+          if (!proofFile) {
+            message.error("Vui lòng tải lên ảnh minh chứng chuyển khoản (JPG, PNG, WebP, tối đa 10MB).");
+            return;
+          }
           completeForm.submit();
         }}
-        confirmLoading={completeMutation.isPending}
+        confirmLoading={completeMutation.isPending || uploadingProof}
         okText="Xác nhận hoàn tất chi trả"
         cancelText="Hủy"
         okButtonProps={{
-          disabled: Boolean(completing?.isTestData),
+          disabled: Boolean(completing?.isTestData) || !proofFile,
           className: "!bg-emerald-600 hover:!bg-emerald-700",
         }}
       >
@@ -535,6 +587,16 @@ export default function AdminPayoutsPage() {
             showIcon
             title="Cảnh báo: Bản ghi dữ liệu mẫu"
             description="Đây là dữ liệu kiểm thử giao diện. Hệ thống chặn tuyệt đối việc xác nhận chi tiền thật cho bản ghi này để bảo vệ an toàn tài chính."
+            className="mb-4 rounded-xl"
+          />
+        )}
+
+        {completing?.demoBypassActive && !completing?.isTestData && (
+          <Alert
+            type="info"
+            showIcon
+            title="Chế độ Demo bảo vệ đang bật"
+            description="Cho phép xác nhận chi trả mô phỏng mọi ngày (không cần chờ Thứ Sáu) đối với giáo viên trình diễn. Không phát sinh chuyển tiền ngân hàng thật."
             className="mb-4 rounded-xl"
           />
         )}
@@ -560,14 +622,14 @@ export default function AdminPayoutsPage() {
           form={completeForm}
           layout="vertical"
           onFinish={(values) => {
-            if (completing) {
+            if (completing && proofFile) {
               completeMutation.mutate({
                 id: completing.id,
                 payload: {
                   bankReference: values.bankReference,
-                  transferProofImage: values.transferProofImage,
                   note: values.note,
                 },
+                file: proofFile,
               });
             }
           }}
@@ -583,11 +645,79 @@ export default function AdminPayoutsPage() {
             <Input placeholder="VD: FT240567890123 hoặc VCB.2026.03.13" />
           </Form.Item>
 
-          <Form.Item
-            name="transferProofImage"
-            label="Link ảnh Ủy nhiệm chi / Biên lai chuyển tiền (Tùy chọn)"
-          >
-            <Input placeholder="https://example.com/receipt.png" />
+          <Form.Item label="Ảnh minh chứng chuyển khoản" required>
+            {proofPreviewUrl && proofFile ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                <div className="flex justify-center rounded-lg border border-slate-200 bg-white p-2">
+                  <Image
+                    src={proofPreviewUrl}
+                    alt="Xem trước ảnh minh chứng chuyển khoản"
+                    style={{ maxHeight: 220, objectFit: "contain" }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                  <span className="truncate max-w-[280px] font-medium">
+                    {proofFile.name} ({(proofFile.size / 1024 / 1024).toFixed(2)} MB)
+                  </span>
+                  <Space size={6}>
+                    <Upload
+                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                      maxCount={1}
+                      showUploadList={false}
+                      beforeUpload={(file) => {
+                        if (!ALLOWED_PROOF_MIME.has(file.type)) {
+                          message.error("Chỉ hỗ trợ ảnh định dạng JPG, JPEG, PNG hoặc WebP.");
+                          return Upload.LIST_IGNORE;
+                        }
+                        if (file.size > MAX_PROOF_BYTES) {
+                          message.error("Kích thước ảnh tối đa 10MB.");
+                          return Upload.LIST_IGNORE;
+                        }
+                        clearProofSelection();
+                        setProofFile(file);
+                        setProofPreviewUrl(URL.createObjectURL(file));
+                        return false;
+                      }}
+                    >
+                      <Button size="small" icon={<UploadOutlined />}>Đổi ảnh</Button>
+                    </Upload>
+                    <Button size="small" danger icon={<DeleteOutlined />} onClick={clearProofSelection}>
+                      Xóa ảnh
+                    </Button>
+                  </Space>
+                </div>
+              </div>
+            ) : (
+              <Upload.Dragger
+                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                maxCount={1}
+                showUploadList={false}
+                beforeUpload={(file) => {
+                  if (!ALLOWED_PROOF_MIME.has(file.type)) {
+                    message.error("Chỉ hỗ trợ ảnh định dạng JPG, JPEG, PNG hoặc WebP.");
+                    return Upload.LIST_IGNORE;
+                  }
+                  if (file.size > MAX_PROOF_BYTES) {
+                    message.error("Kích thước ảnh tối đa 10MB.");
+                    return Upload.LIST_IGNORE;
+                  }
+                  clearProofSelection();
+                  setProofFile(file);
+                  setProofPreviewUrl(URL.createObjectURL(file));
+                  return false;
+                }}
+              >
+                <p className="ant-upload-drag-icon">
+                  <UploadOutlined className="text-teal-700" />
+                </p>
+                <p className="ant-upload-text text-sm font-medium text-slate-800">
+                  Kéo thả hoặc bấm để tải ảnh minh chứng chuyển khoản
+                </p>
+                <p className="ant-upload-hint text-xs text-slate-500">
+                  Hỗ trợ JPG, JPEG, PNG, WebP · Tối đa 10MB (lưu trữ riêng tư bảo mật).
+                </p>
+              </Upload.Dragger>
+            )}
           </Form.Item>
 
           <Form.Item name="note" label="Ghi chú chi trả (Tùy chọn)">
@@ -631,6 +761,13 @@ export default function AdminPayoutsPage() {
           </Form.Item>
         </Form>
       </Modal>
+
+      <PayoutDetailModal
+        open={Boolean(viewingPayout)}
+        payout={viewingPayout}
+        viewerRole="ADMIN"
+        onClose={() => setViewingPayout(null)}
+      />
     </div>
   );
 }

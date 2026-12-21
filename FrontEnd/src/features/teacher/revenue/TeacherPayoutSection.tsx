@@ -17,6 +17,7 @@ import {
   BankOutlined,
   ClockCircleOutlined,
   CheckCircleOutlined,
+  EyeOutlined,
   InfoCircleOutlined,
   FileDoneOutlined,
 } from "@ant-design/icons";
@@ -36,6 +37,7 @@ import { maskBankAccountNumber } from "../../../utils/maskBankAccount";
 import { getFriendlyErrorMessage } from "../../../utils/apiErrorMap";
 import { TEACHER_BANK_ACCOUNT_KEY, teacherBankAccountService } from "../../../services/teacherBankAccount.service";
 import TeacherBankAccountCard from "./TeacherBankAccountCard";
+import PayoutDetailModal from "./PayoutDetailModal";
 import dayjs from "dayjs";
 
 const { Title, Text } = Typography;
@@ -48,6 +50,7 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
   const { message } = AntdApp.useApp();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [viewingPayout, setViewingPayout] = useState<Payout | null>(null);
   const [form] = Form.useForm<PayoutRequestPayload>();
 
   const {
@@ -76,7 +79,14 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
     queryFn: () => financeService.getTeacherSettlements(),
   });
 
-  const isMonday = settlementData?.window?.isMondayWithdrawalWindow ?? false;
+  const isMonday =
+    settlementData?.window?.isMondayWithdrawalWindow ??
+    settlementData?.withdrawalWindow?.isOpen ??
+    false;
+  const demoBypassActive = Boolean(
+    settlementData?.window?.demoBypassActive ??
+      settlementData?.withdrawalWindow?.demoBypassActive
+  );
   const payoutDataUnavailable = payoutsError || settlementsError;
   const windowNotice =
     settlementData?.window?.notice ||
@@ -170,11 +180,24 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
             type="success"
             showIcon
             icon={<CheckCircleOutlined />}
-            message="Cổng rút tiền đang MỞ"
+            message={
+              demoBypassActive && !(settlementData?.window?.isActualMondayWindow ?? false)
+                ? "Cổng rút tiền đang MỞ (Chế độ Demo bảo vệ)"
+                : "Cổng rút tiền đang MỞ"
+            }
             description={
               <div className="text-xs">
-                Hôm nay là Thứ Hai (08:00 - 17:00 GMT+7). Bạn có thể gửi yêu cầu rút số dư khả dụng{" "}
-                <strong>{formatVND(available)}</strong>. Lệnh sau khi duyệt sẽ được giải ngân vào Thứ Sáu tới.
+                {demoBypassActive && !(settlementData?.window?.isActualMondayWindow ?? false) ? (
+                  <>
+                    Chế độ Demo bảo vệ đang bật: bạn có thể gửi yêu cầu rút số dư khả dụng{" "}
+                    <strong>{formatVND(available)}</strong> vào bất kỳ ngày nào mà không cần chờ Thứ Hai.
+                  </>
+                ) : (
+                  <>
+                    Hôm nay là Thứ Hai (08:00 - 17:00 GMT+7). Bạn có thể gửi yêu cầu rút số dư khả dụng{" "}
+                    <strong>{formatVND(available)}</strong>. Lệnh sau khi duyệt sẽ được giải ngân vào Thứ Sáu tới.
+                  </>
+                )}
               </div>
             }
             className="rounded-xl"
@@ -231,6 +254,15 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
           emptyText: payoutsError ? "Không thể tải lịch sử yêu cầu." : "Chưa có yêu cầu rút tiền nào.",
         }}
         columns={[
+          {
+            title: "Mã yêu cầu",
+            dataIndex: "id",
+            render: (id: string) => (
+              <span className="font-mono text-xs font-semibold text-teal-800">
+                #{id.slice(-8).toUpperCase()}
+              </span>
+            ),
+          },
           {
             title: "Ngày yêu cầu",
             dataIndex: "requestedAt",
@@ -295,6 +327,21 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
             ),
           },
           {
+            title: "Ngày chi trả thực tế",
+            key: "paidAt",
+            render: (_, row) => {
+              const dt =
+                row.bankTransferProof?.paidAt ||
+                row.bankTransferProof?.transferredAt ||
+                (row.status === "COMPLETED" ? row.processedAt : null);
+              return (
+                <span className="text-xs text-slate-600">
+                  {dt ? new Date(dt).toLocaleString("vi-VN") : "—"}
+                </span>
+              );
+            },
+          },
+          {
             title: "Chứng từ chi trả",
             key: "proof",
             align: "center",
@@ -307,7 +354,7 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
                       : "—"
                   }`}
                 >
-                  <Tag color="cyan" className="cursor-pointer font-mono text-[11px]">
+                  <Tag color="cyan" className="cursor-pointer font-mono text-[11px]" onClick={() => setViewingPayout(row)}>
                     <FileDoneOutlined className="mr-1" />
                     {row.bankTransferProof.bankReference}
                   </Tag>
@@ -317,6 +364,21 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
               ) : (
                 <span className="text-slate-400 text-xs">—</span>
               ),
+          },
+          {
+            title: "Thao tác",
+            key: "actions",
+            align: "right",
+            render: (_, row) => (
+              <Button
+                size="small"
+                icon={<EyeOutlined />}
+                className="rounded-lg text-xs"
+                onClick={() => setViewingPayout(row)}
+              >
+                Xem giao dịch
+              </Button>
+            ),
           },
         ]}
       />
@@ -344,15 +406,8 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
             <span className="text-slate-600">Số dư khả dụng hiện tại:</span>
             <span className="font-bold text-emerald-600 text-base">{formatVND(available)}</span>
           </div>
-          <Alert
-            type="warning"
-            showIcon
-            className="mb-4"
-            message="Nhập tài khoản nhận cho yêu cầu này"
-            description="Thông tin này không tạo hoặc cập nhật tài khoản nhận mặc định."
-          />
           <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-            <InfoCircleOutlined /> Lệnh rút tiền được Admin duyệt và giải ngân vào ngày Thứ Sáu tiếp theo.
+            <InfoCircleOutlined /> Tiền sẽ được chuyển về tài khoản ngân hàng đã xác minh của bạn.
           </div>
         </div>
 
@@ -390,6 +445,13 @@ export default function TeacherPayoutSection({ available }: TeacherPayoutSection
           )}
         </Form>
       </Modal>
+
+      <PayoutDetailModal
+        open={Boolean(viewingPayout)}
+        payout={viewingPayout}
+        viewerRole="TEACHER"
+        onClose={() => setViewingPayout(null)}
+      />
     </Card>
   );
 }

@@ -16,7 +16,7 @@ const password = "Test-parent-phone-42!";
 const phone = "+84987000151";
 const phoneTwo = "+84987000152";
 const auth = (user) => ({ Authorization: `Bearer ${signAccessToken(user)}` });
-const access = (res) => ({ Authorization: `Bearer ${res.body.data.accessToken}` });
+const access = (res) => ({ Authorization: `Bearer ${res.body.data.authSession?.accessToken || res.body.data.accessToken}` });
 const post = (route, body) => request(app).post(`/api${route}`).send(body);
 const get = (route, headers) => request(app).get(`/api${route}`).set(headers);
 const parent = (number = phone) => ({ phone: number, relationship: "MOTHER" });
@@ -67,8 +67,21 @@ test("registration requires a contact and atomically reuses a normalized number 
   expect(await models.ParentPhoneLink.countDocuments({ status: "PENDING_VERIFICATION", studentId: { $in: [studentA.id, studentB.id] } })).toBe(2);
   expect(await models.FamilyLink.exists({ studentId: studentA.id })).toBeNull();
   expect(await models.ParentNotificationOutbox.countDocuments({ event: "PARENT_LINK_INVITED" })).toBe(2);
+  expect(a.headers["cache-control"]).toContain("no-store");
+  expect(a.body.data.authSession).toMatchObject({
+    user: { userId: studentA.id, role: "STUDENT", email: studentA.email, fullName: "Student First" },
+  });
+  expect(a.body.data.authSession.accessToken).toBeTruthy();
+  expect(a.body.data.authSession.refreshToken).toBeTruthy();
+  await get("/auth/me", access(a)).expect(200);
+  const refreshed = await post("/auth/refresh", { refreshToken: a.body.data.authSession.refreshToken }).expect(200);
+  expect(refreshed.body.data.refreshToken).not.toBe(a.body.data.authSession.refreshToken);
+  await post("/auth/logout", { refreshToken: refreshed.body.data.refreshToken }).expect(200);
+  await post("/auth/refresh", { refreshToken: refreshed.body.data.refreshToken }).expect(401);
   await post("/auth/login", { email: studentA.email, password }).expect(200);
-  await register("Student First", phone).expect(409);
+  const duplicate = await register("Student First", phone);
+  expect(duplicate.status).toBe(409);
+  expect(duplicate.body.error).toBe("DUPLICATE_EMAIL");
 });
 
 test("failed delivery keeps signup and retries without blind resends after provider ambiguity", async () => {

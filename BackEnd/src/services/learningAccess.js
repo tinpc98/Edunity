@@ -14,6 +14,7 @@ async function loadLearningClass(classId) {
   assertId(classId, "Không tìm thấy lớp học.", "CLASS_NOT_FOUND");
   const cls = await Class.findOne({ _id: classId, isDeleted: { $ne: true } }).lean();
   if (!cls) throw classMissing();
+  if (cls.isDemo) demo.assertEnabled();
   return cls;
 }
 
@@ -25,7 +26,11 @@ async function authorizeLearning(user, cls, { studentId, lesson, publicSyllabus 
     if (lesson?.isDemo) await demo.assertController(lesson, user.id);
     return { canReadDraft: true };
   }
-  if (user.role === "STUDENT" && lesson?.isDemo && await demo.studentEligible(lesson, user.id, { allowCompleted: true })) return {};
+  if (user.role === "STUDENT" && (cls.isDemo || lesson?.isDemo)) {
+    const eligibleSession = !lesson || await demo.studentEligible(lesson, user.id, { allowCompleted: true });
+    const enrollment = eligibleSession ? await demo.getStudentEnrollment(cls._id, user.id) : null;
+    if (enrollment) return { enrollment };
+  }
   if (cls.isDemo || lesson?.isDemo || ![...PUBLIC_SYLLABUS, "CANCELLED"].includes(cls.status)) throw FORBIDDEN("Bạn chưa có quyền học tập ở lớp này.");
   let learnerId = user.id;
   if (user.role === "PARENT") {

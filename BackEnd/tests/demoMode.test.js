@@ -7,18 +7,49 @@ const { seedActorsAndCatalog } = require("./helpers/financialFixtures");
 const { runSessionLifecycleJob } = require("../src/jobs/sessionLifecycleJob");
 const video = require("../src/services/videoProvider");
 const presence = require("../src/services/sessionPresenceService");
+const originalDemoModeEnabled = process.env.DEMO_MODE_ENABLED;
 
 const use = (user, method, path, payload) => {
   const call = request(app)[method](`/api${path}`).set("x-user-id", user.id);
   return payload ? call.send(payload) : call;
 };
 
-beforeAll(async () => { await connectDB(); await syncIndexes(); });
-afterAll(disconnectDB);
+beforeAll(async () => { process.env.DEMO_MODE_ENABLED = "true"; await connectDB(); await syncIndexes(); });
+afterAll(async () => {
+  await disconnectDB();
+  if (originalDemoModeEnabled === undefined) delete process.env.DEMO_MODE_ENABLED;
+  else process.env.DEMO_MODE_ENABLED = originalDemoModeEnabled;
+});
 beforeEach(clearDB);
 afterEach(() => jest.restoreAllMocks());
 
-test("demo uses the standard LIVE transition, join, presence, attendance and end without enrollment", async () => {
+test("disabled Demo Mode hides its status and blocks creation, start, and participation APIs", async () => {
+  jest.replaceProperty(process, "env", { ...process.env, DEMO_MODE_ENABLED: "true", LIVEKIT_URL: "ws://127.0.0.1:7880",
+    LIVEKIT_API_KEY: "test", LIVEKIT_API_SECRET: "isolated-jest-test-signing-fixture-only" });
+  const { admin, teacher, student, course } = await seedActorsAndCatalog();
+  await User.updateOne({ _id: teacher._id }, { $set: { "teacherProfile.verificationStatus": "VERIFIED" } });
+  const config = { courseId: course.id, controllerIds: [teacher.id], durationMinutes: 60 };
+  const setup = (await use(admin, "put", "/admin/demo-mode", config).expect(200)).body.data;
+  const waiting = (await use(teacher, "post", "/teacher/demo-mode/start").expect(200)).body.data;
+  await Enrollment.create({ classId: setup.classId, courseId: course._id, teacherId: teacher._id,
+    studentId: student._id, paymentSource: "FREE", enrollmentStatus: "CONFIRMED" });
+  const classCount = await Class.countDocuments({ isDemo: true });
+  const sessionCount = await Session.countDocuments({ isDemo: true });
+
+  jest.replaceProperty(process, "env", { ...process.env, DEMO_MODE_ENABLED: "false" });
+  await use(student, "get", "/demo-mode").expect(200).expect(({ body }) => expect(body.data).toEqual({ enabled: false, configured: false }));
+  await use(admin, "put", "/admin/demo-mode", config).expect(403);
+  await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(403);
+  await use(teacher, "post", "/teacher/demo-mode/start").expect(403);
+  await use(student, "post", `/sessions/${waiting.id}/join`).expect(403);
+  await use(student, "post", `/sessions/${waiting.id}/presence/connect`, { connectionSessionId: "disabled-demo-client" }).expect(403);
+  await use(teacher, "post", `/teacher/sessions/${waiting.id}/start`).expect(403);
+  await use(admin, "get", "/admin/demo-mode/sessions").expect(403);
+  expect(await Class.countDocuments({ isDemo: true })).toBe(classCount);
+  expect(await Session.countDocuments({ isDemo: true })).toBe(sessionCount);
+});
+
+test("demo uses the standard LIVE transition and admits only enrolled students", async () => {
   jest.replaceProperty(process, "env", { ...process.env, LIVEKIT_URL: "ws://127.0.0.1:7880", LIVEKIT_API_KEY: "test",
     LIVEKIT_API_SECRET: "isolated-jest-test-signing-fixture-only" });
   const { admin, teacher, student, course, category, subject } = await seedActorsAndCatalog();
@@ -37,6 +68,14 @@ test("demo uses the standard LIVE transition, join, presence, attendance and end
   const config = { courseId: course.id, controllerIds: [teacher.id], durationMinutes: 60 };
   await use(student, "put", "/admin/demo-mode", config).expect(403);
   const setup = (await use(admin, "put", "/admin/demo-mode", config).expect(200)).body.data;
+  await Enrollment.create(students.slice(0, 3).map((demoStudent) => ({
+    classId: setup.classId,
+    courseId: course._id,
+    teacherId: teacher._id,
+    studentId: demoStudent._id,
+    paymentSource: "FREE",
+    enrollmentStatus: "CONFIRMED",
+  })));
   await use(other, "post", "/teacher/demo-mode/start").expect(403);
   await use(student, "post", "/teacher/demo-mode/start").expect(403);
   const reserve = () => use(teacher, "post", "/teacher/demo-mode/start");
@@ -56,10 +95,13 @@ test("demo uses the standard LIVE transition, join, presence, attendance and end
   const before = Date.now();
   const started = (await use(teacher, "post", `/teacher/sessions/${id}/start`).expect(200)).body.data;
   expect(started).toMatchObject({ status: "IN_PROGRESS", roomState: "LIVE", isDemo: true });
+  expect((await use(student, "get", "/demo-mode").expect(200)).body.data.canJoin).toBe(true);
+  expect((await use(students[3], "get", "/demo-mode").expect(200)).body.data.canJoin).toBe(false);
   expect(started.startDatetime).toBe(started.actualStartAt);
   expect(new Date(started.startDatetime).getTime()).toBeGreaterThanOrEqual(before);
   expect(new Date(started.endDatetime) - new Date(started.startDatetime)).toBe(60 * 60_000);
   expect((await use(teacher, "post", `/teacher/sessions/${id}/start`).expect(200)).body.data.actualStartAt).toBe(started.actualStartAt);
+  await use(students[3], "post", `/sessions/${id}/join`).expect(403);
   await use(other, "post", `/teacher/sessions/${id}/end`).expect(403);
   await use(admin, "put", "/admin/demo-mode", { ...config, controllerIds: [teacher.id, other.id] }).expect(200);
   await use(other, "post", "/teacher/demo-mode/start").expect(409);
@@ -98,7 +140,7 @@ test("demo uses the standard LIVE transition, join, presence, attendance and end
   }
   const whileLive = await use(student, "get", `/sessions/${id}/live-status`).expect(200);
   expect(whileLive.body.data.myAttendance).toMatchObject({ attendancePercentage: 70 });
-  await use(students[3], "get", `/sessions/${id}/live-status`).expect(200);
+  await use(students[3], "get", `/sessions/${id}/live-status`).expect(403);
   expect(await SessionAttendance.countDocuments({ sessionId: id })).toBe(3);
   await use(admin, "put", "/admin/demo-mode", { ...config, controllerIds: [] }).expect(200);
   await use(teacher, "post", `/teacher/sessions/${id}/end`).expect(403);
@@ -120,7 +162,7 @@ test("demo uses the standard LIVE transition, join, presence, attendance and end
   expect(next.id).not.toBe(id);
   expect((await use(admin, "get", "/admin/demo-mode/sessions").expect(200)).body.data.total).toBe(2);
   expect((await use(admin, "get", `/admin/demo-mode/sessions/${id}/participants`).expect(200)).body.data.total).toBe(3);
-  expect(await Enrollment.countDocuments()).toBe(0);
+  expect(await Enrollment.countDocuments()).toBe(3);
   expect(await Payment.countDocuments()).toBe(0);
   expect((await Class.findById(setup.classId)).status).toBe("DRAFT");
 });

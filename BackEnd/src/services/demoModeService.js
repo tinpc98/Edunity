@@ -3,10 +3,11 @@ const { connection, isObjectIdOrHexString } = require("mongoose");
 const { Class, Course, DemoConfiguration, Session, SessionAttendance, User } = require("../models");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { paged, validationError } = require("../utils/http");
+const { isDemoModeEnabled } = require("../config/env");
 const locks = require("../jobs/jobLock");
 const video = require("./videoProvider");
 const { getVerifiedTeacher } = require("./teacherClassService");
-const { DEMO_ID, hasController, isLive, assertDemoSession } = require("./demoAccess");
+const { DEMO_ID, hasController, isLive, assertEnabled, assertDemoSession, studentEligible } = require("./demoAccess");
 
 const conflict = (message) => new AppError(message, "DEMO_CONFLICT", 409);
 const finished = (lesson) => lesson && (["COMPLETED", "CANCELLED"].includes(lesson.status) || lesson.roomState === "ENDED");
@@ -31,17 +32,22 @@ const displaySession = (lesson) => lesson && ({
 });
 
 async function status(user) {
+  if (!isDemoModeEnabled()) return { enabled: false, configured: false };
   const config = await getConfig();
-  if (!config) return null;
+  if (!config) return { enabled: true, configured: false };
   const cls = await Class.findOne({ _id: config.classId, isDemo: true, isDeleted: { $ne: true } }).lean();
-  if (!cls) return null;
+  if (!cls) return { enabled: true, configured: false };
   const session = await getCurrent(config);
   if (session) await assertDemoSession(session);
+  const canJoin = user.role === "STUDENT" && isLive(session) &&
+    await studentEligible(session, user.id, { live: true });
   return {
+    enabled: true, configured: true,
     classId: cls._id, className: cls.className, durationMinutes: config.durationMinutes,
     state: finished(session) ? "COMPLETED" : isLive(session) ? "LIVE" : "READY",
     canPrepare: !session || finished(session) || abandoned(config, session),
     canControl: user.role === "TEACHER" && Boolean(hasController(config, user.id)),
+    canJoin,
     session: displaySession(session),
     ...(user.role === "ADMIN" && { courseId: cls.courseId, controllerIds: config.controllerIds }),
   };
@@ -52,6 +58,7 @@ const requireLease = async (lease, session) => {
 };
 
 async function configure(user, body) {
+  assertEnabled();
   const { controllerIds, courseId, durationMinutes } = body;
   if (!Array.isArray(controllerIds) || controllerIds.some((id) => !isObjectIdOrHexString(id)) ||
     !Number.isInteger(durationMinutes) || durationMinutes < 15 || durationMinutes > 180) {
@@ -118,6 +125,7 @@ async function requireReplaceableRoom(config, current) {
 }
 
 async function reserve(teacherId) {
+  assertEnabled();
   return exclusive(async (lease) => {
     const config = await getConfig();
     if (!hasController(config, teacherId)) throw FORBIDDEN("Bạn chưa được chỉ định điều khiển demo.");
@@ -135,6 +143,7 @@ async function reserve(teacherId) {
 }
 
 async function prepare(teacherId) {
+  assertEnabled();
   if (!isObjectIdOrHexString(teacherId)) throw validationError("Chọn giáo viên phụ trách buổi demo tiếp theo.");
   return exclusive(async (lease) => {
     const config = await getConfig();
@@ -147,6 +156,7 @@ async function prepare(teacherId) {
 }
 
 async function history(paging) {
+  assertEnabled();
   const config = await getConfig();
   if (!config) return paged([], 0, paging);
   const filter = { classId: config.classId, isDemo: true };
@@ -157,6 +167,7 @@ async function history(paging) {
 }
 
 async function participants(sessionId, paging) {
+  assertEnabled();
   if (!isObjectIdOrHexString(sessionId)) throw validationError("Buổi demo không hợp lệ.");
   const lesson = await Session.findOne({ _id: sessionId, isDemo: true }).lean();
   if (!lesson) throw new AppError("Không tìm thấy buổi demo.", "DEMO_NOT_CONFIGURED", 404);

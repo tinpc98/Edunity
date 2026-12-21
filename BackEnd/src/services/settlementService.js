@@ -19,6 +19,22 @@ const {
 const { getSetting, resolveCommissionPolicy } = require("../utils/settings");
 const { toNum, toDec } = require("../utils/money");
 const { AppError } = require("../utils/errors");
+const { isDemoModeEnabled } = require("../config/env");
+
+const DEMO_PAYOUT_TEACHER_ID = "6b06611f9106f1414bc1970b"; // Nguyễn Thu Hà
+
+/**
+ * Scoped demo bypass for graduation defense ONLY when ALL 3 conditions hold:
+ * 1. NODE_ENV === "development"
+ * 2. DEMO_MODE_ENABLED === "true"
+ * 3. teacherId === DEMO_PAYOUT_TEACHER_ID (Nguyễn Thu Hà)
+ */
+function canBypassPayoutDayWindowForTeacher(teacherId, env = process.env) {
+  if (!teacherId) return false;
+  if (env.NODE_ENV !== "development") return false;
+  if (!isDemoModeEnabled(env)) return false;
+  return String(teacherId) === DEMO_PAYOUT_TEACHER_ID;
+}
 const { calculateCampaignBudget, getCampaignPendingDonationRefunds } = require("./campaignBudgetService");
 const { syncScholarshipUsedAmount } = require("./scholarshipBalanceService");
 
@@ -646,9 +662,13 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
     .sort({ createdAt: -1 })
     .lean();
 
+  const round2 = (v) => Math.round(Number(v || 0) * 100) / 100;
+
   let totalGross = 0;
   let totalCommission = 0;
   let totalNet = 0;
+  let pendingHeld = 0;
+  let pendingMaturing = 0;
   let pendingSettlement = 0;
   let heldSettlement = 0;
   let cancelledAmount = 0;
@@ -660,27 +680,42 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
     const gross = toNum(e.grossAmount);
     const commission = toNum(e.commissionAmount);
     const net = toNum(e.netAmount);
+    const rawPaid = toNum(e.paidOutAmount);
+    const rawAlloc = toNum(e.allocatedAmount);
 
     if (!["CANCELLED", "HELD"].includes(e.status)) {
-      totalGross += gross;
-      totalCommission += commission;
-      totalNet += net;
+      totalGross = round2(totalGross + gross);
+      totalCommission = round2(totalCommission + commission);
+      totalNet = round2(totalNet + net);
     }
 
+    let earningPaid = 0;
+    let earningAllocated = 0;
+    let earningAvailable = 0;
+
     if (e.status === "PENDING") {
-      pendingSettlement += net;
-    } else if (e.status === "HELD") {
-      heldSettlement += net;
-    } else if (e.status === "CANCELLED") {
-      cancelledAmount += net;
-    } else if (e.status === "AVAILABLE") {
-      if (e.payoutId) {
-        inWithdrawalRequest += net;
+      pendingSettlement = round2(pendingSettlement + net);
+      const hasBlockers = Array.isArray(e.settlementBlockers) && e.settlementBlockers.length > 0;
+      if (!hasBlockers && e.availableAt && new Date(e.availableAt) > now) {
+        pendingMaturing = round2(pendingMaturing + net);
       } else {
-        availableForWithdrawal += net;
+        pendingHeld = round2(pendingHeld + net);
       }
+    } else if (e.status === "HELD") {
+      heldSettlement = round2(heldSettlement + net);
+    } else if (e.status === "CANCELLED") {
+      cancelledAmount = round2(cancelledAmount + net);
+    } else if (e.status === "AVAILABLE") {
+      earningPaid = rawPaid;
+      // Legacy fallback: if an older AVAILABLE earning has payoutId set with 0 tracked amounts, treat full net as allocated
+      earningAllocated = rawPaid === 0 && rawAlloc === 0 && e.payoutId ? net : rawAlloc;
+      earningAvailable = Math.max(0, round2(net - earningPaid - earningAllocated));
+      paidOut = round2(paidOut + earningPaid);
+      inWithdrawalRequest = round2(inWithdrawalRequest + earningAllocated);
+      availableForWithdrawal = round2(availableForWithdrawal + earningAvailable);
     } else if (e.status === "PAID_OUT") {
-      paidOut += net;
+      earningPaid = rawPaid > 0 ? rawPaid : net;
+      paidOut = round2(paidOut + earningPaid);
     }
 
     return {
@@ -694,6 +729,9 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
       commissionRate: e.commissionRate,
       commissionAmount: commission,
       netAmount: net,
+      paidOutAmount: earningPaid,
+      allocatedAmount: earningAllocated,
+      availableAmount: earningAvailable,
       status: e.status,
       settlementHoldRequired: e.settlementHoldRequired,
       settlementEligibleSince: e.settlementEligibleSince,
@@ -707,7 +745,9 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
   });
 
   const { weekday, hour, minute } = getVietnamTimeParts(now);
-  const isWindowOpen = isMondayWithdrawalWindow(now);
+  const isActualMondayWindow = isMondayWithdrawalWindow(now);
+  const demoBypassActive = canBypassPayoutDayWindowForTeacher(teacherId);
+  const isWindowOpen = isActualMondayWindow || demoBypassActive;
 
   const Payout = require("../models/Payout");
   const activePayouts = await Payout.find({
@@ -717,12 +757,23 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
   const totalPayoutInFlight = activePayouts.reduce((sum, p) => sum + toNum(p.amount), 0);
   const effectiveInPayout = Math.max(inWithdrawalRequest, totalPayoutInFlight);
 
+  const windowNotice =
+    demoBypassActive && !isActualMondayWindow
+      ? "Chế độ Demo bảo vệ đang bật: cho phép giáo viên gửi yêu cầu rút tiền vào mọi ngày."
+      : "Cổng rút tiền mở vào Thứ Hai hàng tuần từ 08:00 đến 17:00 (GMT+7)";
+
+  const remainingUnpaid = Math.max(0, round2(totalNet - paidOut));
+
   return {
     summary: {
       totalGross,
       totalCommission,
       totalNet,
+      remainingUnpaid,
+      pendingHeld,
+      pendingMaturing,
       pendingSettlement,
+      pending: pendingSettlement,
       heldSettlement,
       cancelledAmount,
       availableForWithdrawal,
@@ -730,12 +781,21 @@ const getTeacherSettlementSummary = async (teacherId, options = {}) => {
       inWithdrawalRequest: effectiveInPayout,
       inPayout: effectiveInPayout,
       paidOut,
+      totalEarned: totalNet,
     },
     withdrawalWindow: {
       isOpen: isWindowOpen,
+      isActualMondayWindow,
+      demoBypassActive,
       day: weekday,
       time: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
       rule: "Thứ Hai hàng tuần từ 08:00 đến 17:00 (Asia/Ho_Chi_Minh)",
+    },
+    window: {
+      isMondayWithdrawalWindow: isWindowOpen,
+      isActualMondayWindow,
+      demoBypassActive,
+      notice: windowNotice,
     },
     items,
   };
@@ -848,6 +908,8 @@ module.exports = {
   adjustSessionRefundEarning,
   isMondayWithdrawalWindow,
   isFridayPayoutWindow,
+  DEMO_PAYOUT_TEACHER_ID,
+  canBypassPayoutDayWindowForTeacher,
   getVietnamTimeParts,
   getBlockerMessage,
   evaluateEarningSettlement,

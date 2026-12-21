@@ -84,6 +84,7 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
       "SUBMISSION_NOT_SUBMITTED", "GRADE_VERSION_CONFLICT", "SCORE_OUT_OF_RANGE",
       "INVALID_GRADE_TRANSITION", "FILE_OWNERSHIP_INVALID", "CLASS_NOT_ACCEPTING_SUBMISSIONS",
       "ENROLLMENT_NOT_ACTIVE",
+      "ASSESSMENT_HAS_UNGRADED_ESSAYS", "ATTEMPT_NOT_SUBMITTED", "GRADEBOOK_EDIT_LOCKED",
     ]);
     if (err.code && familyVerificationErrors.has(err.code) && err.message) return err.message;
 
@@ -402,12 +403,28 @@ export function getFriendlyErrorMessage(error: unknown, fallbackMessage = "Có l
       return "Không thể kết nối đến máy chủ. Vui lòng kiểm tra lại kết nối mạng.";
     }
 
-    if (err.message && err.message !== "An unexpected error occurred") {
+    const isGenericMessage =
+      !err.message ||
+      err.message === "An unexpected error occurred" ||
+      err.message === "Internal server error";
+
+    if (err.status && err.status >= 500 && isGenericMessage) {
+      return fallbackMessage || "Hệ thống đang gặp sự cố khi xử lý yêu cầu. Vui lòng thử lại sau.";
+    }
+
+    if (!isGenericMessage && err.message) {
       return err.message;
     }
+
+    return fallbackMessage;
   }
 
-  if (error instanceof Error && error.message) {
+  if (
+    error instanceof Error &&
+    error.message &&
+    error.message !== "An unexpected error occurred" &&
+    error.message !== "Internal server error"
+  ) {
     return error.message;
   }
 

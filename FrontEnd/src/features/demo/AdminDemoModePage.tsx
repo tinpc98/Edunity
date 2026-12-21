@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Alert, Button, Card, Form, InputNumber, Select, Space, Table, Tag, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Navigate } from "react-router-dom";
 import { apiClient } from "../../api/apiClient";
 import type { PagedResult } from "../../types/catalog";
 import { adminUserService } from "../../services/adminUser.service";
@@ -18,15 +19,16 @@ export default function AdminDemoModePage() {
   const [page, setPage] = useState(1);
   const [participantsPage, setParticipantsPage] = useState(1);
   const query = useQuery({ queryKey: [...demoKey, "admin"], queryFn: demoStatus, refetchInterval: 5_000 });
-  const demo = query.data;
+  const demoEnabled = query.data?.enabled === true;
+  const demo = query.data?.configured ? query.data : null;
   const teachers = useQuery({ queryKey: [...demoKey, "teachers", teacherSearch], queryFn: () =>
-    adminUserService.listUsers({ role: "TEACHER", status: "ACTIVE", pageSize: 100, search: teacherSearch }) });
-  const courses = useQuery({ queryKey: [...demoKey, "courses", courseSearch], enabled: query.isSuccess && !demo,
+    adminUserService.listUsers({ role: "TEACHER", status: "ACTIVE", pageSize: 100, search: teacherSearch }), enabled: demoEnabled });
+  const courses = useQuery({ queryKey: [...demoKey, "courses", courseSearch], enabled: demoEnabled && !demo,
     queryFn: () => apiClient<PagedResult<{ _id: string; title: string }>>(`/courses?pageSize=50&search=${encodeURIComponent(courseSearch)}`) });
-  const history = useQuery({ queryKey: [...demoKey, "history", page], queryFn: () => demoHistory(page), refetchInterval: 5_000 });
+  const history = useQuery({ queryKey: [...demoKey, "history", page], queryFn: () => demoHistory(page), enabled: demoEnabled, refetchInterval: 5_000 });
   const participantSession = selected ?? demo?.session?.id;
   const participants = useQuery({ queryKey: [...demoKey, "participants", participantSession, participantsPage],
-    enabled: Boolean(participantSession), queryFn: () => demoParticipants(participantSession!, participantsPage), refetchInterval: 5_000 });
+    enabled: demoEnabled && Boolean(participantSession), queryFn: () => demoParticipants(participantSession!, participantsPage), refetchInterval: 5_000 });
   const refresh = () => client.invalidateQueries({ queryKey: demoKey });
   const save = useMutation({ mutationFn: (values: FormValues) => apiClient("/admin/demo-mode", {
     method: "PUT", body: JSON.stringify({ ...values, controllerIds: values.controllerIds ?? [] }),
@@ -39,6 +41,7 @@ export default function AdminDemoModePage() {
   })) ?? [];
   const nameOf = (id?: string) => teacherOptions.find((item) => item.value === id)?.label ?? id ?? "—";
   const error = query.error || save.error || prepare.error || history.error || participants.error;
+  if (query.isSuccess && !demoEnabled) return <Navigate to="/admin/classes" replace />;
   return <div className="space-y-4 pb-8">
     <Typography.Title level={2}>Quản lý lớp demo</Typography.Title>
     {error && <Alert type="error" showIcon title={getFriendlyErrorMessage(error, "Không thể cập nhật lớp demo.")} />}

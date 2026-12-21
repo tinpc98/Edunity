@@ -13,12 +13,15 @@ export interface DemoSession {
 }
 
 export interface DemoStatus {
-  classId: string;
-  className: string;
+  enabled: boolean;
+  configured: boolean;
+  classId?: string;
+  className?: string;
   courseId?: string;
   controllerIds?: string[];
   durationMinutes: number;
   canControl: boolean;
+  canJoin: boolean;
   canPrepare: boolean;
   state: "READY" | "LIVE" | "COMPLETED";
   session: DemoSession | null;

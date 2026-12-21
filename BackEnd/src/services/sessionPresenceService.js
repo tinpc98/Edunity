@@ -346,6 +346,7 @@ const verifyAndRecordClientPresence = async ({
 
   const session = await Session.findById(sessionId);
   if (!session) throw new AppError("Session not found", "SESSION_NOT_FOUND", 404);
+  if (session.isDemo) demoAccess.assertEnabled();
 
   const isTeacher = session.teacherId.toString() === userId.toString();
   if (!isTeacher && role === "TEACHER") {
@@ -2003,6 +2004,7 @@ const getSessionLiveStatus = async (user, sessionId) => {
   }
   const session = await Session.findById(sessionId).lean();
   if (!session) throw new AppError("Session not found", "SESSION_NOT_FOUND", 404);
+  if (session.isDemo) demoAccess.assertEnabled();
 
   if (user.role === "TEACHER" && session.teacherId.toString() !== user.id.toString()) {
     throw FORBIDDEN("You can only view live status of your own sessions");

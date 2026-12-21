@@ -1,0 +1,3680 @@
+{
+  "planVersion": "DATA01-DRY-RUN-V1",
+  "generatedAt": "2026-12-19T05:42:45.088Z",
+  "planSha256": "b31bfe9c247cbb7f995c0e6ad03f4e21ed7b952d7ce198ec0cd39262b5c00aba",
+  "environment": {
+    "database": "edunity_demo_scholarship",
+    "nodeEnvironment": "development",
+    "readOnly": true,
+    "databaseWrites": 0,
+    "fileWrites": 0,
+    "transactions": 0,
+    "paymentOrFinancialWrites": 0,
+    "accountChanges": 0,
+    "deletions": 0
+  },
+  "window": {
+    "targetFirstSessionFromLocalDate": "2027-01-30",
+    "targetLastSessionByLocalDate": "2027-04-23"
+  },
+  "inventory": {
+    "activeVerifiedTeachers": 10,
+    "activeVerifiedTeachersWithCurrentContract": 9,
+    "activeSubjects": 20,
+    "activeCoursesInGrades6To12": 60,
+    "eligibleCoursesWithApprovedTeacher": 36,
+    "coursesWithPublishedSyllabusAndAtLeastEightUnits": 10,
+    "distinctTeacherCoursePairsWithPublishedSyllabus": 21,
+    "scheduledSessionsIncludedInCollisionCheck": 95
+  },
+  "proposal": {
+    "requestedClasses": 30,
+    "plannedClasses": 30,
+    "classTypes": {
+      "PAID": 18,
+      "FREE": 12
+    },
+    "paidPriceReferenceMedianVnd": 445000,
+    "minimumEnrollment": 5,
+    "subjectsCovered": [
+      "Hóa học THPT",
+      "Khoa học tự nhiên",
+      "Ngữ văn THCS",
+      "Ngữ văn THPT",
+      "Tiếng Anh THCS",
+      "Tiếng Anh THPT",
+      "Toán THCS",
+      "Toán THPT",
+      "Vật lý THPT"
+    ],
+    "teacherDistribution": [
+      {
+        "teacherId": "6b07a8d0bdeb33d5f8fc0007",
+        "teacherName": "Đinh Minh Tiến",
+        "plannedClasses": 6
+      },
+      {
+        "teacherId": "6b0661209106f1414bc19711",
+        "teacherName": "Đỗ Mai Phương",
+        "plannedClasses": 4
+      },
+      {
+        "teacherId": "6b08d0454ea8283de8622fdc",
+        "teacherName": "Hà Minh Châu",
+        "plannedClasses": 4
+      },
+      {
+        "teacherId": "6b0661209106f1414bc1970f",
+        "teacherName": "Lê Bảo Ngọc",
+        "plannedClasses": 4
+      },
+      {
+        "teacherId": "6b06e954fc19b5c78a1fa27b",
+        "teacherName": "Nguyễn Ngọc Hoài Băng",
+        "plannedClasses": 4
+      },
+      {
+        "teacherId": "6b06611f9106f1414bc19709",
+        "teacherName": "Trần Minh Khang",
+        "plannedClasses": 3
+      },
+      {
+        "teacherId": "6b06611f9106f1414bc1970b",
+        "teacherName": "Nguyễn Thu Hà",
+        "plannedClasses": 2
+      },
+      {
+        "teacherId": "6b06611f9106f1414bc1970d",
+        "teacherName": "Phạm Quốc Huy",
+        "plannedClasses": 2
+      },
+      {
+        "teacherId": "6b254cb032a3fcb0a276eaa6",
+        "teacherName": "Công Tin Phạm",
+        "plannedClasses": 1
+      }
+    ],
+    "classes": [
+      {
+        "ordinal": 1,
+        "idempotencyKey": "125daf96c0d6e6fa1f0f217d9387e7c13c9adbdcd2e0e34b779682f924a3a6f3",
+        "teacherId": "6b08d0454ea8283de8622fdc",
+        "teacherName": "Hà Minh Châu",
+        "courseId": "6ae9eea27281b039f5b4a8ce",
+        "courseTitle": "Toán 12",
+        "subjectId": "6ae9eea27281b039f5b4a8bd",
+        "subjectName": "Toán THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4230ed6fa86f5f65e4",
+        "className": "Toán 12 – Nhóm 1",
+        "description": "Lớp Toán 12 dành cho khối 12, theo Toán 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Tính đơn điệu và cực trị của hàm số; Giá trị lớn nhất, giá trị nhỏ nhất và đường tiệm cận; Khảo sát sự biến thiên và vẽ đồ thị hàm số; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T08:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Tính đơn điệu và cực trị của hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-01T08:30:00.000Z",
+            "endDatetime": "2027-02-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Giá trị lớn nhất, giá trị nhỏ nhất và đường tiệm cận",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-08T08:30:00.000Z",
+            "endDatetime": "2027-02-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Khảo sát sự biến thiên và vẽ đồ thị hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-15T08:30:00.000Z",
+            "endDatetime": "2027-02-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Bài toán thực tế về tối ưu hóa hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-22T08:30:00.000Z",
+            "endDatetime": "2027-02-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Mũ và lôgarit: Biến đổi và bất đẳng thức",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-01T08:30:00.000Z",
+            "endDatetime": "2027-03-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Phương trình, bất phương trình mũ và lôgarit",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-08T08:30:00.000Z",
+            "endDatetime": "2027-03-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Nguyên hàm và các phương pháp tìm nguyên hàm",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-15T08:30:00.000Z",
+            "endDatetime": "2027-03-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Tích phân xác định và tính chất cơ bản",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-22T08:30:00.000Z",
+            "endDatetime": "2027-03-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Ứng dụng tích phân tính diện tích hình phẳng và thể tích",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-29T08:30:00.000Z",
+            "endDatetime": "2027-03-29T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Vectơ và hệ tọa độ trong không gian Oxyz",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-05T08:30:00.000Z",
+            "endDatetime": "2027-04-05T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Phương trình mặt phẳng trong không gian",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-12T08:30:00.000Z",
+            "endDatetime": "2027-04-12T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Phương trình đường thẳng và vị trí tương đối",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-19T08:30:00.000Z",
+            "endDatetime": "2027-04-19T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 2,
+        "idempotencyKey": "591033b98067c1b0d92c8f9cf17d32395934af900e7a728fc8199b786420bad2",
+        "teacherId": "6b06e954fc19b5c78a1fa27b",
+        "teacherName": "Nguyễn Ngọc Hoài Băng",
+        "courseId": "6ae9eea27281b039f5b4a8d0",
+        "courseTitle": "Ngữ văn 12",
+        "subjectId": "6ae9eea27281b039f5b4a8be",
+        "subjectName": "Ngữ văn THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f6696",
+        "className": "Ngữ văn 12 – Nhóm 1",
+        "description": "Lớp Ngữ văn 12 dành cho khối 12, theo Ngữ văn 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Phương pháp phân tích ngữ liệu đọc hiểu thơ hiện đại; Nhận diện biện pháp tu từ và hiệu quả nghệ thuật; Cách trả lời câu hỏi thông hiểu và rút ra thông điệp văn bản; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T08:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Phương pháp phân tích ngữ liệu đọc hiểu thơ hiện đại",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-01T08:30:00.000Z",
+            "endDatetime": "2027-02-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Nhận diện biện pháp tu từ và hiệu quả nghệ thuật",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-08T08:30:00.000Z",
+            "endDatetime": "2027-02-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Cách trả lời câu hỏi thông hiểu và rút ra thông điệp văn bản",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-15T08:30:00.000Z",
+            "endDatetime": "2027-02-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Đọc hiểu văn bản truyện ngắn và vai trò người kể chuyện",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-22T08:30:00.000Z",
+            "endDatetime": "2027-02-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Đọc hiểu văn bản kí, phóng sự và chi tiết nghệ thuật đắt giá",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-01T08:30:00.000Z",
+            "endDatetime": "2027-03-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Cấu trúc bài văn Nghị luận văn học phân tích tác phẩm thơ",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-08T08:30:00.000Z",
+            "endDatetime": "2027-03-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Kỹ năng phân tích tứ thơ, nhịp điệu và hình ảnh biểu tượng",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-15T08:30:00.000Z",
+            "endDatetime": "2027-03-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Cấu trúc bài văn Nghị luận phân tích nhân vật và tình huống truyện",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-22T08:30:00.000Z",
+            "endDatetime": "2027-03-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Kỹ thuật viết mở bài ấn tượng và kết bài lắng đọng",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-29T08:30:00.000Z",
+            "endDatetime": "2027-03-29T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Liên kết luận điểm, dẫn chứng tinh tế và tránh diễn xuôi",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-04-05T08:30:00.000Z",
+            "endDatetime": "2027-04-05T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Thực hành viết bài phân tích ngữ liệu thơ ngoài SGK",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-04-12T08:30:00.000Z",
+            "endDatetime": "2027-04-12T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Thực hành viết bài phân tích ngữ liệu truyện ngắn hiện đại",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-04-19T08:30:00.000Z",
+            "endDatetime": "2027-04-19T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 3,
+        "idempotencyKey": "74fc27adca125633a29f5890035e2aceeb001daf37fb5744a5699f44c8ea43f5",
+        "teacherId": "6b08d0454ea8283de8622fdc",
+        "teacherName": "Hà Minh Châu",
+        "courseId": "6ae9eea27281b039f5b4a8d6",
+        "courseTitle": "Toán 8",
+        "subjectId": "6ae9eea27281b039f5b4a8c2",
+        "subjectName": "Toán THCS",
+        "gradeLevel": "GRADE_8",
+        "syllabusVersionId": "6b150c4630ed6fa86f5f6747",
+        "className": "Toán 8 – Nhóm 1",
+        "description": "Lớp Toán 8 dành cho khối 8, theo Toán 8 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Đơn thức, đa thức nhiều biến và phép cộng trừ nhân chia đa thức; Bảy hằng đẳng thức đáng nhớ và ứng dụng tính nhanh; Phân tích đa thức thành nhân tử bằng phương pháp đặt nhân tử chung & nhóm hạng tử; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T10:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Đơn thức, đa thức nhiều biến và phép cộng trừ nhân chia đa thức",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-01T10:30:00.000Z",
+            "endDatetime": "2027-02-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Bảy hằng đẳng thức đáng nhớ và ứng dụng tính nhanh",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-08T10:30:00.000Z",
+            "endDatetime": "2027-02-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Phân tích đa thức thành nhân tử bằng phương pháp đặt nhân tử chung & nhóm hạng tử",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-15T10:30:00.000Z",
+            "endDatetime": "2027-02-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Phân tích đa thức thành nhân tử bằng hằng đẳng thức và tách hạng tử",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-22T10:30:00.000Z",
+            "endDatetime": "2027-02-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Phân thức đại số và tính chất cơ bản của phân thức",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-01T10:30:00.000Z",
+            "endDatetime": "2027-03-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Phép cộng, trừ, nhân, chia phân thức đại số và rút gọn biểu thức",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-08T10:30:00.000Z",
+            "endDatetime": "2027-03-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Phương trình bậc nhất một ẩn và bài toán lập phương trình cơ bản",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-15T10:30:00.000Z",
+            "endDatetime": "2027-03-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Hàm số bậc nhất y = ax + b và đồ thị trên mặt phẳng tọa độ",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-22T10:30:00.000Z",
+            "endDatetime": "2027-03-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Tứ giác, tổng các góc và tính chất hình thang cân",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-29T10:30:00.000Z",
+            "endDatetime": "2027-03-29T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Hình bình hành: Tính chất và dấu hiệu nhận biết",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-04-05T10:30:00.000Z",
+            "endDatetime": "2027-04-05T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Hình chữ nhật và ứng dụng đường trung tuyến tam giác vuông",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-04-12T10:30:00.000Z",
+            "endDatetime": "2027-04-12T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Hình thoi, hình vuông và bài toán chứng minh kết hợp",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-04-19T10:30:00.000Z",
+            "endDatetime": "2027-04-19T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 4,
+        "idempotencyKey": "4ef1ed019df7957ccc5dc383ec6e4fe08edc8db2de0d40c5158a4e51517da3f2",
+        "teacherId": "6b06e954fc19b5c78a1fa27b",
+        "teacherName": "Nguyễn Ngọc Hoài Băng",
+        "courseId": "6ae9eea27281b039f5b4a8d5",
+        "courseTitle": "Ngữ văn 9",
+        "subjectId": "6ae9eea27281b039f5b4a8c3",
+        "subjectName": "Ngữ văn THCS",
+        "gradeLevel": "GRADE_9",
+        "syllabusVersionId": "6b150c4530ed6fa86f5f66ef",
+        "className": "Ngữ văn 9 – Nhóm 1",
+        "description": "Lớp Ngữ văn 9 dành cho khối 9, theo Ngữ văn 9 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Tổng ôn biện pháp tu từ và cách diễn giải tác dụng biểu đạt; Các phép liên kết câu, thành phần biệt lập và câu rút gọn; Phương pháp đọc hiểu văn bản thông tin và nghị luận; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T10:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Tổng ôn biện pháp tu từ và cách diễn giải tác dụng biểu đạt",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-01T10:30:00.000Z",
+            "endDatetime": "2027-02-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Các phép liên kết câu, thành phần biệt lập và câu rút gọn",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-08T10:30:00.000Z",
+            "endDatetime": "2027-02-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Phương pháp đọc hiểu văn bản thông tin và nghị luận",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-15T10:30:00.000Z",
+            "endDatetime": "2027-02-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Phương pháp đọc hiểu tác phẩm thơ song thất lục bát, tám chữ",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-22T10:30:00.000Z",
+            "endDatetime": "2027-02-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Đọc hiểu truyện ngắn hiện đại và truyện trinh thám lớp 9",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-01T10:30:00.000Z",
+            "endDatetime": "2027-03-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Cấu trúc đoạn văn nghị luận xã hội 200 chữ chuẩn logic",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-08T10:30:00.000Z",
+            "endDatetime": "2027-03-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Kỹ năng chọn và lồng ghép dẫn chứng thực tế thuyết phục",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-15T10:30:00.000Z",
+            "endDatetime": "2027-03-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Phân biệt nghị luận tư tưởng đạo lí và hiện tượng đời sống",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-22T10:30:00.000Z",
+            "endDatetime": "2027-03-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Phương pháp phân tích hình tượng nhân vật trong truyện",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-29T10:30:00.000Z",
+            "endDatetime": "2027-03-29T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Phương pháp cảm thụ vẻ đẹp ngôn từ trong đoạn trích thơ",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-04-05T10:30:00.000Z",
+            "endDatetime": "2027-04-05T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Kỹ năng mở bài trực tiếp – gián tiếp và chuyển đoạn mượt mà",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-04-12T10:30:00.000Z",
+            "endDatetime": "2027-04-12T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Luyện viết đoạn nghị luận văn học phân tích chi tiết nghệ thuật",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-04-19T10:30:00.000Z",
+            "endDatetime": "2027-04-19T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 5,
+        "idempotencyKey": "636aff480b2641440667a4329d2e9187e93030108c3bbf894c152c449108fb95",
+        "teacherId": "6b07a8d0bdeb33d5f8fc0007",
+        "teacherName": "Đinh Minh Tiến",
+        "courseId": "6b05bfbc796dcc9a1e7cec5e",
+        "courseTitle": "Hóa học 11",
+        "subjectId": "6ae9eea27281b039f5b4a8c1",
+        "subjectName": "Hóa học THPT",
+        "gradeLevel": "GRADE_11",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f666c",
+        "className": "Hóa học 11 – Nhóm 1",
+        "description": "Lớp Hóa học 11 dành cho khối 11, theo Hóa học 11 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Khái niệm cân bằng hóa học và nguyên lí chuyển dịch Le Chatelier; Sự điện li, thuyết Brønsted – Lowry về acid – base và pH; Chuẩn độ acid – base và bài toán dung dịch điện li; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T08:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Khái niệm cân bằng hóa học và nguyên lí chuyển dịch Le Chatelier",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-01T08:30:00.000Z",
+            "endDatetime": "2027-02-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Sự điện li, thuyết Brønsted – Lowry về acid – base và pH",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-08T08:30:00.000Z",
+            "endDatetime": "2027-02-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Chuẩn độ acid – base và bài toán dung dịch điện li",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-15T08:30:00.000Z",
+            "endDatetime": "2027-02-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Nitrogen đơn chất, ammonia và muối ammonium",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-22T08:30:00.000Z",
+            "endDatetime": "2027-02-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Acid nitric và hiện tượng phú dưỡng nguồn nước",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-01T08:30:00.000Z",
+            "endDatetime": "2027-03-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Sulfur, sulfur dioxide và sulfuric acid đặc nóng",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-08T08:30:00.000Z",
+            "endDatetime": "2027-03-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Tổng ôn phần Vô cơ lớp 11 và phương pháp bảo toàn electron",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-15T08:30:00.000Z",
+            "endDatetime": "2027-03-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Mở đầu Hóa học hữu cơ và công thức phân tử hợp chất hữu cơ",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-22T08:30:00.000Z",
+            "endDatetime": "2027-03-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Đồng phân cấu tạo, đồng phân hình học và danh pháp IUPAC",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-29T08:30:00.000Z",
+            "endDatetime": "2027-03-29T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Alkane: Cấu tạo, phản ứng thế và ứng dụng nhiên liệu",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-05T08:30:00.000Z",
+            "endDatetime": "2027-04-05T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Alkene & Alkyne: Phản ứng cộng, quy tắc Markovnikov và trùng hợp",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-12T08:30:00.000Z",
+            "endDatetime": "2027-04-12T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Arene (Hydrocarbon thơm): Cấu tạo benzene và phản ứng thế",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-19T08:30:00.000Z",
+            "endDatetime": "2027-04-19T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 6,
+        "idempotencyKey": "c2d6e5785a0b07d9c426b6a9c45b010e8249e12a2555fd4e33e13ac2dfc2ff4f",
+        "teacherId": "6b07a8d0bdeb33d5f8fc0007",
+        "teacherName": "Đinh Minh Tiến",
+        "courseId": "6b05bfbc796dcc9a1e7cec5c",
+        "courseTitle": "Vật lý 12",
+        "subjectId": "6ae9eea27281b039f5b4a8c0",
+        "subjectName": "Vật lý THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4330ed6fa86f5f6641",
+        "className": "Vật lý 12 – Nhóm 1",
+        "description": "Lớp Vật lý 12 dành cho khối 12, theo Vật lý 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Cấu trúc chất, sự chuyển thể và nhiệt dung riêng; Nội năng và nguyên lí thứ nhất nhiệt động lực học; Nhiệt nóng chảy riêng, nhiệt hóa hơi riêng và bài toán cân bằng nhiệt; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T10:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Cấu trúc chất, sự chuyển thể và nhiệt dung riêng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-01T10:30:00.000Z",
+            "endDatetime": "2027-02-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Nội năng và nguyên lí thứ nhất nhiệt động lực học",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-08T10:30:00.000Z",
+            "endDatetime": "2027-02-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Nhiệt nóng chảy riêng, nhiệt hóa hơi riêng và bài toán cân bằng nhiệt",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-15T10:30:00.000Z",
+            "endDatetime": "2027-02-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Mô hình động học phân tử chất khí và định luật Boyle",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-22T10:30:00.000Z",
+            "endDatetime": "2027-02-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Định luật Charles và phương trình trạng thái khí lí tưởng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-01T10:30:00.000Z",
+            "endDatetime": "2027-03-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Áp suất chất khí theo mô hình động học phân tử",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-08T10:30:00.000Z",
+            "endDatetime": "2027-03-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Từ trường, đường sức từ và lực từ tác dụng lên dây dẫn",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-15T10:30:00.000Z",
+            "endDatetime": "2027-03-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Cảm ứng điện từ, từ thông và suất điện động cảm ứng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-22T10:30:00.000Z",
+            "endDatetime": "2027-03-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Máy phát điện xoay chiều và truyền tải điện năng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-29T10:30:00.000Z",
+            "endDatetime": "2027-03-29T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Sóng điện từ và ứng dụng trong truyền thông",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-05T10:30:00.000Z",
+            "endDatetime": "2027-04-05T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Cấu trúc hạt nhân nguyên tử và độ hụt khối",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-12T10:30:00.000Z",
+            "endDatetime": "2027-04-12T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Năng lượng liên kết và phản ứng hạt nhân tỏa/thu năng lượng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-19T10:30:00.000Z",
+            "endDatetime": "2027-04-19T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 7,
+        "idempotencyKey": "7a97cbf1ba2197fe25a27e98d98a87dda62764e630d9ab0cb57ae41382ff22fa",
+        "teacherId": "6b0661209106f1414bc19711",
+        "teacherName": "Đỗ Mai Phương",
+        "courseId": "6ae9eea27281b039f5b4a8d1",
+        "courseTitle": "Tiếng Anh 12",
+        "subjectId": "6ae9eea27281b039f5b4a8bf",
+        "subjectName": "Tiếng Anh THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4330ed6fa86f5f6615",
+        "className": "Tiếng Anh 12 – Nhóm 1",
+        "description": "Lớp Tiếng Anh 12 dành cho khối 12, theo Tiếng Anh 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Hệ thống các thì động từ và sự hòa hợp chủ – vị; Mệnh đề quan hệ và rút gọn mệnh đề quan hệ; Câu điều kiện, câu ước và cấu trúc đảo ngữ; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T08:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Hệ thống các thì động từ và sự hòa hợp chủ – vị",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-02-01T08:30:00.000Z",
+            "endDatetime": "2027-02-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Mệnh đề quan hệ và rút gọn mệnh đề quan hệ",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-02-08T08:30:00.000Z",
+            "endDatetime": "2027-02-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Câu điều kiện, câu ước và cấu trúc đảo ngữ",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-02-15T08:30:00.000Z",
+            "endDatetime": "2027-02-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Cụm động từ (Phrasal Verbs) thường gặp trong đề thi",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-02-22T08:30:00.000Z",
+            "endDatetime": "2027-02-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Collocations và từ vựng chủ đề Giáo dục – Công nghệ",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-01T08:30:00.000Z",
+            "endDatetime": "2027-03-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Từ vựng nâng cao chủ đề Môi trường & Phát triển bền vững",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-08T08:30:00.000Z",
+            "endDatetime": "2027-03-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Kỹ năng xử lý bài đọc điền khuyết Thông báo & Tờ rơi",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-15T08:30:00.000Z",
+            "endDatetime": "2027-03-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Chiến thuật sắp xếp câu thành hội thoại và đoạn văn logic",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-22T08:30:00.000Z",
+            "endDatetime": "2027-03-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Điền khuyết đoạn văn kiểm tra mạch liên kết ý",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-29T08:30:00.000Z",
+            "endDatetime": "2027-03-29T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Đọc hiểu đoạn văn ngắn: Tìm ý chính và từ quy chiếu",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-04-05T08:30:00.000Z",
+            "endDatetime": "2027-04-05T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Đọc hiểu đoạn văn dài: Suy luận thái độ tác giả",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-04-12T08:30:00.000Z",
+            "endDatetime": "2027-04-12T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Chuyên đề giới từ, liên từ và trạng từ liên kết",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-04-19T08:30:00.000Z",
+            "endDatetime": "2027-04-19T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 8,
+        "idempotencyKey": "82a098733226efd8e24c01d2f608a502940af60f8bba95de925e770e4b67692c",
+        "teacherId": "6b0661209106f1414bc19711",
+        "teacherName": "Đỗ Mai Phương",
+        "courseId": "6b05bfbb796dcc9a1e7cec59",
+        "courseTitle": "Tiếng Anh 9",
+        "subjectId": "6ae9eea27281b039f5b4a8c4",
+        "subjectName": "Tiếng Anh THCS",
+        "gradeLevel": "GRADE_9",
+        "syllabusVersionId": "6b150c4530ed6fa86f5f671c",
+        "className": "Tiếng Anh 9 – Nhóm 1",
+        "description": "Lớp Tiếng Anh 9 dành cho khối 9, theo Tiếng Anh 9 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Quy tắc phát âm đuôi -s/-es, -ed và nguyên âm trọng tâm; Quy tắc đánh trọng âm từ có 2, 3 âm tiết và ngoại lệ; Tổng ôn các thì hiện tại, quá khứ, tương lai và cách phối thì; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-01T08:30:00.000Z",
+        "startDate": "2027-02-01T17:00:00.000Z",
+        "endDate": "2027-04-19T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 2,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Quy tắc phát âm đuôi -s/-es, -ed và nguyên âm trọng tâm",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-02-02T08:30:00.000Z",
+            "endDatetime": "2027-02-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Quy tắc đánh trọng âm từ có 2, 3 âm tiết và ngoại lệ",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-02-09T08:30:00.000Z",
+            "endDatetime": "2027-02-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Tổng ôn các thì hiện tại, quá khứ, tương lai và cách phối thì",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-02-16T08:30:00.000Z",
+            "endDatetime": "2027-02-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Câu bị động ở các thì và bị động với động từ khuyết thiếu",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-02-23T08:30:00.000Z",
+            "endDatetime": "2027-02-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Câu điều kiện loại 1, loại 2 và câu ước với wish",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-02T08:30:00.000Z",
+            "endDatetime": "2027-03-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Câu tường thuật với câu kể, câu hỏi và câu mệnh lệnh",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-09T08:30:00.000Z",
+            "endDatetime": "2027-03-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Mệnh đề quan hệ xác định, không xác định và trạng từ quan hệ",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-16T08:30:00.000Z",
+            "endDatetime": "2027-03-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Cấu trúc so sánh bằng, so sánh hơn, nhất và so sánh kép",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-23T08:30:00.000Z",
+            "endDatetime": "2027-03-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Từ vựng chủ đề Local Community & City Life",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-30T08:30:00.000Z",
+            "endDatetime": "2027-03-30T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Từ vựng chủ đề Healthy Living & Remembering the Past",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-04-06T08:30:00.000Z",
+            "endDatetime": "2027-04-06T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Cụm động từ (Phrasal Verbs) và giới từ đi kèm tính từ",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-04-13T08:30:00.000Z",
+            "endDatetime": "2027-04-13T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Mệnh đề chỉ mục đích, nhượng bộ (although/despite) và nguyên nhân",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-04-20T08:30:00.000Z",
+            "endDatetime": "2027-04-20T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 9,
+        "idempotencyKey": "b6fcc7747f9cac41ab430d3af0fbb33e8e46bbb302cd74218d4b84043db17653",
+        "teacherId": "6b0661209106f1414bc1970f",
+        "teacherName": "Lê Bảo Ngọc",
+        "courseId": "6b150c4630ed6fa86f5f6773",
+        "courseTitle": "Khoa học tự nhiên 7",
+        "subjectId": "6ae9eea27281b039f5b4a8c5",
+        "subjectName": "Khoa học tự nhiên",
+        "gradeLevel": "GRADE_7",
+        "syllabusVersionId": "6b150c4630ed6fa86f5f6774",
+        "className": "Khoa học tự nhiên 7 – Nhóm 1",
+        "description": "Lớp Khoa học tự nhiên 7 dành cho khối 7, theo Khoa học tự nhiên 7 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Phương pháp tìm hiểu tự nhiên và cấu tạo nguyên tử; Nguyên tố hóa học và làm quen Bảng tuần hoàn các nguyên tố; Phân tử, đơn chất, hợp chất và liên kết ion – cộng hóa trị; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T08:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Phương pháp tìm hiểu tự nhiên và cấu tạo nguyên tử",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-02-01T08:30:00.000Z",
+            "endDatetime": "2027-02-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Nguyên tố hóa học và làm quen Bảng tuần hoàn các nguyên tố",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-02-08T08:30:00.000Z",
+            "endDatetime": "2027-02-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Phân tử, đơn chất, hợp chất và liên kết ion – cộng hóa trị",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-02-15T08:30:00.000Z",
+            "endDatetime": "2027-02-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Hóa trị và cách lập công thức hóa học nhanh",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-02-22T08:30:00.000Z",
+            "endDatetime": "2027-02-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Tốc độ chuyển động và đồ thị quãng đường – thời gian",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-01T08:30:00.000Z",
+            "endDatetime": "2027-03-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Sóng âm, độ to – độ cao của âm và chống ô nhiễm tiếng ồn",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-08T08:30:00.000Z",
+            "endDatetime": "2027-03-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Ánh sáng, sự phản xạ ánh sáng và ảnh qua gương phẳng",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-15T08:30:00.000Z",
+            "endDatetime": "2027-03-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Nam châm, từ trường Trái Đất và chế tạo nam châm điện đơn giản",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-22T08:30:00.000Z",
+            "endDatetime": "2027-03-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Trao đổi chất, chuyển hóa năng lượng và quang hợp ở thực vật",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-29T08:30:00.000Z",
+            "endDatetime": "2027-03-29T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Hô hấp tế bào và các yếu tố ảnh hưởng đến hô hấp",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-04-05T08:30:00.000Z",
+            "endDatetime": "2027-04-05T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Trao đổi khí, vận chuyển nước và muối khoáng ở sinh vật",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-04-12T08:30:00.000Z",
+            "endDatetime": "2027-04-12T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Cảm ứng ở sinh vật và tập tính động vật",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-04-19T08:30:00.000Z",
+            "endDatetime": "2027-04-19T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 10,
+        "idempotencyKey": "1f928bb82738fbb3a8fb6f57843e68875d208196f5e69d62c7d861dd2cc4e5f1",
+        "teacherId": "6b08d0454ea8283de8622fdc",
+        "teacherName": "Hà Minh Châu",
+        "courseId": "6ae9eea27281b039f5b4a8d4",
+        "courseTitle": "Toán 9",
+        "subjectId": "6ae9eea27281b039f5b4a8c2",
+        "subjectName": "Toán THCS",
+        "gradeLevel": "GRADE_9",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f66c2",
+        "className": "Toán 9 – Nhóm 1",
+        "description": "Lớp Toán 9 dành cho khối 9, theo Toán 9 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Biến đổi biểu thức chứa căn thức bậc hai và câu hỏi phụ; Bài toán rút gọn nâng cao: Tìm x nguyên và so sánh giá trị; Hệ phương trình bậc nhất hai ẩn và kỹ thuật đặt ẩn phụ; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T12:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "19:30",
+            "endTime": "21:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Biến đổi biểu thức chứa căn thức bậc hai và câu hỏi phụ",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-01T12:30:00.000Z",
+            "endDatetime": "2027-02-01T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Bài toán rút gọn nâng cao: Tìm x nguyên và so sánh giá trị",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-08T12:30:00.000Z",
+            "endDatetime": "2027-02-08T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Hệ phương trình bậc nhất hai ẩn và kỹ thuật đặt ẩn phụ",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-15T12:30:00.000Z",
+            "endDatetime": "2027-02-15T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Giải bài toán bằng cách lập phương trình – Dạng chuyển động",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-22T12:30:00.000Z",
+            "endDatetime": "2027-02-22T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Giải bài toán thực tế – Dạng năng suất và phần trăm",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-01T12:30:00.000Z",
+            "endDatetime": "2027-03-01T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Hàm số bậc hai y = ax² và tương giao đường thẳng – parabol",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-08T12:30:00.000Z",
+            "endDatetime": "2027-03-08T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Phương trình bậc hai một ẩn và định lí Vi-ét",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-15T12:30:00.000Z",
+            "endDatetime": "2027-03-15T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Hệ thức Vi-ét không đối xứng và tìm tham số m",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-22T12:30:00.000Z",
+            "endDatetime": "2027-03-22T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Xác suất – Thống kê cơ bản theo chương trình Toán 9 mới",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-29T12:30:00.000Z",
+            "endDatetime": "2027-03-29T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Hệ thức lượng, tỉ số lượng giác trong tam giác vuông",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-04-05T12:30:00.000Z",
+            "endDatetime": "2027-04-05T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Đường tròn, dây cung và tính chất tiếp tuyến cắt nhau",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-04-12T12:30:00.000Z",
+            "endDatetime": "2027-04-12T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Góc ở tâm, góc nội tiếp và mối quan hệ cung bị chắn",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-04-19T12:30:00.000Z",
+            "endDatetime": "2027-04-19T14:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 11,
+        "idempotencyKey": "cff79674a216129f124a7ed698d8f64df32ee1c25833e6e76c706fdef8e95a42",
+        "teacherId": "6b07a8d0bdeb33d5f8fc0007",
+        "teacherName": "Đinh Minh Tiến",
+        "courseId": "6ae9eea27281b039f5b4a8ce",
+        "courseTitle": "Toán 12",
+        "subjectId": "6ae9eea27281b039f5b4a8bd",
+        "subjectName": "Toán THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4230ed6fa86f5f65e4",
+        "className": "Toán 12 – Nhóm 1",
+        "description": "Lớp Toán 12 dành cho khối 12, theo Toán 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Tính đơn điệu và cực trị của hàm số; Giá trị lớn nhất, giá trị nhỏ nhất và đường tiệm cận; Khảo sát sự biến thiên và vẽ đồ thị hàm số; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-01T08:30:00.000Z",
+        "startDate": "2027-02-01T17:00:00.000Z",
+        "endDate": "2027-04-19T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 2,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Tính đơn điệu và cực trị của hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-02T08:30:00.000Z",
+            "endDatetime": "2027-02-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Giá trị lớn nhất, giá trị nhỏ nhất và đường tiệm cận",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-09T08:30:00.000Z",
+            "endDatetime": "2027-02-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Khảo sát sự biến thiên và vẽ đồ thị hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-16T08:30:00.000Z",
+            "endDatetime": "2027-02-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Bài toán thực tế về tối ưu hóa hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-23T08:30:00.000Z",
+            "endDatetime": "2027-02-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Mũ và lôgarit: Biến đổi và bất đẳng thức",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-02T08:30:00.000Z",
+            "endDatetime": "2027-03-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Phương trình, bất phương trình mũ và lôgarit",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-09T08:30:00.000Z",
+            "endDatetime": "2027-03-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Nguyên hàm và các phương pháp tìm nguyên hàm",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-16T08:30:00.000Z",
+            "endDatetime": "2027-03-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Tích phân xác định và tính chất cơ bản",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-23T08:30:00.000Z",
+            "endDatetime": "2027-03-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Ứng dụng tích phân tính diện tích hình phẳng và thể tích",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-30T08:30:00.000Z",
+            "endDatetime": "2027-03-30T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Vectơ và hệ tọa độ trong không gian Oxyz",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-06T08:30:00.000Z",
+            "endDatetime": "2027-04-06T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Phương trình mặt phẳng trong không gian",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-13T08:30:00.000Z",
+            "endDatetime": "2027-04-13T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Phương trình đường thẳng và vị trí tương đối",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-20T08:30:00.000Z",
+            "endDatetime": "2027-04-20T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 12,
+        "idempotencyKey": "c36c31a26654a5ba3789d2b5b258bc8f506d12988ac4d6d9a9a781d93a9244e8",
+        "teacherId": "6b06611f9106f1414bc1970d",
+        "teacherName": "Phạm Quốc Huy",
+        "courseId": "6b05bfbc796dcc9a1e7cec5c",
+        "courseTitle": "Vật lý 12",
+        "subjectId": "6ae9eea27281b039f5b4a8c0",
+        "subjectName": "Vật lý THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4330ed6fa86f5f6641",
+        "className": "Vật lý 12 – Nhóm 1",
+        "description": "Lớp Vật lý 12 dành cho khối 12, theo Vật lý 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Cấu trúc chất, sự chuyển thể và nhiệt dung riêng; Nội năng và nguyên lí thứ nhất nhiệt động lực học; Nhiệt nóng chảy riêng, nhiệt hóa hơi riêng và bài toán cân bằng nhiệt; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T08:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Cấu trúc chất, sự chuyển thể và nhiệt dung riêng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-01T08:30:00.000Z",
+            "endDatetime": "2027-02-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Nội năng và nguyên lí thứ nhất nhiệt động lực học",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-08T08:30:00.000Z",
+            "endDatetime": "2027-02-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Nhiệt nóng chảy riêng, nhiệt hóa hơi riêng và bài toán cân bằng nhiệt",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-15T08:30:00.000Z",
+            "endDatetime": "2027-02-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Mô hình động học phân tử chất khí và định luật Boyle",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-22T08:30:00.000Z",
+            "endDatetime": "2027-02-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Định luật Charles và phương trình trạng thái khí lí tưởng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-01T08:30:00.000Z",
+            "endDatetime": "2027-03-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Áp suất chất khí theo mô hình động học phân tử",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-08T08:30:00.000Z",
+            "endDatetime": "2027-03-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Từ trường, đường sức từ và lực từ tác dụng lên dây dẫn",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-15T08:30:00.000Z",
+            "endDatetime": "2027-03-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Cảm ứng điện từ, từ thông và suất điện động cảm ứng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-22T08:30:00.000Z",
+            "endDatetime": "2027-03-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Máy phát điện xoay chiều và truyền tải điện năng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-29T08:30:00.000Z",
+            "endDatetime": "2027-03-29T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Sóng điện từ và ứng dụng trong truyền thông",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-05T08:30:00.000Z",
+            "endDatetime": "2027-04-05T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Cấu trúc hạt nhân nguyên tử và độ hụt khối",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-12T08:30:00.000Z",
+            "endDatetime": "2027-04-12T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Năng lượng liên kết và phản ứng hạt nhân tỏa/thu năng lượng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-19T08:30:00.000Z",
+            "endDatetime": "2027-04-19T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 13,
+        "idempotencyKey": "34f193f55207d1edae9695e39d4fc59e8f1aef49637fbebfedffdd961df2bfd4",
+        "teacherId": "6b0661209106f1414bc1970f",
+        "teacherName": "Lê Bảo Ngọc",
+        "courseId": "6b05bfbc796dcc9a1e7cec5e",
+        "courseTitle": "Hóa học 11",
+        "subjectId": "6ae9eea27281b039f5b4a8c1",
+        "subjectName": "Hóa học THPT",
+        "gradeLevel": "GRADE_11",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f666c",
+        "className": "Hóa học 11 – Nhóm 1",
+        "description": "Lớp Hóa học 11 dành cho khối 11, theo Hóa học 11 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Khái niệm cân bằng hóa học và nguyên lí chuyển dịch Le Chatelier; Sự điện li, thuyết Brønsted – Lowry về acid – base và pH; Chuẩn độ acid – base và bài toán dung dịch điện li; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T10:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Khái niệm cân bằng hóa học và nguyên lí chuyển dịch Le Chatelier",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-01T10:30:00.000Z",
+            "endDatetime": "2027-02-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Sự điện li, thuyết Brønsted – Lowry về acid – base và pH",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-08T10:30:00.000Z",
+            "endDatetime": "2027-02-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Chuẩn độ acid – base và bài toán dung dịch điện li",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-15T10:30:00.000Z",
+            "endDatetime": "2027-02-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Nitrogen đơn chất, ammonia và muối ammonium",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-22T10:30:00.000Z",
+            "endDatetime": "2027-02-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Acid nitric và hiện tượng phú dưỡng nguồn nước",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-01T10:30:00.000Z",
+            "endDatetime": "2027-03-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Sulfur, sulfur dioxide và sulfuric acid đặc nóng",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-08T10:30:00.000Z",
+            "endDatetime": "2027-03-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Tổng ôn phần Vô cơ lớp 11 và phương pháp bảo toàn electron",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-15T10:30:00.000Z",
+            "endDatetime": "2027-03-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Mở đầu Hóa học hữu cơ và công thức phân tử hợp chất hữu cơ",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-22T10:30:00.000Z",
+            "endDatetime": "2027-03-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Đồng phân cấu tạo, đồng phân hình học và danh pháp IUPAC",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-29T10:30:00.000Z",
+            "endDatetime": "2027-03-29T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Alkane: Cấu tạo, phản ứng thế và ứng dụng nhiên liệu",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-05T10:30:00.000Z",
+            "endDatetime": "2027-04-05T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Alkene & Alkyne: Phản ứng cộng, quy tắc Markovnikov và trùng hợp",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-12T10:30:00.000Z",
+            "endDatetime": "2027-04-12T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Arene (Hydrocarbon thơm): Cấu tạo benzene và phản ứng thế",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-19T10:30:00.000Z",
+            "endDatetime": "2027-04-19T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 14,
+        "idempotencyKey": "f29bc08a11f7a67e539b51c83f1eef2e022a57a06ea4bb0c155961541778b0e0",
+        "teacherId": "6b06611f9106f1414bc1970b",
+        "teacherName": "Nguyễn Thu Hà",
+        "courseId": "6ae9eea27281b039f5b4a8d0",
+        "courseTitle": "Ngữ văn 12",
+        "subjectId": "6ae9eea27281b039f5b4a8be",
+        "subjectName": "Ngữ văn THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f6696",
+        "className": "Ngữ văn 12 – Nhóm 1",
+        "description": "Lớp Ngữ văn 12 dành cho khối 12, theo Ngữ văn 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Phương pháp phân tích ngữ liệu đọc hiểu thơ hiện đại; Nhận diện biện pháp tu từ và hiệu quả nghệ thuật; Cách trả lời câu hỏi thông hiểu và rút ra thông điệp văn bản; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T08:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Phương pháp phân tích ngữ liệu đọc hiểu thơ hiện đại",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-01T08:30:00.000Z",
+            "endDatetime": "2027-02-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Nhận diện biện pháp tu từ và hiệu quả nghệ thuật",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-08T08:30:00.000Z",
+            "endDatetime": "2027-02-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Cách trả lời câu hỏi thông hiểu và rút ra thông điệp văn bản",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-15T08:30:00.000Z",
+            "endDatetime": "2027-02-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Đọc hiểu văn bản truyện ngắn và vai trò người kể chuyện",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-22T08:30:00.000Z",
+            "endDatetime": "2027-02-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Đọc hiểu văn bản kí, phóng sự và chi tiết nghệ thuật đắt giá",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-01T08:30:00.000Z",
+            "endDatetime": "2027-03-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Cấu trúc bài văn Nghị luận văn học phân tích tác phẩm thơ",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-08T08:30:00.000Z",
+            "endDatetime": "2027-03-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Kỹ năng phân tích tứ thơ, nhịp điệu và hình ảnh biểu tượng",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-15T08:30:00.000Z",
+            "endDatetime": "2027-03-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Cấu trúc bài văn Nghị luận phân tích nhân vật và tình huống truyện",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-22T08:30:00.000Z",
+            "endDatetime": "2027-03-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Kỹ thuật viết mở bài ấn tượng và kết bài lắng đọng",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-29T08:30:00.000Z",
+            "endDatetime": "2027-03-29T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Liên kết luận điểm, dẫn chứng tinh tế và tránh diễn xuôi",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-04-05T08:30:00.000Z",
+            "endDatetime": "2027-04-05T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Thực hành viết bài phân tích ngữ liệu thơ ngoài SGK",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-04-12T08:30:00.000Z",
+            "endDatetime": "2027-04-12T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Thực hành viết bài phân tích ngữ liệu truyện ngắn hiện đại",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-04-19T08:30:00.000Z",
+            "endDatetime": "2027-04-19T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 15,
+        "idempotencyKey": "bec663bbac063b461aaf511967ed567d2f9b38b0db65cda7326f251b890e8e1f",
+        "teacherId": "6b06611f9106f1414bc1970b",
+        "teacherName": "Nguyễn Thu Hà",
+        "courseId": "6ae9eea27281b039f5b4a8d5",
+        "courseTitle": "Ngữ văn 9",
+        "subjectId": "6ae9eea27281b039f5b4a8c3",
+        "subjectName": "Ngữ văn THCS",
+        "gradeLevel": "GRADE_9",
+        "syllabusVersionId": "6b150c4530ed6fa86f5f66ef",
+        "className": "Ngữ văn 9 – Nhóm 1",
+        "description": "Lớp Ngữ văn 9 dành cho khối 9, theo Ngữ văn 9 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Tổng ôn biện pháp tu từ và cách diễn giải tác dụng biểu đạt; Các phép liên kết câu, thành phần biệt lập và câu rút gọn; Phương pháp đọc hiểu văn bản thông tin và nghị luận; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T10:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Tổng ôn biện pháp tu từ và cách diễn giải tác dụng biểu đạt",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-01T10:30:00.000Z",
+            "endDatetime": "2027-02-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Các phép liên kết câu, thành phần biệt lập và câu rút gọn",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-08T10:30:00.000Z",
+            "endDatetime": "2027-02-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Phương pháp đọc hiểu văn bản thông tin và nghị luận",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-15T10:30:00.000Z",
+            "endDatetime": "2027-02-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Phương pháp đọc hiểu tác phẩm thơ song thất lục bát, tám chữ",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-22T10:30:00.000Z",
+            "endDatetime": "2027-02-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Đọc hiểu truyện ngắn hiện đại và truyện trinh thám lớp 9",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-01T10:30:00.000Z",
+            "endDatetime": "2027-03-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Cấu trúc đoạn văn nghị luận xã hội 200 chữ chuẩn logic",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-08T10:30:00.000Z",
+            "endDatetime": "2027-03-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Kỹ năng chọn và lồng ghép dẫn chứng thực tế thuyết phục",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-15T10:30:00.000Z",
+            "endDatetime": "2027-03-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Phân biệt nghị luận tư tưởng đạo lí và hiện tượng đời sống",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-22T10:30:00.000Z",
+            "endDatetime": "2027-03-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Phương pháp phân tích hình tượng nhân vật trong truyện",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-29T10:30:00.000Z",
+            "endDatetime": "2027-03-29T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Phương pháp cảm thụ vẻ đẹp ngôn từ trong đoạn trích thơ",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-04-05T10:30:00.000Z",
+            "endDatetime": "2027-04-05T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Kỹ năng mở bài trực tiếp – gián tiếp và chuyển đoạn mượt mà",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-04-12T10:30:00.000Z",
+            "endDatetime": "2027-04-12T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Luyện viết đoạn nghị luận văn học phân tích chi tiết nghệ thuật",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-04-19T10:30:00.000Z",
+            "endDatetime": "2027-04-19T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 16,
+        "idempotencyKey": "d501e53af37711d82560b4831f24b99ba60adec11727dd9a2d80630006e26f94",
+        "teacherId": "6b07a8d0bdeb33d5f8fc0007",
+        "teacherName": "Đinh Minh Tiến",
+        "courseId": "6ae9eea27281b039f5b4a8d6",
+        "courseTitle": "Toán 8",
+        "subjectId": "6ae9eea27281b039f5b4a8c2",
+        "subjectName": "Toán THCS",
+        "gradeLevel": "GRADE_8",
+        "syllabusVersionId": "6b150c4630ed6fa86f5f6747",
+        "className": "Toán 8 – Nhóm 1",
+        "description": "Lớp Toán 8 dành cho khối 8, theo Toán 8 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Đơn thức, đa thức nhiều biến và phép cộng trừ nhân chia đa thức; Bảy hằng đẳng thức đáng nhớ và ứng dụng tính nhanh; Phân tích đa thức thành nhân tử bằng phương pháp đặt nhân tử chung & nhóm hạng tử; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-01T10:30:00.000Z",
+        "startDate": "2027-02-01T17:00:00.000Z",
+        "endDate": "2027-04-19T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 2,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Đơn thức, đa thức nhiều biến và phép cộng trừ nhân chia đa thức",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-02T10:30:00.000Z",
+            "endDatetime": "2027-02-02T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Bảy hằng đẳng thức đáng nhớ và ứng dụng tính nhanh",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-09T10:30:00.000Z",
+            "endDatetime": "2027-02-09T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Phân tích đa thức thành nhân tử bằng phương pháp đặt nhân tử chung & nhóm hạng tử",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-16T10:30:00.000Z",
+            "endDatetime": "2027-02-16T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Phân tích đa thức thành nhân tử bằng hằng đẳng thức và tách hạng tử",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-23T10:30:00.000Z",
+            "endDatetime": "2027-02-23T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Phân thức đại số và tính chất cơ bản của phân thức",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-02T10:30:00.000Z",
+            "endDatetime": "2027-03-02T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Phép cộng, trừ, nhân, chia phân thức đại số và rút gọn biểu thức",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-09T10:30:00.000Z",
+            "endDatetime": "2027-03-09T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Phương trình bậc nhất một ẩn và bài toán lập phương trình cơ bản",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-16T10:30:00.000Z",
+            "endDatetime": "2027-03-16T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Hàm số bậc nhất y = ax + b và đồ thị trên mặt phẳng tọa độ",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-23T10:30:00.000Z",
+            "endDatetime": "2027-03-23T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Tứ giác, tổng các góc và tính chất hình thang cân",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-30T10:30:00.000Z",
+            "endDatetime": "2027-03-30T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Hình bình hành: Tính chất và dấu hiệu nhận biết",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-04-06T10:30:00.000Z",
+            "endDatetime": "2027-04-06T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Hình chữ nhật và ứng dụng đường trung tuyến tam giác vuông",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-04-13T10:30:00.000Z",
+            "endDatetime": "2027-04-13T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Hình thoi, hình vuông và bài toán chứng minh kết hợp",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-04-20T10:30:00.000Z",
+            "endDatetime": "2027-04-20T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 17,
+        "idempotencyKey": "75a32d297f3c6922f28b4510ba814fd08edfdd1e6c9e800284eff826599fe445",
+        "teacherId": "6b06611f9106f1414bc19709",
+        "teacherName": "Trần Minh Khang",
+        "courseId": "6ae9eea27281b039f5b4a8ce",
+        "courseTitle": "Toán 12",
+        "subjectId": "6ae9eea27281b039f5b4a8bd",
+        "subjectName": "Toán THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4230ed6fa86f5f65e4",
+        "className": "Toán 12 – Nhóm 1",
+        "description": "Lớp Toán 12 dành cho khối 12, theo Toán 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Tính đơn điệu và cực trị của hàm số; Giá trị lớn nhất, giá trị nhỏ nhất và đường tiệm cận; Khảo sát sự biến thiên và vẽ đồ thị hàm số; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T08:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Tính đơn điệu và cực trị của hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-01T08:30:00.000Z",
+            "endDatetime": "2027-02-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Giá trị lớn nhất, giá trị nhỏ nhất và đường tiệm cận",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-08T08:30:00.000Z",
+            "endDatetime": "2027-02-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Khảo sát sự biến thiên và vẽ đồ thị hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-15T08:30:00.000Z",
+            "endDatetime": "2027-02-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Bài toán thực tế về tối ưu hóa hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-22T08:30:00.000Z",
+            "endDatetime": "2027-02-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Mũ và lôgarit: Biến đổi và bất đẳng thức",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-01T08:30:00.000Z",
+            "endDatetime": "2027-03-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Phương trình, bất phương trình mũ và lôgarit",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-08T08:30:00.000Z",
+            "endDatetime": "2027-03-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Nguyên hàm và các phương pháp tìm nguyên hàm",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-15T08:30:00.000Z",
+            "endDatetime": "2027-03-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Tích phân xác định và tính chất cơ bản",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-22T08:30:00.000Z",
+            "endDatetime": "2027-03-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Ứng dụng tích phân tính diện tích hình phẳng và thể tích",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-29T08:30:00.000Z",
+            "endDatetime": "2027-03-29T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Vectơ và hệ tọa độ trong không gian Oxyz",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-05T08:30:00.000Z",
+            "endDatetime": "2027-04-05T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Phương trình mặt phẳng trong không gian",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-12T08:30:00.000Z",
+            "endDatetime": "2027-04-12T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Phương trình đường thẳng và vị trí tương đối",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-19T08:30:00.000Z",
+            "endDatetime": "2027-04-19T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 18,
+        "idempotencyKey": "dc0cb9ff682dbea17e26e4f92f941558e342b5abb71cc0236ce71efaf00e17a8",
+        "teacherId": "6b254cb032a3fcb0a276eaa6",
+        "teacherName": "Công Tin Phạm",
+        "courseId": "6b05bfbc796dcc9a1e7cec5c",
+        "courseTitle": "Vật lý 12",
+        "subjectId": "6ae9eea27281b039f5b4a8c0",
+        "subjectName": "Vật lý THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4330ed6fa86f5f6641",
+        "className": "Vật lý 12 – Nhóm 1",
+        "description": "Lớp Vật lý 12 dành cho khối 12, theo Vật lý 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Cấu trúc chất, sự chuyển thể và nhiệt dung riêng; Nội năng và nguyên lí thứ nhất nhiệt động lực học; Nhiệt nóng chảy riêng, nhiệt hóa hơi riêng và bài toán cân bằng nhiệt; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T08:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Cấu trúc chất, sự chuyển thể và nhiệt dung riêng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-01T08:30:00.000Z",
+            "endDatetime": "2027-02-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Nội năng và nguyên lí thứ nhất nhiệt động lực học",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-08T08:30:00.000Z",
+            "endDatetime": "2027-02-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Nhiệt nóng chảy riêng, nhiệt hóa hơi riêng và bài toán cân bằng nhiệt",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-15T08:30:00.000Z",
+            "endDatetime": "2027-02-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Mô hình động học phân tử chất khí và định luật Boyle",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-22T08:30:00.000Z",
+            "endDatetime": "2027-02-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Định luật Charles và phương trình trạng thái khí lí tưởng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-01T08:30:00.000Z",
+            "endDatetime": "2027-03-01T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Áp suất chất khí theo mô hình động học phân tử",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-08T08:30:00.000Z",
+            "endDatetime": "2027-03-08T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Từ trường, đường sức từ và lực từ tác dụng lên dây dẫn",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-15T08:30:00.000Z",
+            "endDatetime": "2027-03-15T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Cảm ứng điện từ, từ thông và suất điện động cảm ứng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-22T08:30:00.000Z",
+            "endDatetime": "2027-03-22T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Máy phát điện xoay chiều và truyền tải điện năng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-29T08:30:00.000Z",
+            "endDatetime": "2027-03-29T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Sóng điện từ và ứng dụng trong truyền thông",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-05T08:30:00.000Z",
+            "endDatetime": "2027-04-05T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Cấu trúc hạt nhân nguyên tử và độ hụt khối",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-12T08:30:00.000Z",
+            "endDatetime": "2027-04-12T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Năng lượng liên kết và phản ứng hạt nhân tỏa/thu năng lượng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-19T08:30:00.000Z",
+            "endDatetime": "2027-04-19T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 19,
+        "idempotencyKey": "b181aece39f131400e6e79f05e98fd62a70476b5c4f570fcca55af4e6f755714",
+        "teacherId": "6b07a8d0bdeb33d5f8fc0007",
+        "teacherName": "Đinh Minh Tiến",
+        "courseId": "6ae9eea27281b039f5b4a8d4",
+        "courseTitle": "Toán 9",
+        "subjectId": "6ae9eea27281b039f5b4a8c2",
+        "subjectName": "Toán THCS",
+        "gradeLevel": "GRADE_9",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f66c2",
+        "className": "Toán 9 – Nhóm 1",
+        "description": "Lớp Toán 9 dành cho khối 9, theo Toán 9 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Biến đổi biểu thức chứa căn thức bậc hai và câu hỏi phụ; Bài toán rút gọn nâng cao: Tìm x nguyên và so sánh giá trị; Hệ phương trình bậc nhất hai ẩn và kỹ thuật đặt ẩn phụ; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-02T08:30:00.000Z",
+        "startDate": "2027-02-02T17:00:00.000Z",
+        "endDate": "2027-04-20T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 3,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Biến đổi biểu thức chứa căn thức bậc hai và câu hỏi phụ",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-03T08:30:00.000Z",
+            "endDatetime": "2027-02-03T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Bài toán rút gọn nâng cao: Tìm x nguyên và so sánh giá trị",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-10T08:30:00.000Z",
+            "endDatetime": "2027-02-10T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Hệ phương trình bậc nhất hai ẩn và kỹ thuật đặt ẩn phụ",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-17T08:30:00.000Z",
+            "endDatetime": "2027-02-17T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Giải bài toán bằng cách lập phương trình – Dạng chuyển động",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-24T08:30:00.000Z",
+            "endDatetime": "2027-02-24T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Giải bài toán thực tế – Dạng năng suất và phần trăm",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-03T08:30:00.000Z",
+            "endDatetime": "2027-03-03T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Hàm số bậc hai y = ax² và tương giao đường thẳng – parabol",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-10T08:30:00.000Z",
+            "endDatetime": "2027-03-10T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Phương trình bậc hai một ẩn và định lí Vi-ét",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-17T08:30:00.000Z",
+            "endDatetime": "2027-03-17T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Hệ thức Vi-ét không đối xứng và tìm tham số m",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-24T08:30:00.000Z",
+            "endDatetime": "2027-03-24T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Xác suất – Thống kê cơ bản theo chương trình Toán 9 mới",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-31T08:30:00.000Z",
+            "endDatetime": "2027-03-31T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Hệ thức lượng, tỉ số lượng giác trong tam giác vuông",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-04-07T08:30:00.000Z",
+            "endDatetime": "2027-04-07T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Đường tròn, dây cung và tính chất tiếp tuyến cắt nhau",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-04-14T08:30:00.000Z",
+            "endDatetime": "2027-04-14T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Góc ở tâm, góc nội tiếp và mối quan hệ cung bị chắn",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-04-21T08:30:00.000Z",
+            "endDatetime": "2027-04-21T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 20,
+        "idempotencyKey": "6e8203fd59ad9ff0a95f83a2a650db2ce97bed7434d355e5cb38adad0db3b046",
+        "teacherId": "6b06611f9106f1414bc19709",
+        "teacherName": "Trần Minh Khang",
+        "courseId": "6ae9eea27281b039f5b4a8d6",
+        "courseTitle": "Toán 8",
+        "subjectId": "6ae9eea27281b039f5b4a8c2",
+        "subjectName": "Toán THCS",
+        "gradeLevel": "GRADE_8",
+        "syllabusVersionId": "6b150c4630ed6fa86f5f6747",
+        "className": "Toán 8 – Nhóm 1",
+        "description": "Lớp Toán 8 dành cho khối 8, theo Toán 8 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Đơn thức, đa thức nhiều biến và phép cộng trừ nhân chia đa thức; Bảy hằng đẳng thức đáng nhớ và ứng dụng tính nhanh; Phân tích đa thức thành nhân tử bằng phương pháp đặt nhân tử chung & nhóm hạng tử; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T10:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Đơn thức, đa thức nhiều biến và phép cộng trừ nhân chia đa thức",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-01T10:30:00.000Z",
+            "endDatetime": "2027-02-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Bảy hằng đẳng thức đáng nhớ và ứng dụng tính nhanh",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-08T10:30:00.000Z",
+            "endDatetime": "2027-02-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Phân tích đa thức thành nhân tử bằng phương pháp đặt nhân tử chung & nhóm hạng tử",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-15T10:30:00.000Z",
+            "endDatetime": "2027-02-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Phân tích đa thức thành nhân tử bằng hằng đẳng thức và tách hạng tử",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-02-22T10:30:00.000Z",
+            "endDatetime": "2027-02-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Phân thức đại số và tính chất cơ bản của phân thức",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-01T10:30:00.000Z",
+            "endDatetime": "2027-03-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Phép cộng, trừ, nhân, chia phân thức đại số và rút gọn biểu thức",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-08T10:30:00.000Z",
+            "endDatetime": "2027-03-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Phương trình bậc nhất một ẩn và bài toán lập phương trình cơ bản",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-15T10:30:00.000Z",
+            "endDatetime": "2027-03-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Hàm số bậc nhất y = ax + b và đồ thị trên mặt phẳng tọa độ",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-22T10:30:00.000Z",
+            "endDatetime": "2027-03-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Tứ giác, tổng các góc và tính chất hình thang cân",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-03-29T10:30:00.000Z",
+            "endDatetime": "2027-03-29T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Hình bình hành: Tính chất và dấu hiệu nhận biết",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-04-05T10:30:00.000Z",
+            "endDatetime": "2027-04-05T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Hình chữ nhật và ứng dụng đường trung tuyến tam giác vuông",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-04-12T10:30:00.000Z",
+            "endDatetime": "2027-04-12T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Hình thoi, hình vuông và bài toán chứng minh kết hợp",
+            "description": "Thành thạo 7 hằng đẳng thức đáng nhớ, phân tích đa thức thành nhân tử, rút gọn phân thức và chứng minh các tứ giác đặc biệt, tam giác đồng dạng.",
+            "startDatetime": "2027-04-19T10:30:00.000Z",
+            "endDatetime": "2027-04-19T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 21,
+        "idempotencyKey": "49c67fb287aba5cd40c0176debaff190727c5c29fda760e4b5b9c11c260ccacf",
+        "teacherId": "6b06611f9106f1414bc19709",
+        "teacherName": "Trần Minh Khang",
+        "courseId": "6ae9eea27281b039f5b4a8d4",
+        "courseTitle": "Toán 9",
+        "subjectId": "6ae9eea27281b039f5b4a8c2",
+        "subjectName": "Toán THCS",
+        "gradeLevel": "GRADE_9",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f66c2",
+        "className": "Toán 9 – Nhóm 1",
+        "description": "Lớp Toán 9 dành cho khối 9, theo Toán 9 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Biến đổi biểu thức chứa căn thức bậc hai và câu hỏi phụ; Bài toán rút gọn nâng cao: Tìm x nguyên và so sánh giá trị; Hệ phương trình bậc nhất hai ẩn và kỹ thuật đặt ẩn phụ; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T12:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "19:30",
+            "endTime": "21:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Biến đổi biểu thức chứa căn thức bậc hai và câu hỏi phụ",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-01T12:30:00.000Z",
+            "endDatetime": "2027-02-01T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Bài toán rút gọn nâng cao: Tìm x nguyên và so sánh giá trị",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-08T12:30:00.000Z",
+            "endDatetime": "2027-02-08T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Hệ phương trình bậc nhất hai ẩn và kỹ thuật đặt ẩn phụ",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-15T12:30:00.000Z",
+            "endDatetime": "2027-02-15T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Giải bài toán bằng cách lập phương trình – Dạng chuyển động",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-02-22T12:30:00.000Z",
+            "endDatetime": "2027-02-22T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Giải bài toán thực tế – Dạng năng suất và phần trăm",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-01T12:30:00.000Z",
+            "endDatetime": "2027-03-01T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Hàm số bậc hai y = ax² và tương giao đường thẳng – parabol",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-08T12:30:00.000Z",
+            "endDatetime": "2027-03-08T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Phương trình bậc hai một ẩn và định lí Vi-ét",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-15T12:30:00.000Z",
+            "endDatetime": "2027-03-15T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Hệ thức Vi-ét không đối xứng và tìm tham số m",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-22T12:30:00.000Z",
+            "endDatetime": "2027-03-22T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Xác suất – Thống kê cơ bản theo chương trình Toán 9 mới",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-03-29T12:30:00.000Z",
+            "endDatetime": "2027-03-29T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Hệ thức lượng, tỉ số lượng giác trong tam giác vuông",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-04-05T12:30:00.000Z",
+            "endDatetime": "2027-04-05T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Đường tròn, dây cung và tính chất tiếp tuyến cắt nhau",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-04-12T12:30:00.000Z",
+            "endDatetime": "2027-04-12T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Góc ở tâm, góc nội tiếp và mối quan hệ cung bị chắn",
+            "description": "Giải thành thạo biểu thức chứa căn, phương trình bậc hai – hệ thức Vi-ét, toán thực tế và bài toán hình học đường tròn nhiều ý.",
+            "startDatetime": "2027-04-19T12:30:00.000Z",
+            "endDatetime": "2027-04-19T14:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 22,
+        "idempotencyKey": "727935639a9415b19bb485c802fd29ffc85d1ab6f77ec1343b89e754373890ff",
+        "teacherId": "6b0661209106f1414bc19711",
+        "teacherName": "Đỗ Mai Phương",
+        "courseId": "6ae9eea27281b039f5b4a8d1",
+        "courseTitle": "Tiếng Anh 12",
+        "subjectId": "6ae9eea27281b039f5b4a8bf",
+        "subjectName": "Tiếng Anh THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4330ed6fa86f5f6615",
+        "className": "Tiếng Anh 12 – Nhóm 2",
+        "description": "Lớp Tiếng Anh 12 dành cho khối 12, theo Tiếng Anh 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Hệ thống các thì động từ và sự hòa hợp chủ – vị; Mệnh đề quan hệ và rút gọn mệnh đề quan hệ; Câu điều kiện, câu ước và cấu trúc đảo ngữ; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-02T08:30:00.000Z",
+        "startDate": "2027-02-02T17:00:00.000Z",
+        "endDate": "2027-04-20T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 3,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Hệ thống các thì động từ và sự hòa hợp chủ – vị",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-02-03T08:30:00.000Z",
+            "endDatetime": "2027-02-03T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Mệnh đề quan hệ và rút gọn mệnh đề quan hệ",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-02-10T08:30:00.000Z",
+            "endDatetime": "2027-02-10T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Câu điều kiện, câu ước và cấu trúc đảo ngữ",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-02-17T08:30:00.000Z",
+            "endDatetime": "2027-02-17T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Cụm động từ (Phrasal Verbs) thường gặp trong đề thi",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-02-24T08:30:00.000Z",
+            "endDatetime": "2027-02-24T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Collocations và từ vựng chủ đề Giáo dục – Công nghệ",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-03T08:30:00.000Z",
+            "endDatetime": "2027-03-03T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Từ vựng nâng cao chủ đề Môi trường & Phát triển bền vững",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-10T08:30:00.000Z",
+            "endDatetime": "2027-03-10T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Kỹ năng xử lý bài đọc điền khuyết Thông báo & Tờ rơi",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-17T08:30:00.000Z",
+            "endDatetime": "2027-03-17T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Chiến thuật sắp xếp câu thành hội thoại và đoạn văn logic",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-24T08:30:00.000Z",
+            "endDatetime": "2027-03-24T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Điền khuyết đoạn văn kiểm tra mạch liên kết ý",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-03-31T08:30:00.000Z",
+            "endDatetime": "2027-03-31T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Đọc hiểu đoạn văn ngắn: Tìm ý chính và từ quy chiếu",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-04-07T08:30:00.000Z",
+            "endDatetime": "2027-04-07T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Đọc hiểu đoạn văn dài: Suy luận thái độ tác giả",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-04-14T08:30:00.000Z",
+            "endDatetime": "2027-04-14T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Chuyên đề giới từ, liên từ và trạng từ liên kết",
+            "description": "Thành thạo 12 chuyên đề ngữ pháp trọng tâm, từ vựng theo chủ điểm GDPT 2018 và chiến thuật đọc hiểu đạt 8.5+.",
+            "startDatetime": "2027-04-21T08:30:00.000Z",
+            "endDatetime": "2027-04-21T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 23,
+        "idempotencyKey": "a14268a67ea9d22795a03671959e3370c09ca89643a5e98da5676b4ba8188dd4",
+        "teacherId": "6b0661209106f1414bc19711",
+        "teacherName": "Đỗ Mai Phương",
+        "courseId": "6b05bfbb796dcc9a1e7cec59",
+        "courseTitle": "Tiếng Anh 9",
+        "subjectId": "6ae9eea27281b039f5b4a8c4",
+        "subjectName": "Tiếng Anh THCS",
+        "gradeLevel": "GRADE_9",
+        "syllabusVersionId": "6b150c4530ed6fa86f5f671c",
+        "className": "Tiếng Anh 9 – Nhóm 2",
+        "description": "Lớp Tiếng Anh 9 dành cho khối 9, theo Tiếng Anh 9 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Quy tắc phát âm đuôi -s/-es, -ed và nguyên âm trọng tâm; Quy tắc đánh trọng âm từ có 2, 3 âm tiết và ngoại lệ; Tổng ôn các thì hiện tại, quá khứ, tương lai và cách phối thì; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-02T10:30:00.000Z",
+        "startDate": "2027-02-02T17:00:00.000Z",
+        "endDate": "2027-04-20T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 3,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Quy tắc phát âm đuôi -s/-es, -ed và nguyên âm trọng tâm",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-02-03T10:30:00.000Z",
+            "endDatetime": "2027-02-03T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Quy tắc đánh trọng âm từ có 2, 3 âm tiết và ngoại lệ",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-02-10T10:30:00.000Z",
+            "endDatetime": "2027-02-10T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Tổng ôn các thì hiện tại, quá khứ, tương lai và cách phối thì",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-02-17T10:30:00.000Z",
+            "endDatetime": "2027-02-17T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Câu bị động ở các thì và bị động với động từ khuyết thiếu",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-02-24T10:30:00.000Z",
+            "endDatetime": "2027-02-24T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Câu điều kiện loại 1, loại 2 và câu ước với wish",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-03T10:30:00.000Z",
+            "endDatetime": "2027-03-03T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Câu tường thuật với câu kể, câu hỏi và câu mệnh lệnh",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-10T10:30:00.000Z",
+            "endDatetime": "2027-03-10T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Mệnh đề quan hệ xác định, không xác định và trạng từ quan hệ",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-17T10:30:00.000Z",
+            "endDatetime": "2027-03-17T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Cấu trúc so sánh bằng, so sánh hơn, nhất và so sánh kép",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-24T10:30:00.000Z",
+            "endDatetime": "2027-03-24T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Từ vựng chủ đề Local Community & City Life",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-03-31T10:30:00.000Z",
+            "endDatetime": "2027-03-31T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Từ vựng chủ đề Healthy Living & Remembering the Past",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-04-07T10:30:00.000Z",
+            "endDatetime": "2027-04-07T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Cụm động từ (Phrasal Verbs) và giới từ đi kèm tính từ",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-04-14T10:30:00.000Z",
+            "endDatetime": "2027-04-14T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Mệnh đề chỉ mục đích, nhượng bộ (although/despite) và nguyên nhân",
+            "description": "Nắm chắc phát âm – trọng âm, 10 chuyên đề ngữ pháp lớp 9, từ vựng theo 12 chủ đề SGK và thành thạo kỹ năng viết lại câu.",
+            "startDatetime": "2027-04-21T10:30:00.000Z",
+            "endDatetime": "2027-04-21T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 24,
+        "idempotencyKey": "abffa056dbecc9620a5ffe1298921aaac07682c0118f82996a64340bdc2c8655",
+        "teacherId": "6b0661209106f1414bc1970f",
+        "teacherName": "Lê Bảo Ngọc",
+        "courseId": "6b150c4630ed6fa86f5f6773",
+        "courseTitle": "Khoa học tự nhiên 7",
+        "subjectId": "6ae9eea27281b039f5b4a8c5",
+        "subjectName": "Khoa học tự nhiên",
+        "gradeLevel": "GRADE_7",
+        "syllabusVersionId": "6b150c4630ed6fa86f5f6774",
+        "className": "Khoa học tự nhiên 7 – Nhóm 2",
+        "description": "Lớp Khoa học tự nhiên 7 dành cho khối 7, theo Khoa học tự nhiên 7 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Phương pháp tìm hiểu tự nhiên và cấu tạo nguyên tử; Nguyên tố hóa học và làm quen Bảng tuần hoàn các nguyên tố; Phân tử, đơn chất, hợp chất và liên kết ion – cộng hóa trị; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T12:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "19:30",
+            "endTime": "21:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Phương pháp tìm hiểu tự nhiên và cấu tạo nguyên tử",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-02-01T12:30:00.000Z",
+            "endDatetime": "2027-02-01T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Nguyên tố hóa học và làm quen Bảng tuần hoàn các nguyên tố",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-02-08T12:30:00.000Z",
+            "endDatetime": "2027-02-08T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Phân tử, đơn chất, hợp chất và liên kết ion – cộng hóa trị",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-02-15T12:30:00.000Z",
+            "endDatetime": "2027-02-15T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Hóa trị và cách lập công thức hóa học nhanh",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-02-22T12:30:00.000Z",
+            "endDatetime": "2027-02-22T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Tốc độ chuyển động và đồ thị quãng đường – thời gian",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-01T12:30:00.000Z",
+            "endDatetime": "2027-03-01T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Sóng âm, độ to – độ cao của âm và chống ô nhiễm tiếng ồn",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-08T12:30:00.000Z",
+            "endDatetime": "2027-03-08T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Ánh sáng, sự phản xạ ánh sáng và ảnh qua gương phẳng",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-15T12:30:00.000Z",
+            "endDatetime": "2027-03-15T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Nam châm, từ trường Trái Đất và chế tạo nam châm điện đơn giản",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-22T12:30:00.000Z",
+            "endDatetime": "2027-03-22T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Trao đổi chất, chuyển hóa năng lượng và quang hợp ở thực vật",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-03-29T12:30:00.000Z",
+            "endDatetime": "2027-03-29T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Hô hấp tế bào và các yếu tố ảnh hưởng đến hô hấp",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-04-05T12:30:00.000Z",
+            "endDatetime": "2027-04-05T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Trao đổi khí, vận chuyển nước và muối khoáng ở sinh vật",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-04-12T12:30:00.000Z",
+            "endDatetime": "2027-04-12T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Cảm ứng ở sinh vật và tập tính động vật",
+            "description": "Hiểu rõ cấu tạo nguyên tử, bảng tuần hoàn cơ bản, liên kết hóa học, chuyển động cơ – ánh sáng – từ trường và cơ chế hô hấp, quang hợp ở sinh vật.",
+            "startDatetime": "2027-04-19T12:30:00.000Z",
+            "endDatetime": "2027-04-19T14:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 25,
+        "idempotencyKey": "900c22749b48f2d4a864edadf50dc9297d5b8ef75282d3bcddec1e8f07511ef5",
+        "teacherId": "6b06e954fc19b5c78a1fa27b",
+        "teacherName": "Nguyễn Ngọc Hoài Băng",
+        "courseId": "6ae9eea27281b039f5b4a8d0",
+        "courseTitle": "Ngữ văn 12",
+        "subjectId": "6ae9eea27281b039f5b4a8be",
+        "subjectName": "Ngữ văn THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f6696",
+        "className": "Ngữ văn 12 – Nhóm 2",
+        "description": "Lớp Ngữ văn 12 dành cho khối 12, theo Ngữ văn 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Phương pháp phân tích ngữ liệu đọc hiểu thơ hiện đại; Nhận diện biện pháp tu từ và hiệu quả nghệ thuật; Cách trả lời câu hỏi thông hiểu và rút ra thông điệp văn bản; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T12:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "19:30",
+            "endTime": "21:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Phương pháp phân tích ngữ liệu đọc hiểu thơ hiện đại",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-01T12:30:00.000Z",
+            "endDatetime": "2027-02-01T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Nhận diện biện pháp tu từ và hiệu quả nghệ thuật",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-08T12:30:00.000Z",
+            "endDatetime": "2027-02-08T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Cách trả lời câu hỏi thông hiểu và rút ra thông điệp văn bản",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-15T12:30:00.000Z",
+            "endDatetime": "2027-02-15T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Đọc hiểu văn bản truyện ngắn và vai trò người kể chuyện",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-02-22T12:30:00.000Z",
+            "endDatetime": "2027-02-22T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Đọc hiểu văn bản kí, phóng sự và chi tiết nghệ thuật đắt giá",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-01T12:30:00.000Z",
+            "endDatetime": "2027-03-01T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Cấu trúc bài văn Nghị luận văn học phân tích tác phẩm thơ",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-08T12:30:00.000Z",
+            "endDatetime": "2027-03-08T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Kỹ năng phân tích tứ thơ, nhịp điệu và hình ảnh biểu tượng",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-15T12:30:00.000Z",
+            "endDatetime": "2027-03-15T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Cấu trúc bài văn Nghị luận phân tích nhân vật và tình huống truyện",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-22T12:30:00.000Z",
+            "endDatetime": "2027-03-22T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Kỹ thuật viết mở bài ấn tượng và kết bài lắng đọng",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-03-29T12:30:00.000Z",
+            "endDatetime": "2027-03-29T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Liên kết luận điểm, dẫn chứng tinh tế và tránh diễn xuôi",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-04-05T12:30:00.000Z",
+            "endDatetime": "2027-04-05T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Thực hành viết bài phân tích ngữ liệu thơ ngoài SGK",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-04-12T12:30:00.000Z",
+            "endDatetime": "2027-04-12T14:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Thực hành viết bài phân tích ngữ liệu truyện ngắn hiện đại",
+            "description": "Thành thạo trả lời trọn vẹn 4 mức độ câu hỏi Đọc hiểu và triển khai bài văn Nghị luận văn học mạch lạc, sâu sắc với ngữ liệu ngoài SGK.",
+            "startDatetime": "2027-04-19T12:30:00.000Z",
+            "endDatetime": "2027-04-19T14:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 26,
+        "idempotencyKey": "bdbf026a49f2fc56f21c210c620de556c70ca35ee511e2edb25420d8948bc293",
+        "teacherId": "6b06e954fc19b5c78a1fa27b",
+        "teacherName": "Nguyễn Ngọc Hoài Băng",
+        "courseId": "6ae9eea27281b039f5b4a8d5",
+        "courseTitle": "Ngữ văn 9",
+        "subjectId": "6ae9eea27281b039f5b4a8c3",
+        "subjectName": "Ngữ văn THCS",
+        "gradeLevel": "GRADE_9",
+        "syllabusVersionId": "6b150c4530ed6fa86f5f66ef",
+        "className": "Ngữ văn 9 – Nhóm 2",
+        "description": "Lớp Ngữ văn 9 dành cho khối 9, theo Ngữ văn 9 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Tổng ôn biện pháp tu từ và cách diễn giải tác dụng biểu đạt; Các phép liên kết câu, thành phần biệt lập và câu rút gọn; Phương pháp đọc hiểu văn bản thông tin và nghị luận; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-01T08:30:00.000Z",
+        "startDate": "2027-02-01T17:00:00.000Z",
+        "endDate": "2027-04-19T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 2,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Tổng ôn biện pháp tu từ và cách diễn giải tác dụng biểu đạt",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-02T08:30:00.000Z",
+            "endDatetime": "2027-02-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Các phép liên kết câu, thành phần biệt lập và câu rút gọn",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-09T08:30:00.000Z",
+            "endDatetime": "2027-02-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Phương pháp đọc hiểu văn bản thông tin và nghị luận",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-16T08:30:00.000Z",
+            "endDatetime": "2027-02-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Phương pháp đọc hiểu tác phẩm thơ song thất lục bát, tám chữ",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-02-23T08:30:00.000Z",
+            "endDatetime": "2027-02-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Đọc hiểu truyện ngắn hiện đại và truyện trinh thám lớp 9",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-02T08:30:00.000Z",
+            "endDatetime": "2027-03-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Cấu trúc đoạn văn nghị luận xã hội 200 chữ chuẩn logic",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-09T08:30:00.000Z",
+            "endDatetime": "2027-03-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Kỹ năng chọn và lồng ghép dẫn chứng thực tế thuyết phục",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-16T08:30:00.000Z",
+            "endDatetime": "2027-03-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Phân biệt nghị luận tư tưởng đạo lí và hiện tượng đời sống",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-23T08:30:00.000Z",
+            "endDatetime": "2027-03-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Phương pháp phân tích hình tượng nhân vật trong truyện",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-03-30T08:30:00.000Z",
+            "endDatetime": "2027-03-30T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Phương pháp cảm thụ vẻ đẹp ngôn từ trong đoạn trích thơ",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-04-06T08:30:00.000Z",
+            "endDatetime": "2027-04-06T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Kỹ năng mở bài trực tiếp – gián tiếp và chuyển đoạn mượt mà",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-04-13T08:30:00.000Z",
+            "endDatetime": "2027-04-13T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Luyện viết đoạn nghị luận văn học phân tích chi tiết nghệ thuật",
+            "description": "Nắm chắc kiến thức Tiếng Việt, thành thạo đọc hiểu văn bản và viết bài nghị luận xã hội, nghị luận văn học mạch lạc, chuẩn barem.",
+            "startDatetime": "2027-04-20T08:30:00.000Z",
+            "endDatetime": "2027-04-20T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 27,
+        "idempotencyKey": "6ae5ec2ad1daf07a369ec9a0ccfdb55b780a99f6307c0463e3289b4451a61584",
+        "teacherId": "6b07a8d0bdeb33d5f8fc0007",
+        "teacherName": "Đinh Minh Tiến",
+        "courseId": "6b05bfbc796dcc9a1e7cec5e",
+        "courseTitle": "Hóa học 11",
+        "subjectId": "6ae9eea27281b039f5b4a8c1",
+        "subjectName": "Hóa học THPT",
+        "gradeLevel": "GRADE_11",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f666c",
+        "className": "Hóa học 11 – Nhóm 2",
+        "description": "Lớp Hóa học 11 dành cho khối 11, theo Hóa học 11 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Khái niệm cân bằng hóa học và nguyên lí chuyển dịch Le Chatelier; Sự điện li, thuyết Brønsted – Lowry về acid – base và pH; Chuẩn độ acid – base và bài toán dung dịch điện li; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-02T10:30:00.000Z",
+        "startDate": "2027-02-02T17:00:00.000Z",
+        "endDate": "2027-04-20T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 3,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Khái niệm cân bằng hóa học và nguyên lí chuyển dịch Le Chatelier",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-03T10:30:00.000Z",
+            "endDatetime": "2027-02-03T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Sự điện li, thuyết Brønsted – Lowry về acid – base và pH",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-10T10:30:00.000Z",
+            "endDatetime": "2027-02-10T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Chuẩn độ acid – base và bài toán dung dịch điện li",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-17T10:30:00.000Z",
+            "endDatetime": "2027-02-17T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Nitrogen đơn chất, ammonia và muối ammonium",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-24T10:30:00.000Z",
+            "endDatetime": "2027-02-24T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Acid nitric và hiện tượng phú dưỡng nguồn nước",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-03T10:30:00.000Z",
+            "endDatetime": "2027-03-03T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Sulfur, sulfur dioxide và sulfuric acid đặc nóng",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-10T10:30:00.000Z",
+            "endDatetime": "2027-03-10T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Tổng ôn phần Vô cơ lớp 11 và phương pháp bảo toàn electron",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-17T10:30:00.000Z",
+            "endDatetime": "2027-03-17T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Mở đầu Hóa học hữu cơ và công thức phân tử hợp chất hữu cơ",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-24T10:30:00.000Z",
+            "endDatetime": "2027-03-24T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Đồng phân cấu tạo, đồng phân hình học và danh pháp IUPAC",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-31T10:30:00.000Z",
+            "endDatetime": "2027-03-31T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Alkane: Cấu tạo, phản ứng thế và ứng dụng nhiên liệu",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-07T10:30:00.000Z",
+            "endDatetime": "2027-04-07T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Alkene & Alkyne: Phản ứng cộng, quy tắc Markovnikov và trùng hợp",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-14T10:30:00.000Z",
+            "endDatetime": "2027-04-14T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Arene (Hydrocarbon thơm): Cấu tạo benzene và phản ứng thế",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-21T10:30:00.000Z",
+            "endDatetime": "2027-04-21T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 28,
+        "idempotencyKey": "f4c30f0b3a3c3f6c69cba60f67e7269e617030651d49c74916089a9ef0b1759b",
+        "teacherId": "6b08d0454ea8283de8622fdc",
+        "teacherName": "Hà Minh Châu",
+        "courseId": "6ae9eea27281b039f5b4a8ce",
+        "courseTitle": "Toán 12",
+        "subjectId": "6ae9eea27281b039f5b4a8bd",
+        "subjectName": "Toán THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4230ed6fa86f5f65e4",
+        "className": "Toán 12 – Nhóm 2",
+        "description": "Lớp Toán 12 dành cho khối 12, theo Toán 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Tính đơn điệu và cực trị của hàm số; Giá trị lớn nhất, giá trị nhỏ nhất và đường tiệm cận; Khảo sát sự biến thiên và vẽ đồ thị hàm số; ….",
+        "classType": "PAID",
+        "proposedCapacity": 20,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-01T08:30:00.000Z",
+        "startDate": "2027-02-01T17:00:00.000Z",
+        "endDate": "2027-04-19T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 2,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Tính đơn điệu và cực trị của hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-02T08:30:00.000Z",
+            "endDatetime": "2027-02-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Giá trị lớn nhất, giá trị nhỏ nhất và đường tiệm cận",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-09T08:30:00.000Z",
+            "endDatetime": "2027-02-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Khảo sát sự biến thiên và vẽ đồ thị hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-16T08:30:00.000Z",
+            "endDatetime": "2027-02-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Bài toán thực tế về tối ưu hóa hàm số",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-02-23T08:30:00.000Z",
+            "endDatetime": "2027-02-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Mũ và lôgarit: Biến đổi và bất đẳng thức",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-02T08:30:00.000Z",
+            "endDatetime": "2027-03-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Phương trình, bất phương trình mũ và lôgarit",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-09T08:30:00.000Z",
+            "endDatetime": "2027-03-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Nguyên hàm và các phương pháp tìm nguyên hàm",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-16T08:30:00.000Z",
+            "endDatetime": "2027-03-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Tích phân xác định và tính chất cơ bản",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-23T08:30:00.000Z",
+            "endDatetime": "2027-03-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Ứng dụng tích phân tính diện tích hình phẳng và thể tích",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-03-30T08:30:00.000Z",
+            "endDatetime": "2027-03-30T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Vectơ và hệ tọa độ trong không gian Oxyz",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-06T08:30:00.000Z",
+            "endDatetime": "2027-04-06T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Phương trình mặt phẳng trong không gian",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-13T08:30:00.000Z",
+            "endDatetime": "2027-04-13T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Phương trình đường thẳng và vị trí tương đối",
+            "description": "Nắm chắc lý thuyết, công thức giải nhanh và thành thạo các dạng bài từ thông hiểu đến vận dụng cao trong đề thi tốt nghiệp THPT.",
+            "startDatetime": "2027-04-20T08:30:00.000Z",
+            "endDatetime": "2027-04-20T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 445000
+      },
+      {
+        "ordinal": 29,
+        "idempotencyKey": "c143eb60fbba66657c9ed4188f27c02ce4dc32c8fb8105667572570ad86c4604",
+        "teacherId": "6b06611f9106f1414bc1970d",
+        "teacherName": "Phạm Quốc Huy",
+        "courseId": "6b05bfbc796dcc9a1e7cec5c",
+        "courseTitle": "Vật lý 12",
+        "subjectId": "6ae9eea27281b039f5b4a8c0",
+        "subjectName": "Vật lý THPT",
+        "gradeLevel": "GRADE_12",
+        "syllabusVersionId": "6b150c4330ed6fa86f5f6641",
+        "className": "Vật lý 12 – Nhóm 2",
+        "description": "Lớp Vật lý 12 dành cho khối 12, theo Vật lý 12 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Cấu trúc chất, sự chuyển thể và nhiệt dung riêng; Nội năng và nguyên lí thứ nhất nhiệt động lực học; Nhiệt nóng chảy riêng, nhiệt hóa hơi riêng và bài toán cân bằng nhiệt; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-01-31T10:30:00.000Z",
+        "startDate": "2027-01-31T17:00:00.000Z",
+        "endDate": "2027-04-18T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 1,
+            "startTime": "17:30",
+            "endTime": "19:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Cấu trúc chất, sự chuyển thể và nhiệt dung riêng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-01T10:30:00.000Z",
+            "endDatetime": "2027-02-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Nội năng và nguyên lí thứ nhất nhiệt động lực học",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-08T10:30:00.000Z",
+            "endDatetime": "2027-02-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Nhiệt nóng chảy riêng, nhiệt hóa hơi riêng và bài toán cân bằng nhiệt",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-15T10:30:00.000Z",
+            "endDatetime": "2027-02-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Mô hình động học phân tử chất khí và định luật Boyle",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-02-22T10:30:00.000Z",
+            "endDatetime": "2027-02-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Định luật Charles và phương trình trạng thái khí lí tưởng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-01T10:30:00.000Z",
+            "endDatetime": "2027-03-01T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Áp suất chất khí theo mô hình động học phân tử",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-08T10:30:00.000Z",
+            "endDatetime": "2027-03-08T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Từ trường, đường sức từ và lực từ tác dụng lên dây dẫn",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-15T10:30:00.000Z",
+            "endDatetime": "2027-03-15T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Cảm ứng điện từ, từ thông và suất điện động cảm ứng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-22T10:30:00.000Z",
+            "endDatetime": "2027-03-22T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Máy phát điện xoay chiều và truyền tải điện năng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-03-29T10:30:00.000Z",
+            "endDatetime": "2027-03-29T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Sóng điện từ và ứng dụng trong truyền thông",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-05T10:30:00.000Z",
+            "endDatetime": "2027-04-05T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Cấu trúc hạt nhân nguyên tử và độ hụt khối",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-12T10:30:00.000Z",
+            "endDatetime": "2027-04-12T12:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Năng lượng liên kết và phản ứng hạt nhân tỏa/thu năng lượng",
+            "description": "Hiểu sâu bản chất vật lí các định luật nhiệt học, điện từ, hạt nhân và giải thành thạo bài tập đồ thị, thí nghiệm thực hành.",
+            "startDatetime": "2027-04-19T10:30:00.000Z",
+            "endDatetime": "2027-04-19T12:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      },
+      {
+        "ordinal": 30,
+        "idempotencyKey": "878dce53e4257fdfa192390ef37a936aea092350811edf5420f5fda9925b6bb2",
+        "teacherId": "6b0661209106f1414bc1970f",
+        "teacherName": "Lê Bảo Ngọc",
+        "courseId": "6b05bfbc796dcc9a1e7cec5e",
+        "courseTitle": "Hóa học 11",
+        "subjectId": "6ae9eea27281b039f5b4a8c1",
+        "subjectName": "Hóa học THPT",
+        "gradeLevel": "GRADE_11",
+        "syllabusVersionId": "6b150c4430ed6fa86f5f666c",
+        "className": "Hóa học 11 – Nhóm 2",
+        "description": "Lớp Hóa học 11 dành cho khối 11, theo Hóa học 11 – Giáo trình chuẩn V1. Học sinh học lần lượt 12 chuyên đề đã xuất bản: Khái niệm cân bằng hóa học và nguyên lí chuyển dịch Le Chatelier; Sự điện li, thuyết Brønsted – Lowry về acid – base và pH; Chuẩn độ acid – base và bài toán dung dịch điện li; ….",
+        "classType": "FREE",
+        "proposedCapacity": 35,
+        "minimumEnrollment": 5,
+        "enrollmentStart": "2026-12-19T17:00:00.000Z",
+        "enrollmentEnd": "2027-02-01T08:30:00.000Z",
+        "startDate": "2027-02-01T17:00:00.000Z",
+        "endDate": "2027-04-19T17:00:00.000Z",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "schedule": [
+          {
+            "dayOfWeek": 2,
+            "startTime": "15:30",
+            "endTime": "17:00"
+          }
+        ],
+        "sessionCount": 12,
+        "sessions": [
+          {
+            "sessionNumber": 1,
+            "title": "Khái niệm cân bằng hóa học và nguyên lí chuyển dịch Le Chatelier",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-02T08:30:00.000Z",
+            "endDatetime": "2027-02-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 2,
+            "title": "Sự điện li, thuyết Brønsted – Lowry về acid – base và pH",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-09T08:30:00.000Z",
+            "endDatetime": "2027-02-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 3,
+            "title": "Chuẩn độ acid – base và bài toán dung dịch điện li",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-16T08:30:00.000Z",
+            "endDatetime": "2027-02-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 4,
+            "title": "Nitrogen đơn chất, ammonia và muối ammonium",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-02-23T08:30:00.000Z",
+            "endDatetime": "2027-02-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 5,
+            "title": "Acid nitric và hiện tượng phú dưỡng nguồn nước",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-02T08:30:00.000Z",
+            "endDatetime": "2027-03-02T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 6,
+            "title": "Sulfur, sulfur dioxide và sulfuric acid đặc nóng",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-09T08:30:00.000Z",
+            "endDatetime": "2027-03-09T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 7,
+            "title": "Tổng ôn phần Vô cơ lớp 11 và phương pháp bảo toàn electron",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-16T08:30:00.000Z",
+            "endDatetime": "2027-03-16T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 8,
+            "title": "Mở đầu Hóa học hữu cơ và công thức phân tử hợp chất hữu cơ",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-23T08:30:00.000Z",
+            "endDatetime": "2027-03-23T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 9,
+            "title": "Đồng phân cấu tạo, đồng phân hình học và danh pháp IUPAC",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-03-30T08:30:00.000Z",
+            "endDatetime": "2027-03-30T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 10,
+            "title": "Alkane: Cấu tạo, phản ứng thế và ứng dụng nhiên liệu",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-06T08:30:00.000Z",
+            "endDatetime": "2027-04-06T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 11,
+            "title": "Alkene & Alkyne: Phản ứng cộng, quy tắc Markovnikov và trùng hợp",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-13T08:30:00.000Z",
+            "endDatetime": "2027-04-13T10:00:00.000Z"
+          },
+          {
+            "sessionNumber": 12,
+            "title": "Arene (Hydrocarbon thơm): Cấu tạo benzene và phản ứng thế",
+            "description": "Làm chủ phương pháp bảo toàn mol electron, cân bằng hóa học, danh pháp IUPAC và phản ứng đặc trưng của các dãy đồng đẳng hữu cơ.",
+            "startDatetime": "2027-04-20T08:30:00.000Z",
+            "endDatetime": "2027-04-20T10:00:00.000Z"
+          }
+        ],
+        "coverAssetStatus": "MISSING",
+        "finalStatusAfterNormalTeacherAndAdminApproval": "OPEN",
+        "priceVnd": 0
+      }
+    ]
+  },
+  "blockers": [
+    "No verified contracted teacher with approved authorization: Địa lý THCS, Địa lý THPT, IELTS, Lịch sử THCS, Lịch sử THPT, Sinh học THCS, Sinh học THPT, Tiếng Anh giao tiếp, Tiếng Nhật.",
+    "No eligible published curriculum with at least 8 units: Địa lý THCS, Địa lý THPT, Hóa học THCS, IELTS, Lịch sử THCS, Lịch sử THPT, Sinh học THCS, Sinh học THPT, Tiếng Anh giao tiếp, Tiếng Nhật, Vật lý THCS.",
+    "Thirty unique, topic-matched class-cover image files are not available in this proposal.",
+    "The schedule must be rechecked immediately before apply."
+  ],
+  "approvalGate": {
+    "applyEnabled": false,
+    "reason": "Review this exact plan, confirm the test database and backup, and authorize apply before any database write."
+  }
+}
