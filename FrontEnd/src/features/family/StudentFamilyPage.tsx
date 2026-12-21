@@ -7,6 +7,7 @@ import { getFriendlyErrorMessage } from "../../utils/apiErrorMap";
 import { familyApi, familyKeys, time } from "./familyApi";
 import { usePermissions } from "./permissions";
 import { StudentParentPhonePanel } from "./ParentPhonePanels";
+import { enrollmentKeys } from "../../services/enrollment.service";
 
 export default function StudentFamilyPage() {
   const userId = useAuthStore((state) => state.user?.userId);
@@ -15,6 +16,7 @@ export default function StudentFamilyPage() {
   const [search] = useSearchParams();
   const refundPayment = search.get("refundPayment");
   const highlighted = search.get("request");
+  const returnTo = search.get("returnTo");
   const { can } = usePermissions();
   const canLink = can("student.link");
   const flow = useQuery({ queryKey: [...familyKeys, userId, "flow"], queryFn: familyApi.flow, refetchInterval: 30_000 });
@@ -51,6 +53,10 @@ export default function StudentFamilyPage() {
   };
 
   return <div className="mx-auto max-w-3xl space-y-4">
+    {returnTo && /^\/classes\/[\w-]+$/.test(returnTo) &&
+      <Link to={returnTo} onClick={() => void client.invalidateQueries({ queryKey: enrollmentKeys.tuitionAccess(userId) })}>
+        Quay lại lớp học
+      </Link>}
     {refundPayment && <Link to={`${ROUTES.STUDENT.PAYMENTS}?refundPayment=${encodeURIComponent(refundPayment)}`}>
       Quay lại giao dịch đề nghị hoàn học phí
     </Link>}

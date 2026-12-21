@@ -11,6 +11,7 @@ import { ROUTES } from "../../../routes/routePaths";
 import FreeEnrollmentModal from "../components/FreeEnrollmentModal";
 import EnrollmentConfirmModal from "../components/EnrollmentConfirmModal";
 import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
+import { tuitionEnrollmentAction, useTuitionEnrollmentAccess } from "./useTuitionEnrollmentAccess";
 
 export interface EnrollableClassTarget {
   scheduleVersion?: number;
@@ -25,11 +26,13 @@ export interface EnrollableClassTarget {
   canEnroll?: boolean;
 }
 
-export function useClassEnrollment() {
+export function useClassEnrollment(isPaid: boolean) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notification } = AntdApp.useApp();
   const { user, isAuthenticated } = useAuthStore();
+  const tuitionAccess = useTuitionEnrollmentAccess(user?.role === "STUDENT" ? user.userId : undefined, isPaid);
+  const tuitionMode = tuitionAccess.data?.mode;
 
   const [freeClassTarget, setFreeClassTarget] = useState<EnrollableClassTarget | null>(null);
   // PAID: the same confirmation as the class page (scholarship or direct payment), opened from the card
@@ -64,15 +67,13 @@ export function useClassEnrollment() {
   };
 
   // A PAID enrollment still holding its seat: the card offers "Tiếp tục thanh toán" instead of a new registration
-  const getPendingEnrollmentId = (classId: string): string | null => {
-    const pending = studentEnrollments?.find(
+  const getPendingEnrollment = (classId: string) =>
+    studentEnrollments?.find(
       (e) =>
         e.classId === classId &&
         e.enrollmentStatus === "PENDING_PAYMENT" &&
         (!e.holdExpiresAt || new Date(e.holdExpiresAt).getTime() > Date.now())
     );
-    return pending ? pending.id : null;
-  };
 
   // Seats, the student's enrollment list and their schedule all change after an enrollment
   const refreshAfterEnrollment = (classId: string) => {
@@ -193,16 +194,21 @@ export function useClassEnrollment() {
     }
 
     // 4. A seat already held for this student: resume its checkout
-    const pendingId = getPendingEnrollmentId(target.id);
-    if (pendingId) {
-      navigate(`/checkout/${pendingId}`);
+    const pending = getPendingEnrollment(target.id);
+    if (pending) {
+      navigate(`/checkout/${pending.id}`);
       return;
     }
 
     // 5. Confirmation dialog: FREE enrolls at once; PAID offers scholarship or direct payment (seat hold + checkout)
     if (target.classType === "FREE") {
       setFreeClassTarget(target);
-    } else if (myScholarships === undefined || hasUsableScholarship) {
+      return;
+    }
+    const requiredAction = tuitionEnrollmentAction(tuitionMode, target.id);
+    if (requiredAction) {
+      navigate(requiredAction.to);
+    } else if (tuitionMode !== "PARENT" && (myScholarships === undefined || hasUsableScholarship)) {
       // Scholarships not known yet, or one to choose: the confirmation offers the choice
       setPaidClassTarget(target);
       setPaidModalOpen(true);
@@ -237,9 +243,11 @@ export function useClassEnrollment() {
   return {
     handleEnrollClass,
     isEnrolled,
-    getPendingEnrollmentId,
+    getPendingEnrollment,
+    tuitionMode,
+    checkingTuitionAccess: Boolean(user?.role === "STUDENT" && isPaid && tuitionAccess.isPending),
     isEnrolling: freeEnrollMutation.isPending || directCheckoutMutation.isPending,
-    enrollingClassId: directCheckoutMutation.isPending ? directCheckoutMutation.variables : freeEnrollMutation.variables?.classId,
+    enrollingClassId: directCheckoutMutation.isPending ? directCheckoutMutation.variables?.id : freeEnrollMutation.variables?.classId,
     freeEnrollModal,
     paidEnrollModal,
   };

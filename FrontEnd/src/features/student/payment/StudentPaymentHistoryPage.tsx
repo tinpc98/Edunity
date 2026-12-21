@@ -19,7 +19,7 @@ export default function StudentPaymentHistoryPage() {
     <Typography.Title level={2}>Thanh toán &amp; Hoàn tiền</Typography.Title>
     <Card>
       <Alert type="info" showIcon title="Phụ huynh quản lý học phí"
-        description="Bạn có thể thanh toán ngay khi đăng ký lớp. Phụ huynh đã liên kết có thể đề nghị hoàn học phí trong cổng phụ huynh."
+        description="Học sinh từ đủ 16 tuổi có thể tự thanh toán. Với học sinh chưa đủ 16 tuổi, phụ huynh đã liên kết xác nhận và thanh toán lớp có phí. Phụ huynh có thể đề nghị hoàn học phí trong cổng phụ huynh."
         action={<Link to={ROUTES.STUDENT.FAMILY}>Xem liên kết phụ huynh</Link>} />
     </Card>
     {flow.data?.v4 && <Card title="Lịch sử thanh toán" className="border-teal-100">

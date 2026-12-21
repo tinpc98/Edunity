@@ -18,6 +18,7 @@ const { notify, notifyTeacherOfEnrollment } = require("./notificationService");
 const payosService = require("./payosService");
 const family = require("./familyLinkService");
 const { assertPermission } = require("./rolePermissionService");
+const { assertStudentCheckout, studentCheckoutMode } = require("./tuitionEnrollmentPolicy");
 const { paged } = require("../utils/http");
 const {
   AppError,
@@ -695,6 +696,10 @@ const createTuitionPaymentIntent = async (studentId, enrollmentId, payerUserId =
   const lockKey = `TUITION:${String(enrollmentId)}`;
   const enrollment = await Enrollment.findOne({ _id: enrollmentId, studentId });
   if (!enrollment) throw ENROLLMENT_NOT_FOUND();
+  if (String(payerUserId) === String(studentId) && enrollment.paymentSource !== "FREE" &&
+    enrollment.enrollmentStatus === "PENDING_PAYMENT" && enrollment.holdExpiresAt > new Date()) {
+    await assertStudentCheckout(studentId);
+  }
   return withInflightCoalescing(lockKey, async () => {
 
     // Reject FREE classes explicitly if paymentSource is FREE or classType is FREE
@@ -1480,10 +1485,13 @@ const getPaymentById = async (user, paymentId) => {
   const payment = await Payment.findById(paymentId).lean();
   if (payment) {
     let sharedCheckout = false;
+    let hideStudentCheckout = false;
     if (payment.purpose !== "DONATION" && user.role !== "ADMIN") {
       if (user.role === "STUDENT") {
         const ownEnrollment = await Enrollment.exists({ _id: payment.enrollmentId, studentId: user.id });
         if (!ownEnrollment) throw PAYMENT_NOT_FOUND();
+        hideStudentCheckout = payment.paymentStatus === "PENDING" && String(payment.payerUserId) === String(user.id) &&
+          await studentCheckoutMode(user.id) !== "SELF";
       } else if (user.role === "PARENT") {
         await assertPermission("parent.payment", user.role);
         const enrollment = await Enrollment.findById(payment.enrollmentId).select("studentId").lean();
@@ -1583,8 +1591,8 @@ const getPaymentById = async (user, paymentId) => {
     }
 
     const { providerMetadata, payerUserId, ...safePayment } = currentPayment;
-    const privatePayment = ["PARENT", "STUDENT"].includes(user.role) && String(payerUserId) !== String(user.id) &&
-      (!sharedCheckout || currentPayment.paymentStatus !== "PENDING");
+    const privatePayment = hideStudentCheckout || (["PARENT", "STUDENT"].includes(user.role) && String(payerUserId) !== String(user.id) &&
+      (!sharedCheckout || currentPayment.paymentStatus !== "PENDING"));
     const expiredAt = currentPayment.expiredAt || null;
     const holdExpiresAt = currentEnrollment ? currentEnrollment.holdExpiresAt : expiredAt;
 

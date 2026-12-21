@@ -1,6 +1,8 @@
 const { User, Class } = require("../models");
 const { AppError } = require("../utils/errors");
-const { validationError, parseDate, isBlank, parseImageUrl } = require("../utils/http");
+const { validationError, isBlank, parseImageUrl } = require("../utils/http");
+const { compareCalendarDay, getZonedParts, parseDateTimeInZone } = require("../utils/timezone");
+const { checkoutMode } = require("./tuitionEnrollmentPolicy");
 const { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH, hashPasswordAsync, verifyPasswordAsync } = require("../utils/password");
 const { getAccessTtl } = require("../utils/jwt");
 const { parentName } = require("../utils/parentName");
@@ -77,6 +79,7 @@ const requiredName = (value, field) => {
 };
 
 const getMyProfile = async (userId) => present(await getUser(userId));
+const birthDateLocked = () => new AppError("Ngày sinh đã được lưu. Hãy liên hệ Edunity nếu cần điều chỉnh.", "STUDENT_BIRTH_DATE_LOCKED", 409);
 
 const ensureProfile = (user) => {
   const key = PROFILE_KEY[user.role];
@@ -104,9 +107,14 @@ const updateMyProfile = async (userId, body) => {
     if (body.fullName !== undefined) profile.fullName = requiredName(body.fullName, "fullName");
     if (body.bio !== undefined) profile.bio = optionalText(body.bio, "bio");
     if (body.dateOfBirth !== undefined) {
-      const dateOfBirth = parseDate(body.dateOfBirth, "dateOfBirth");
-      if (dateOfBirth && dateOfBirth > new Date()) throw validationError("dateOfBirth must be in the past");
-      profile.dateOfBirth = dateOfBirth || undefined;
+      const dateOfBirth = parseDateTimeInZone(body.dateOfBirth, "dateOfBirth");
+      if (checkoutMode(dateOfBirth) === "DOB_REQUIRED") throw validationError("Nhập ngày sinh hợp lệ.");
+      if (profile.dateOfBirth) {
+        if (compareCalendarDay(getZonedParts(profile.dateOfBirth), getZonedParts(dateOfBirth)) !== 0) throw birthDateLocked();
+      } else {
+        user.$where = { "studentProfile.dateOfBirth": null };
+        profile.dateOfBirth = dateOfBirth;
+      }
     }
   } else if (user.role === "PARENT") {
     if (body.fullName !== undefined) {
@@ -145,6 +153,7 @@ const updateMyProfile = async (userId, body) => {
     else await user.save();
   } catch (err) {
     if (user.$where && err.name === "DocumentNotFoundError") {
+      if (user.role === "STUDENT") throw birthDateLocked();
       throw new AppError("The verification has changed", "VERIFICATION_SUBMISSION_CONFLICT", 409);
     }
     throw err;

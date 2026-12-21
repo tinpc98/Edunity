@@ -23,6 +23,9 @@ exports.getAssessmentDetail = handle((req) =>
 exports.updateAssessment = handle((req) =>
   assessments.updateAssessment(req.user.id, req.params.assessmentId, body(req))
 );
+exports.setQuestionScoring = handle((req) =>
+  assessments.setQuestionScoring(req.user.id, req.params.assessmentId, body(req).autoDistributePoints)
+);
 exports.deleteAssessment = handle((req) =>
   assessments.deleteAssessment(req.user.id, req.params.assessmentId)
 );

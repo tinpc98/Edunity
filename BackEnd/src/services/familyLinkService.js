@@ -530,8 +530,8 @@ async function verify(adminId, linkId, body, now = new Date()) {
   return refundVerification.legacyVerify(adminId, linkId, body, now);
 }
 
-async function assertLinkedChild(parentId, studentId) {
-  const link = await withProfiles(FamilyLink.findOne({ parentId, studentId: checkId(studentId), status: "LINKED" })).lean();
+async function assertLinkedChild(parentId, studentId, session = null) {
+  const link = await withProfiles(FamilyLink.findOne({ parentId, studentId: checkId(studentId), status: "LINKED" }).session(session)).lean();
   if (!link?.studentId || !link?.parentId) throw linkMissing();
   return link;
 }

@@ -9,6 +9,7 @@ const { audit } = require("./auditService");
 const { AppError, FORBIDDEN, NOT_FOUND } = require("../utils/errors");
 const { assertId, validationError, paged } = require("../utils/http");
 const { verifyPasswordAsync } = require("../utils/password");
+const { getStudentAge, MIN_AGE_WITHOUT_PARENT } = require("../utils/studentAge");
 const pii = require("../utils/pii");
 const otp = require("./parentOtpService");
 
@@ -199,8 +200,21 @@ async function finishRegistration(user, details, session) {
 }
 
 async function registerStudent(fields, body, password) {
-  const details = declaration(body.parent);
   const profile = { ...fields.studentProfile, ...studentDetails(body) };
+  if (body.parent == null) {
+    const age = getStudentAge(profile.dateOfBirth);
+    if (age === null) throw validationError("Nhập ngày sinh hợp lệ.");
+    if (age < MIN_AGE_WITHOUT_PARENT) {
+      throw new AppError(
+        "Học sinh chưa đủ 16 tuổi cần cung cấp thông tin phụ huynh.",
+        "STUDENT_PARENT_CONTACT_REQUIRED",
+        400,
+      );
+    }
+    return { user: await User.create({ ...fields, studentProfile: profile }) };
+  }
+
+  const details = declaration(body.parent);
   const topology = await connection.db.admin().command({ hello: 1 });
   if (topology.setName || topology.msg === "isdbgrid") {
     let result;

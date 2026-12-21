@@ -135,7 +135,9 @@ exports.register = async (req, res, next) => {
       if (role === "STUDENT") {
         const result = await parentPhoneLinks.registerStudent(fields, req.body, password);
         user = result.user;
-        parentInvitation = { id: String(result.link._id), status: result.link.status, phoneMasked: result.phoneMasked };
+        if (result.link) {
+          parentInvitation = { id: String(result.link._id), status: result.link.status, phoneMasked: result.phoneMasked };
+        }
       } else user = await User.create(fields);
     } catch (err) {
       // Two simultaneous registrations pass the check above: the unique index decides

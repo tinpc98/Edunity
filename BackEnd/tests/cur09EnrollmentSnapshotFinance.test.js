@@ -8,6 +8,7 @@ const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db"
 describe("CUR-09: Enrollment Snapshot Integration with Payment and Transaction", () => {
   let studentUser, teacherUser, adminUser;
   let category, subject, course;
+  const futureEnrollmentEnd = () => new Date(Date.now() + 86_400_000);
 
   beforeAll(async () => {
     process.env.NODE_ENV = "test";
@@ -30,7 +31,7 @@ describe("CUR-09: Enrollment Snapshot Integration with Payment and Transaction",
       passwordHash: "hash123",
       role: "STUDENT",
       status: "ACTIVE",
-      studentProfile: { fullName: "Student CUR-09" },
+      studentProfile: { fullName: "Student CUR-09", dateOfBirth: new Date("2000-01-01") },
     });
 
     teacherUser = await User.create({
@@ -85,6 +86,7 @@ describe("CUR-09: Enrollment Snapshot Integration with Payment and Transaction",
       capacity: 20,
       enrolledCount: 0,
       status: "OPEN",
+      enrollmentEnd: futureEnrollmentEnd(),
       price: toDec(500000),
       syllabusVersionId: fakeSyllabusId,
       syllabusVersionNumber: 1,
@@ -116,6 +118,7 @@ describe("CUR-09: Enrollment Snapshot Integration with Payment and Transaction",
       capacity: 20,
       enrolledCount: 0,
       status: "OPEN",
+      enrollmentEnd: futureEnrollmentEnd(),
       price: toDec(500000),
     });
 
@@ -152,6 +155,7 @@ describe("CUR-09: Enrollment Snapshot Integration with Payment and Transaction",
       capacity: 10,
       enrolledCount: 0,
       status: "OPEN",
+      enrollmentEnd: futureEnrollmentEnd(),
       price: toDec(300000),
     });
 

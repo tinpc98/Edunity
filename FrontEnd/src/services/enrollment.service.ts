@@ -8,16 +8,19 @@ import type {
   CancellationResolutionResult,
 } from "../types/enrollment";
 import { adaptEnrollment, adaptEnrollments } from "../api/enrollmentAdapters";
+import type { TuitionEnrollmentAccess } from "../types/enrollment";
 import { adaptClassAvailability } from "../api/classAdapters";
 
 export const enrollmentKeys = {
   all: ["enrollments"] as const,
   myList: (page = 1, limit = 20) => ["enrollments", "myList", page, limit] as const,
   detail: (id: string) => ["enrollments", "detail", id] as const,
+  tuitionAccess: (userId?: string) => ["enrollments", "tuitionAccess", userId] as const,
   availability: (classId: string) => ["classes", "availability", classId] as const,
 };
 
 export const enrollmentService = {
+  getTuitionAccess: () => apiClient<{ mode: TuitionEnrollmentAccess }>("/me/tuition-enrollment-access"),
   /**
    * Public: Get real class capacity, enrolledCount, remaining seats and open window.
    * GET /api/classes/:classId/availability

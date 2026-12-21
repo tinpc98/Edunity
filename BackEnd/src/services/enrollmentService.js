@@ -16,6 +16,7 @@ const {
 } = require("../utils/errors");
 const { releaseReservation } = require("./reservationService");
 const { notify, notifyTeacherOfEnrollment } = require("./notificationService");
+const { assertPaidEnrollmentAccess, studentCheckoutMode } = require("./tuitionEnrollmentPolicy");
 const {
   isEnrollmentClosed,
   isV4Class,
@@ -76,7 +77,10 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
       await releaseReservation(activeEnrollment._id, "EXPIRED");
       return await createEnrollment(studentId, classId, true, scheduleVersion);
     }
-    if (activeEnrollment.enrollmentStatus === "PENDING_PAYMENT" && activeEnrollment.holdExpiresAt > new Date()) return activeEnrollment;
+    if (activeEnrollment.enrollmentStatus === "PENDING_PAYMENT" && activeEnrollment.holdExpiresAt > new Date()) {
+      if (activeEnrollment.paymentSource !== "FREE") await assertPaidEnrollmentAccess(studentId);
+      return activeEnrollment;
+    }
     const err = DUPLICATE_ENROLLMENT();
     err.details = {
       existingEnrollmentId: activeEnrollment._id.toString(),
@@ -147,6 +151,7 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
         enrollmentStatus = "CONFIRMED";
         paymentSource = "FREE";
       } else {
+        await assertPaidEnrollmentAccess(studentId, session);
         holdExpiresAt = new Date(now.getTime() + V4_HOLD_MINUTES * 60 * 1000);
       }
 
@@ -228,7 +233,10 @@ const createEnrollment = async (studentId, classId, retried = false, scheduleVer
           return await createEnrollment(studentId, classId, true, scheduleVersion);
         }
       }
-      if (existing?.holdExpiresAt > new Date()) return existing;
+      if (existing?.holdExpiresAt > new Date()) {
+        if (existing.paymentSource !== "FREE") await assertPaidEnrollmentAccess(studentId);
+        return existing;
+      }
       if (existing) {
         const err = DUPLICATE_ENROLLMENT();
         err.details = {
@@ -295,8 +303,11 @@ const getMyEnrollments = async (studentId, page = 1, limit = 20, includeClass = 
     }
   }
 
+  const mode = items.some((item) => item.enrollmentStatus === "PENDING_PAYMENT" && item.paymentSource !== "FREE")
+    ? await studentCheckoutMode(studentId) : undefined;
   for (const item of items) {
     item.serverNow = now;
+    if (item.enrollmentStatus === "PENDING_PAYMENT" && item.paymentSource !== "FREE") item.tuitionCheckoutMode = mode;
     if (item.transferOutToEnrollmentId && item.transferOutToEnrollmentId.classId) {
       item.transferredToClass = {
         enrollmentId: item.transferOutToEnrollmentId._id.toString(),

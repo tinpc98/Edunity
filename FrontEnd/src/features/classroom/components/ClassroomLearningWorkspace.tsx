@@ -80,7 +80,7 @@ export default function ClassroomLearningWorkspace({
   return (
     <LayoutContextProvider>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-950">
-      <div className="flex shrink-0 items-center gap-1 border-b border-slate-800 bg-slate-900 px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-800 bg-slate-900 px-3 py-2">
         {tabs.map((tab) => (
           <Button
             key={tab.id}
@@ -93,8 +93,8 @@ export default function ClassroomLearningWorkspace({
           </Button>
         ))}
         {!teacherMode && activeAssessment && (
-          <Button size="small" type="primary" className="ml-auto bg-amber-600" onClick={() => setActiveTab("assessment")}>
-            Giáo viên thông báo kiểm tra: {activeAssessment.title}
+          <Button size="small" type="primary" className="ml-auto min-w-0 max-w-full bg-amber-600" onClick={() => setActiveTab("assessment")}>
+            <span className="truncate">Giáo viên thông báo kiểm tra: {activeAssessment.title}</span>
           </Button>
         )}
         {!teacherMode && attemptActive && <Tag color="red" className="ml-auto">Đang làm bài</Tag>}
@@ -108,7 +108,7 @@ export default function ClassroomLearningWorkspace({
         <div className="min-h-0 flex-1 overflow-hidden">{renderTeaching}</div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto bg-slate-950 p-3 lg:flex-row">
-          <main className="min-w-0 flex-1 overflow-auto rounded-2xl bg-white p-3 sm:p-4">
+          <main className="min-h-48 min-w-0 flex-1 overflow-auto rounded-2xl bg-white p-3 sm:p-4 lg:min-h-0">
             {teacherMode ? (
               <TeacherAssessmentWorkspace
                 classId={classId}

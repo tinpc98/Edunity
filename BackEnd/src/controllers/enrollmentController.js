@@ -9,6 +9,7 @@ const { assertLinkedChild, notifyLinkedParents } = require("../services/familyLi
 const { assertPermission } = require("../services/rolePermissionService");
 const Enrollment = require("../models/Enrollment");
 const { isObjectIdOrHexString } = require("mongoose");
+const { paidEnrollmentAccess, studentCheckoutMode } = require("../services/tuitionEnrollmentPolicy");
 
 const createEnrollment = async (req, res, next) => {
   try {
@@ -16,15 +17,17 @@ const createEnrollment = async (req, res, next) => {
     const classId = req.params.classId;
 
     const enrollment = await enrollmentService.createEnrollment(studentId, classId, false, req.body?.scheduleVersion);
+    let tuitionCheckoutMode;
     if (enrollment.enrollmentStatus === "PENDING_PAYMENT") {
-      await notifyLinkedParents(studentId, "Đăng ký lớp chờ thanh toán",
+      tuitionCheckoutMode = await paidEnrollmentAccess(studentId);
+      await notifyLinkedParents(studentId, tuitionCheckoutMode === "PARENT" ? "Yêu cầu xác nhận đăng ký lớp có phí" : "Đăng ký lớp chờ thanh toán",
         "Mở Thanh toán & Hoàn tiền để xem lớp và hoàn tất học phí trong thời gian giữ chỗ.",
         "FAMILY_TUITION_PAYMENT_REQUIRED", enrollment._id);
     }
     
     res.status(201).json({
       success: true,
-      data: serializeDecimal128(enrollment)
+      data: serializeDecimal128({ ...enrollment.toObject(), tuitionCheckoutMode })
     });
   } catch (err) {
     next(err);
@@ -72,9 +75,12 @@ const getEnrollmentById = async (req, res, next) => {
     const pendingScholarshipAmount = enrollment.enrollmentStatus === "PENDING_PAYMENT" && enrollment.paymentSource === "MIXED"
       ? (await getPendingScholarshipUsages(enrollment._id)).total : 0;
 
+    const tuitionCheckoutMode = enrollment.enrollmentStatus === "PENDING_PAYMENT" && enrollment.paymentSource !== "FREE"
+      ? await (req.user.role === "PARENT" ? studentCheckoutMode(studentId) : paidEnrollmentAccess(studentId))
+      : undefined;
     res.status(200).json({
       success: true,
-      data: serializeDecimal128({ ...enrollment.toObject(), pendingScholarshipAmount })
+      data: serializeDecimal128({ ...enrollment.toObject(), pendingScholarshipAmount, tuitionCheckoutMode })
     });
   } catch (err) {
     next(err);
@@ -179,6 +185,11 @@ const getAdminEnrollmentTransfers = async (req, res, next) => {
 };
 
 module.exports = {
+  getTuitionEnrollmentAccess: async (req, res, next) => {
+    try {
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: { mode: await paidEnrollmentAccess(req.user.id) } });
+    } catch (error) { next(error); }
+  },
   createEnrollment,
   getMyEnrollments,
   getEnrollmentById,

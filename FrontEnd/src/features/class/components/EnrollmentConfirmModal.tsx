@@ -73,6 +73,12 @@ export default function EnrollmentConfirmModal({ item, open, onClose }: Enrollme
         return;
       }
 
+      if (newEnrollment.tuitionCheckoutMode && newEnrollment.tuitionCheckoutMode !== "SELF") {
+        onClose();
+        navigate(`/checkout/${newEnrollment.id}`);
+        return;
+      }
+
       // If user chose scholarship
       if (paymentChoice === "SCHOLARSHIP" && selectedScholarship) {
         const payRes = await scholarshipService.payWithScholarship(

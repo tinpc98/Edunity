@@ -1,7 +1,7 @@
 const request = require("supertest");
 const jwt = require("jsonwebtoken");
 const app = require("../src/app");
-const { Class, Enrollment, Payment, Session, SessionAttendance, SessionPresenceInterval, User } = require("../src/models");
+const { Class, Course, Enrollment, Payment, Session, SessionAttendance, SessionPresenceInterval, User } = require("../src/models");
 const { connectDB, disconnectDB, clearDB, syncIndexes } = require("./helpers/db");
 const { seedActorsAndCatalog } = require("./helpers/financialFixtures");
 const { runSessionLifecycleJob } = require("../src/jobs/sessionLifecycleJob");
@@ -200,4 +200,40 @@ test("the lifecycle job closes an overdue started demo so an administrator can p
   const next = (await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(201)).body.data;
   expect(next.id).not.toBe(lesson.id);
   expect(await Class.findById(setup.classId).lean()).toMatchObject({ status: "DRAFT" });
+});
+
+test("changing the demo course carries forward the roster and keeps completed sessions accessible", async () => {
+  const { admin, teacher, student, course, subject, category } = await seedActorsAndCatalog();
+  await User.updateOne({ _id: teacher._id }, { $set: { "teacherProfile.verificationStatus": "VERIFIED" } });
+  const nextCourse = await Course.create({ title: "Toán 10", slug: "fixture-toan-10", status: "ACTIVE", gradeLevel: "GRADE_10",
+    subjectId: subject._id, subjectName: subject.name, categoryId: category._id, categoryName: category.name, createdBy: admin._id });
+  const options = { controllerIds: [teacher.id], durationMinutes: 60 };
+  const setup = (await use(admin, "put", "/admin/demo-mode", { ...options, courseId: course.id }).expect(200)).body.data;
+  await Class.collection.createIndex({ isDemo: 1 }, { unique: true, partialFilterExpression: { isDemo: true } });
+  await Class.updateOne({ _id: setup.classId }, { $unset: { demoArchived: 1 } });
+  await Enrollment.create({ classId: setup.classId, courseId: course._id, teacherId: teacher._id,
+    studentId: student._id, paymentSource: "FREE", enrollmentStatus: "CONFIRMED" });
+  const old = (await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(201)).body.data;
+  await use(admin, "put", "/admin/demo-mode", { ...options, courseId: nextCourse.id }).expect(409);
+  await Session.updateOne({ _id: old.id }, { $set: { status: "COMPLETED", roomState: "ENDED", lifecycleState: "COMPLETED", meetingRoomId: `room_${old.id}` } });
+  jest.spyOn(video, "listRoomParticipants").mockResolvedValue([]).mockResolvedValueOnce([{ identity: student.id }]);
+  await use(admin, "put", "/admin/demo-mode", { ...options, courseId: nextCourse.id }).expect(409);
+
+  const change = await use(admin, "put", "/admin/demo-mode", { ...options, courseId: nextCourse.id })
+    .expect((response) => { if (response.status !== 200) throw new Error(response.body.message); });
+  const switched = change.body.data;
+  expect(switched).toMatchObject({ courseId: nextCourse.id, courseTitle: "Toán 10", state: "READY", session: null });
+  expect(switched.classId).not.toBe(setup.classId);
+  expect((await Class.findById(setup.classId)).courseId.toString()).toBe(course.id);
+  expect(await Enrollment.countDocuments({ studentId: student.id, enrollmentStatus: "CONFIRMED" })).toBe(2);
+  expect(await Enrollment.exists({ studentId: student.id, classId: switched.classId, courseId: nextCourse.id, paymentSource: "FREE" })).toBeTruthy();
+  expect(await Payment.countDocuments()).toBe(0);
+  await use(admin, "get", `/admin/demo-mode/sessions/${old.id}/participants`).expect(200);
+  await use(student, "get", `/sessions/${old.id}/live-status`).expect(200);
+  const next = (await use(admin, "post", "/admin/demo-mode/prepare", { teacherId: teacher.id }).expect(201)).body.data;
+  expect((await Session.findById(next.id)).classId.toString()).toBe(switched.classId);
+  expect((await use(admin, "get", "/admin/demo-mode/sessions").expect(200)).body.data.items.map(({ id }) => id))
+    .toEqual([next.id, old.id]);
+  await use(admin, "put", "/admin/demo-mode", { ...options, courseId: nextCourse.id }).expect(200);
+  expect(await Class.countDocuments({ isDemo: true })).toBe(2);
 });

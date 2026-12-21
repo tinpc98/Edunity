@@ -1,16 +1,15 @@
 const { randomUUID } = require("node:crypto");
 const { connection, isObjectIdOrHexString } = require("mongoose");
-const { Class, Course, DemoConfiguration, Session, SessionAttendance, User } = require("../models");
+const { Class, Course, DemoConfiguration, Enrollment, Session, SessionAttendance, User } = require("../models");
 const { AppError, FORBIDDEN } = require("../utils/errors");
 const { paged, validationError } = require("../utils/http");
 const { isDemoModeEnabled } = require("../config/env");
 const locks = require("../jobs/jobLock");
 const video = require("./videoProvider");
 const { getVerifiedTeacher } = require("./teacherClassService");
-const { DEMO_ID, hasController, isLive, assertEnabled, assertDemoSession, studentEligible } = require("./demoAccess");
+const { DEMO_ID, hasController, isLive, isFinished, assertEnabled, assertDemoSession, studentEligible } = require("./demoAccess");
 
 const conflict = (message) => new AppError(message, "DEMO_CONFLICT", 409);
-const finished = (lesson) => lesson && (["COMPLETED", "CANCELLED"].includes(lesson.status) || lesson.roomState === "ENDED");
 const abandoned = (config, lesson) => lesson?.status === "WAITING" && !hasController(config, lesson.teacherId);
 
 async function exclusive(work) {
@@ -44,12 +43,13 @@ async function status(user) {
   return {
     enabled: true, configured: true,
     classId: cls._id, className: cls.className, durationMinutes: config.durationMinutes,
-    state: finished(session) ? "COMPLETED" : isLive(session) ? "LIVE" : "READY",
-    canPrepare: !session || finished(session) || abandoned(config, session),
+    state: isFinished(session) ? "COMPLETED" : isLive(session) ? "LIVE" : "READY",
+    canPrepare: !session || isFinished(session) || abandoned(config, session),
     canControl: user.role === "TEACHER" && Boolean(hasController(config, user.id)),
     canJoin,
     session: displaySession(session),
-    ...(user.role === "ADMIN" && { courseId: cls.courseId, controllerIds: config.controllerIds }),
+    ...(user.role === "ADMIN" && { courseId: cls.courseId, courseTitle: cls.courseTitle,
+      controllerIds: config.controllerIds, canChangeCourse: !session || isFinished(session) }),
   };
 }
 
@@ -61,32 +61,53 @@ async function configure(user, body) {
   assertEnabled();
   const { controllerIds, courseId, durationMinutes } = body;
   if (!Array.isArray(controllerIds) || controllerIds.some((id) => !isObjectIdOrHexString(id)) ||
-    !Number.isInteger(durationMinutes) || durationMinutes < 15 || durationMinutes > 180) {
+    (courseId && !isObjectIdOrHexString(courseId)) || !Number.isInteger(durationMinutes) || durationMinutes < 15 || durationMinutes > 180) {
     throw validationError("Chọn giáo viên điều khiển và thời lượng từ 15 đến 180 phút.");
   }
   const ids = [...new Set(controllerIds.map(String))];
   for (const id of ids) await getVerifiedTeacher(id);
   return exclusive(async (lease) => {
     const existing = await getConfig();
-    if (existing && courseId && String((await Class.findById(existing.classId).select("courseId")).courseId) !== String(courseId)) {
-      throw conflict("Khóa học của lớp demo đã được thiết lập.");
+    const currentClass = existing && await Class.findOne({ _id: existing.classId, isDemo: true, isDeleted: { $ne: true } }).lean();
+    if (existing && !currentClass) throw conflict("Không tìm thấy lớp demo hiện tại.");
+    const switchingCourse = Boolean(currentClass && courseId && String(currentClass.courseId) !== String(courseId));
+    if (switchingCourse) {
+      const current = await getCurrent(existing);
+      if (current && !isFinished(current)) throw conflict("Cần kết thúc buổi demo hiện tại trước khi đổi khóa học.");
+      await requireReplaceableRoom(existing, current);
+      await Class.initializeDemoCourseSwitch();
     }
     await connection.transaction(async (dbSession) => {
       await requireLease(lease, dbSession);
-      if (existing) {
+      if (existing && !switchingCourse) {
         await DemoConfiguration.updateOne({ _id: DEMO_ID }, { $set: { controllerIds: ids, durationMinutes } }, { session: dbSession });
         return;
       }
-      if (!ids.length || !isObjectIdOrHexString(courseId)) throw validationError("Chọn khóa học và ít nhất một giáo viên để tạo lớp demo.");
+      if (!ids.length || !courseId) throw validationError("Chọn khóa học và ít nhất một giáo viên cho lớp demo.");
       const course = await Course.findOne({ _id: courseId, ...courseFilter }).session(dbSession).lean();
       if (!course) throw validationError("Khóa học demo phải đang hoạt động.");
-      const teacher = await User.findById(ids[0]).session(dbSession).lean();
+      const oldTeacherId = String(currentClass?.teacherId);
+      const teacher = await User.findById(ids.includes(oldTeacherId) ? oldTeacherId : ids[0]).session(dbSession).lean();
+      const roster = switchingCourse ? await Enrollment.find({ classId: currentClass._id, enrollmentStatus: "CONFIRMED" })
+        .select("studentId").session(dbSession).lean() : [];
+      if (switchingCourse) await Class.updateOne({ _id: currentClass._id, isDemo: true }, { $set: { demoArchived: true } }, { session: dbSession });
       const [cls] = await Class.create([{
         courseId, courseTitle: course.title, subjectId: course.subjectId, categoryId: course.categoryId,
         gradeLevel: course.gradeLevel, level: course.level, teacherId: teacher._id, teacherName: teacher.teacherProfile.fullName,
-        className: "Lớp học trải nghiệm Edunity", classType: "FREE", price: 0, capacity: 100, status: "DRAFT", isDemo: true,
+        className: switchingCourse ? `Lớp học trải nghiệm Edunity – ${course.title}` : "Lớp học trải nghiệm Edunity",
+        classType: "FREE", price: 0, capacity: Math.max(100, roster.length), enrolledCount: roster.length, status: "DRAFT", isDemo: true, demoArchived: false,
       }], { session: dbSession });
-      await DemoConfiguration.create([{ _id: DEMO_ID, classId: cls._id, controllerIds: ids, durationMinutes }], { session: dbSession });
+      if (!switchingCourse) {
+        await DemoConfiguration.create([{ _id: DEMO_ID, classId: cls._id, controllerIds: ids, durationMinutes }], { session: dbSession });
+        return;
+      }
+      if (roster.length) await Enrollment.insertMany(roster.map(({ studentId }) => ({
+        classId: cls._id, studentId, courseId, teacherId: teacher._id, paymentSource: "FREE", enrollmentStatus: "CONFIRMED",
+      })), { session: dbSession });
+      await DemoConfiguration.updateOne({ _id: DEMO_ID }, {
+        $set: { classId: cls._id, sessionId: null, controllerIds: ids, durationMinutes },
+        $addToSet: { previousClassIds: currentClass._id },
+      }, { session: dbSession });
     });
     return status(user);
   });
@@ -117,7 +138,7 @@ async function createNext(config, teacherId, lease, previous) {
 
 async function requireReplaceableRoom(config, current) {
   if (!current) return;
-  if (!finished(current) && !abandoned(config, current)) throw conflict("Buổi demo hiện tại chưa kết thúc.");
+  if (!isFinished(current) && !abandoned(config, current)) throw conflict("Buổi demo hiện tại chưa kết thúc.");
   await assertDemoSession(current);
   if (!current.meetingRoomId) return;
   const participants = await video.listRoomParticipants(current.meetingRoomId);
@@ -132,7 +153,7 @@ async function reserve(teacherId) {
     await getVerifiedTeacher(teacherId);
     if (video.getProviderName() !== "LIVEKIT") throw new AppError("Cần cấu hình LiveKit cho lớp demo.", "VIDEO_PROVIDER_UNAVAILABLE", 503);
     const current = await getCurrent(config);
-    if (current && !finished(current) && !abandoned(config, current)) {
+    if (current && !isFinished(current) && !abandoned(config, current)) {
       await assertDemoSession(current);
       if (String(current.teacherId) !== String(teacherId)) throw conflict("Buổi demo đang thuộc một giáo viên khác.");
       return displaySession(current);
@@ -159,7 +180,7 @@ async function history(paging) {
   assertEnabled();
   const config = await getConfig();
   if (!config) return paged([], 0, paging);
-  const filter = { classId: config.classId, isDemo: true };
+  const filter = { classId: { $in: [config.classId, ...(config.previousClassIds ?? [])] }, isDemo: true };
   const [items, total] = await Promise.all([
     Session.find(filter).sort({ _id: -1 }).skip(paging.skip).limit(paging.pageSize).lean(), Session.countDocuments(filter),
   ]);

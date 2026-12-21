@@ -50,6 +50,7 @@ const classSchema = new Schema(
   {
     courseId: { type: Schema.Types.ObjectId, ref: "Course", required: true },
     isDemo: { type: Boolean, default: false },
+    demoArchived: Boolean,
     courseTitle: { type: String, required: true }, // denormalized
     teacherId: { type: Schema.Types.ObjectId, ref: "User", required: true }, // = createdBy, không cần field riêng
     teacherName: { type: String, required: true }, // denormalized
@@ -157,7 +158,19 @@ classSchema.plugin(reviewablePlugin); // Admin duyệt Class ở trạng thái P
 classSchema.plugin(softDeletePlugin);
 
 classSchema.index({ courseId: 1 });
-classSchema.index({ isDemo: 1 }, { unique: true, partialFilterExpression: { isDemo: true } });
+const demoIndexKeys = { isDemo: 1, demoArchived: 1 };
+const demoIndexOptions = { name: "active_demo_class_unique", unique: true,
+  partialFilterExpression: { isDemo: true, demoArchived: false } };
+classSchema.index(demoIndexKeys, demoIndexOptions);
+
+classSchema.statics.initializeDemoCourseSwitch = async function () {
+  const indexes = await this.collection.indexes();
+  const legacy = indexes.find((index) => index.name === "isDemo_1" && index.unique === true &&
+    index.key.isDemo === 1 && index.partialFilterExpression?.isDemo === true);
+  await this.collection.createIndex(demoIndexKeys, demoIndexOptions);
+  await this.updateMany({ isDemo: true, demoArchived: { $exists: false } }, { $set: { demoArchived: false } });
+  if (legacy) await this.collection.dropIndex(legacy.name);
+};
 classSchema.index({ teacherId: 1, status: 1 });
 classSchema.index({ status: 1, enrollmentEnd: 1 });
 classSchema.index({ categoryId: 1, subjectId: 1, gradeLevel: 1, classType: 1, status: 1 });

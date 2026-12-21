@@ -23,6 +23,7 @@ import { useAuthStore } from "../../stores/auth.store";
 import { ROUTES } from "../../routes/routePaths";
 import type { StudentRegisterPayload } from "../../types/auth";
 import { getAuthErrorMessage } from "../../utils/apiErrorMap";
+import { getVietnamDateKey } from "../../utils/vietnamCampaignTime";
 import { getRoleHome } from "./authRedirect";
 import {
   parentPhoneApi,
@@ -38,7 +39,14 @@ interface RegisterFormValues {
   confirmPassword: string;
   agreement: boolean;
   dateOfBirth: string;
-  parent: ParentDeclaration;
+  parent?: ParentDeclaration;
+}
+
+function canRegisterWithoutParent(dateOfBirth?: string) {
+  if (!dateOfBirth || !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) return false;
+  const today = getVietnamDateKey(new Date());
+  const sixteenthBirthday = `${Number(dateOfBirth.slice(0, 4)) + 16}${dateOfBirth.slice(4)}`;
+  return today !== null && today >= sixteenthBirthday;
 }
 
 const benefits = [
@@ -50,6 +58,8 @@ const benefits = [
 export default function RegisterPage() {
   const [form] = Form.useForm<RegisterFormValues>();
   const [step, setStep] = useState(1);
+  const dateOfBirth = Form.useWatch("dateOfBirth", { form, preserve: true });
+  const needsParentStep = step === 2 || !canRegisterWithoutParent(dateOfBirth);
   const [emailError, setEmailError] = useState<string | undefined>(undefined);
   const studentDraft = useRef<RegisterFormValues | undefined>(undefined);
   const { notification: notificationApi } = AntdApp.useApp();
@@ -75,9 +85,12 @@ export default function RegisterPage() {
     },
     onError: (error: unknown) => {
       const message = getAuthErrorMessage(error);
-      if ((error as { code?: string })?.code === "DUPLICATE_EMAIL") {
+      const code = (error as { code?: string })?.code;
+      if (code === "DUPLICATE_EMAIL") {
         setStep(1);
         setEmailError("Email này đã được sử dụng.");
+      } else if (code === "STUDENT_PARENT_CONTACT_REQUIRED") {
+        setStep(2);
       }
       notificationApi.error({
         title: "Đăng ký thất bại",
@@ -89,7 +102,8 @@ export default function RegisterPage() {
   const resend = useMutation({
     mutationFn: (id: string) => parentPhoneApi.resend(id),
   });
-  const invitationId = registerMutation.data?.parentInvitation?.id;
+  const invitation = registerMutation.data?.parentInvitation;
+  const invitationId = invitation?.id;
   const deliveryStatus = useQuery({
     queryKey: ["registration-phone-invitation", invitationId],
     queryFn: async () =>
@@ -109,8 +123,10 @@ export default function RegisterPage() {
   const handleSubmit = (values: RegisterFormValues) => {
     if (step === 1) {
       studentDraft.current = values;
-      setStep(2);
-      return;
+      if (!canRegisterWithoutParent(values.dateOfBirth)) {
+        setStep(2);
+        return;
+      }
     }
     const student = studentDraft.current ?? form.getFieldsValue(true);
     if (!student?.fullName || !student.email || !student.password || !student.dateOfBirth) {
@@ -126,7 +142,7 @@ export default function RegisterPage() {
       email: student.email.trim(),
       password: student.password,
       dateOfBirth: student.dateOfBirth,
-      parent: values.parent,
+      ...(step === 2 && { parent: values.parent }),
       role: "STUDENT",
     });
   };
@@ -170,20 +186,18 @@ export default function RegisterPage() {
                 <h2 className="text-2xl font-bold text-teal-900">
                   Đăng ký tài khoản thành công
                 </h2>
-                <p>
-                  Edunity đã ghi nhận số điện thoại phụ huynh{" "}
-                  {
-                    registerMutation.data.parentInvitation?.phoneMasked
-                  }
-                  .
-                </p>
-                <Tag color="gold">Chờ phụ huynh xác nhận</Tag>
-                {["SENT", "DELIVERED"].includes(deliveryStatus.data || "") && (
-                  <p>Đã gửi lời mời liên kết đến phụ huynh.</p>
+                {invitation && (
+                  <>
+                    <p>Edunity đã ghi nhận số điện thoại phụ huynh {invitation.phoneMasked}.</p>
+                    <Tag color="gold">Chờ phụ huynh xác nhận</Tag>
+                    {["SENT", "DELIVERED"].includes(deliveryStatus.data || "") && (
+                      <p>Đã gửi lời mời liên kết đến phụ huynh.</p>
+                    )}
+                    <p className="text-sm text-slate-600">
+                      Bạn có thể sử dụng Edunity trong khi chờ phụ huynh xác nhận.
+                    </p>
+                  </>
                 )}
-                <p className="text-sm text-slate-600">
-                  Bạn có thể sử dụng Edunity trong khi chờ phụ huynh xác nhận.
-                </p>
                 <Button
                   type="primary"
                   size="large"
@@ -194,42 +208,32 @@ export default function RegisterPage() {
                 >
                   Tiếp tục sử dụng Edunity
                 </Button>
-                {registerMutation.data.parentInvitation && (
-                    <>
-                      <Button
-                        size="large"
-                        block
-                        loading={resend.isPending}
-                        onClick={() =>
-                          resend.mutate(
-                            registerMutation.data!.parentInvitation!.id,
-                          )
-                        }
-                      >
-                        Gửi lại lời mời
-                      </Button>
-                      <ParentPhoneError error={resend.error} />
-                      {resend.isSuccess && (
-                        <Alert
-                          type="success"
-                          title="Đã xếp hàng gửi lại lời mời."
-                        />
-                      )}
-                      <Link
-                        className="inline-block text-teal-700"
-                        to={ROUTES.STUDENT.FAMILY}
-                      >
-                        Kiểm tra số điện thoại
-                      </Link>
-                    </>
-                  )}
+                {invitation && (
+                  <>
+                    <Button
+                      size="large"
+                      block
+                      loading={resend.isPending}
+                      onClick={() => resend.mutate(invitation.id)}
+                    >
+                      Gửi lại lời mời
+                    </Button>
+                    <ParentPhoneError error={resend.error} />
+                    {resend.isSuccess && (
+                      <Alert type="success" title="Đã xếp hàng gửi lại lời mời." />
+                    )}
+                    <Link className="inline-block text-teal-700" to={ROUTES.STUDENT.FAMILY}>
+                      Kiểm tra số điện thoại
+                    </Link>
+                  </>
+                )}
               </div>
             ) : (
               <>
                 <div className="mb-7">
-                  <p className="text-sm font-semibold text-teal-700">
-                    Bước {step}/2
-                  </p>
+                  {dateOfBirth && needsParentStep && (
+                    <p className="text-sm font-semibold text-teal-700">Bước {step}/2</p>
+                  )}
                   <h2 className="text-2xl font-extrabold tracking-tight text-[#163B40]">
                     {step === 1 ? "Thông tin học sinh" : "Thông tin phụ huynh"}
                   </h2>
@@ -276,10 +280,22 @@ export default function RegisterPage() {
                       <Form.Item
                         label="Ngày sinh"
                         name="dateOfBirth"
+                        extra="Học sinh từ đủ 16 tuổi có thể tạo tài khoản mà không cần nhập thông tin phụ huynh."
                         rules={[
                           {
                             required: true,
                             message: "Vui lòng nhập ngày sinh.",
+                          },
+                          {
+                            validator: (_, value?: string) => {
+                              if (!value) return Promise.resolve();
+                              const date = new Date(`${value}T00:00:00Z`);
+                              if (date.getUTCFullYear() >= 1900 && date.getTime() < Date.now() &&
+                                  date.toISOString().slice(0, 10) === value) {
+                                return Promise.resolve();
+                              }
+                              return Promise.reject(new Error("Vui lòng nhập ngày sinh hợp lệ."));
+                            },
                           },
                         ]}
                       >
@@ -454,7 +470,7 @@ export default function RegisterPage() {
                     size="large"
                     className="h-12 rounded-lg bg-[#0D9488] font-bold"
                   >
-                    {step === 1 ? "Tiếp tục" : "Đăng ký tài khoản"}
+                    {step === 1 && needsParentStep ? "Tiếp tục" : "Đăng ký tài khoản"}
                   </Button>
                   {step === 2 && (
                     <Button

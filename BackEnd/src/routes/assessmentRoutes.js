@@ -29,6 +29,7 @@ router.get("/teacher/classes/:classId/assessments", ...teacherOnly, ctrl.listCla
 router.post("/teacher/classes/:classId/assessments", ...teacherOnly, ctrl.createAssessment);
 router.get("/teacher/assessments/:assessmentId", ...teacherOnly, ctrl.getAssessmentDetail);
 router.patch("/teacher/assessments/:assessmentId", ...teacherOnly, ctrl.updateAssessment);
+router.put("/teacher/assessments/:assessmentId/question-scoring", ...teacherOnly, ctrl.setQuestionScoring);
 router.delete("/teacher/assessments/:assessmentId", ...teacherOnly, ctrl.deleteAssessment);
 router.post("/teacher/assessments/:assessmentId/questions", ...teacherOnly, ctrl.addQuestion);
 router.patch("/teacher/assessments/:assessmentId/questions/:questionId", ...teacherOnly, ctrl.updateQuestion);

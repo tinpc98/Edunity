@@ -365,15 +365,31 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
       });
     expect(create.status).toBe(201);
     const assessmentId = create.body.data.id;
-    expect(create.body.data.isDemo).toBe(true);
+    expect(create.body.data).toMatchObject({ isDemo: true, autoDistributePoints: true });
     const question = await request(app)
       .post(`/api/teacher/assessments/${assessmentId}/questions`)
       .set(auth(f.teacher))
       .send({ questionType: "SINGLE_CHOICE", prompt: "2 + 2 = ?", points: 10,
         options: [{ key: "A", text: "4" }, { key: "B", text: "5" }], correctAnswerKey: "A" });
     expect(question.status).toBe(201);
+    for (const number of [2, 3]) {
+      await request(app).post(`/api/teacher/assessments/${assessmentId}/questions`)
+        .set(auth(f.teacher)).send({ questionType: "TRUE_FALSE", prompt: `Câu ${number} của đề thử`, points: 1,
+          correctAnswerKey: "TRUE" }).expect(201);
+    }
+    const detailPath = `/api/teacher/assessments/${assessmentId}`;
+    const exactScores = (await request(app).get(detailPath).set(auth(f.teacher)).expect(200)).body.data;
+    expect(exactScores.totalPoints).toBe(10);
+    expect(exactScores.questions.map((item) => item.points)).toEqual([3.34, 3.33, 3.33]);
+    const scoringPath = `${detailPath}/question-scoring`;
+    await request(app).put(scoringPath).set(auth(f.teacher)).send({ autoDistributePoints: false }).expect(200);
+    await request(app).patch(`${detailPath}/questions/${question.body.data.id}`).set(auth(f.teacher)).send({ points: 2 }).expect(200);
+    const manualScores = (await request(app).get(detailPath).set(auth(f.teacher)).expect(200)).body.data;
+    expect(manualScores.totalPoints).toBe(8.66);
+    await request(app).put(scoringPath).set(auth(f.teacher)).send({ autoDistributePoints: true }).expect(200);
     await request(app).post(`/api/teacher/assessments/${assessmentId}/publish`)
       .set(auth(f.teacher)).send({ action: "PUBLISH" }).expect(200);
+    await request(app).put(scoringPath).set(auth(f.teacher)).send({ autoDistributePoints: false }).expect(409);
 
     const studentList = await request(app)
       .get(`/api/student/assessments?classId=${f.cls._id}&sessionId=${f.session._id}`)
@@ -401,7 +417,7 @@ describe("Prompt 07 — Online Assessments, Auto-Grading, Manual Essay Grading, 
       .get(`/api/sessions/${f.session._id}/classroom-assessment`).set(auth(f.teacher)).expect(200);
     expect(monitor.body.data.roster).toHaveLength(2);
     const inProgress = monitor.body.data.roster.find((row) => row.student.id === String(f.student._id));
-    expect(inProgress).toMatchObject({ status: "IN_PROGRESS", answeredCount: 1, questionCount: 1 });
+    expect(inProgress).toMatchObject({ status: "IN_PROGRESS", answeredCount: 1, questionCount: 3 });
     expect(inProgress.answers).toBeUndefined();
   });
   test("quick bank import excludes questions already in the draft and redistributes exact 10 points after count changes", async () => {

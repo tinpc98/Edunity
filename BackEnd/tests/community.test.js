@@ -690,7 +690,8 @@ describe("Video provider", () => {
       startDatetime: new Date(Date.now() - 60000),
       endDatetime: new Date(Date.now() + 3600000),
     });
-    await request(app).post(`/api/classes/${cls._id}/enrollments`).set(as(student));
+    await Class.updateOne({ _id: cls._id }, { $set: { enrollmentEnd: new Date(Date.now() + 3600000) } });
+    await request(app).post(`/api/classes/${cls._id}/enrollments`).set(as(student)).expect(201);
 
     const host = await request(app).post(`/api/sessions/${session._id}/join`).set(as(teacher));
     expect(host.body.data).toMatchObject({ provider: "LIVEKIT", serverUrl: "wss://edunity.livekit.invalid", role: "HOST" });

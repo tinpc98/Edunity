@@ -4,6 +4,7 @@ import { App } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LiveKitRoom, VideoConference, useRoomContext } from "@livekit/components-react";
 import "@livekit/components-styles";
+import "../../src/styles/globals.css";
 import ClassroomLearningWorkspace from "../../src/features/classroom/components/ClassroomLearningWorkspace";
 import type { ClassroomRole } from "../../src/types/session";
 
@@ -17,7 +18,7 @@ export function RoomInstanceMarker() {
     id = `room-${nextRoomId++}`;
     roomIds.set(room, id);
   }
-  return <output data-testid="room-instance">{id}</output>;
+  return <output className="sr-only" data-testid="room-instance">{id}</output>;
 }
 
 export function RegressionHarness() {
@@ -30,8 +31,8 @@ export function RegressionHarness() {
   return (
     <QueryClientProvider client={queryClient}>
       <App>
-        <LiveKitRoom serverUrl="ws://127.0.0.1:7880" token="layout-context-test" connect={false}>
-          <div className="h-screen w-screen bg-slate-950">
+        <LiveKitRoom serverUrl="ws://127.0.0.1:7880" token="layout-context-test" connect={false} data-lk-theme="default">
+          <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950">
             <RoomInstanceMarker />
             <ClassroomLearningWorkspace
               sessionId="session-e2e"

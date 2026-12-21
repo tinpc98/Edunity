@@ -13,6 +13,7 @@ import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
 import { useAuthStore } from "../../../stores/auth.store";
 import { enrollmentService, enrollmentKeys } from "../../../services/enrollment.service";
 import { useEnrollmentBlock } from "../hooks/useEnrollmentBlock";
+import { tuitionEnrollmentAction, useTuitionEnrollmentAccess } from "../hooks/useTuitionEnrollmentAccess";
 import { classKeys } from "../../../services/class.service";
 import { scholarshipService, scholarshipKeys } from "../../../services/scholarship.service";
 import { useHoldCountdown } from "../../../hooks/useHoldCountdown";
@@ -52,6 +53,10 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
 
   // 2. Query student's active enrollments if authenticated as STUDENT
   const isStudent = isAuthenticated && user?.role === "STUDENT";
+  const isFree = item.classType === "FREE";
+  const tuitionAccess = useTuitionEnrollmentAccess(isStudent ? user?.userId : undefined, !isFree);
+  const tuitionMode = tuitionAccess.data?.mode;
+  const requiredAction = isFree ? null : tuitionEnrollmentAction(tuitionMode, item.id);
   const { data: enrollmentsData } = useQuery({
     queryKey: enrollmentKeys.myList(1, 100),
     queryFn: () => enrollmentService.getMyEnrollments(1, 100, "class"),
@@ -96,7 +101,6 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
     },
   });
 
-  const isFree = item.classType === "FREE";
   const scheduleLines = formatScheduleEntries(item.schedule);
   const capacity = availability ? availability.capacity : item.capacity;
   const enrolledCount = availability ? availability.enrolledCount : item.enrolledCount;
@@ -162,7 +166,7 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
 
     // PAID class -> the same as the class cards: scholarship choice when one is usable, else reserve + checkout page
     const heldEnrollmentId = activeEnrollment && !holdExpired ? activeEnrollment.id : null;
-    if (!heldEnrollmentId && (myScholarships === undefined || hasUsableScholarship)) {
+    if (!heldEnrollmentId && tuitionMode !== "PARENT" && (myScholarships === undefined || hasUsableScholarship)) {
       setScholarshipChoiceOpen(true);
       return;
     }
@@ -215,6 +219,11 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
     // 2. Role check -> must be STUDENT
     if (user.role !== "STUDENT") {
       message.error("Chỉ tài khoản học viên mới có thể đăng ký lớp học.");
+      return;
+    }
+
+    if (requiredAction) {
+      navigate(requiredAction.to);
       return;
     }
 
@@ -299,7 +308,9 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
           description={
             <div className="space-y-2 mt-1">
               <p className="text-xs text-amber-900">
-                Chỗ ngồi của bạn đang được hệ thống giữ tạm thời. Vui lòng hoàn tất thanh toán trước khi hết hạn.
+                {activeEnrollment.tuitionCheckoutMode === "PARENT"
+                  ? "Phụ huynh đã liên kết có thể xác nhận và thanh toán trong thời gian giữ chỗ."
+                  : "Vui lòng hoàn tất thanh toán trước khi hết thời gian giữ chỗ."}
               </p>
               <div className="flex items-center justify-between pt-1 text-xs">
                 <Link
@@ -360,7 +371,7 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
             onClick={executeRegistration}
             className="font-bold text-sm h-12 rounded-xl w-full bg-[#0D9488] hover:bg-[#0B746C] border-none shadow-xs"
           >
-            Tiếp tục thanh toán
+            {activeEnrollment.tuitionCheckoutMode === "PARENT" ? "Xem yêu cầu" : "Tiếp tục thanh toán"}
           </Button>
         </div>
       ) : isAuthenticated && user?.role !== "STUDENT" ? (
@@ -401,11 +412,12 @@ export default function ClassRegistrationCard({ item, sessionCount }: ClassRegis
         <Button
           type="primary"
           size="large"
-          loading={isRegistering}
+          loading={isRegistering || (isStudent && !isFree && tuitionAccess.isPending)}
           onClick={handleInitiateRegistration}
           className="font-bold text-sm h-12 rounded-xl w-full border-none shadow-xs bg-[#0D9488] hover:bg-[#0B746C]"
         >
-          {isFree ? "Đăng ký học ngay (Miễn phí)" : isExpiredState ? "Đăng ký lại" : "Đăng ký ngay"}
+          {requiredAction?.label ?? (isFree ? "Đăng ký học ngay (Miễn phí)" : tuitionMode === "PARENT" ? "Gửi yêu cầu đăng ký"
+            : isExpiredState ? "Đăng ký lại" : "Đăng ký ngay")}
         </Button>
       )}
 

@@ -4,6 +4,10 @@ const scholarships = require("../services/scholarshipService");
 const paperDossiers = require("../services/paperDossierService");
 const scholarshipPayments = require("../services/scholarshipPaymentService");
 const { handle, parsePaging } = require("../utils/http");
+const { isObjectIdOrHexString } = require("mongoose");
+const { ENROLLMENT_NOT_FOUND } = require("../utils/errors");
+const Enrollment = require("../models/Enrollment");
+const { assertPermission } = require("../services/rolePermissionService");
 
 const body = (req) => req.body || {};
 
@@ -81,9 +85,17 @@ exports.getMyApplicationPaperReceipts = handle((req) =>
 );
 exports.getMyScholarships = handle((req) => scholarships.getMyScholarships(req.user.id));
 exports.setPublicConsent = handle((req) => scholarships.setPublicConsent(req.user.id, req.params.id, body(req)));
-exports.payWithScholarship = handle((req) =>
-  scholarshipPayments.payWithScholarship(req.user.id, req.params.id, body(req).scholarshipId)
-);
+exports.payWithScholarship = handle(async (req) => {
+  let studentId = req.user.id;
+  if (req.user.role === "PARENT") {
+    await assertPermission("parent.payment", req.user.role);
+    if (!isObjectIdOrHexString(req.params.id)) throw ENROLLMENT_NOT_FOUND();
+    const enrollment = await Enrollment.findById(req.params.id).select("studentId").lean();
+    if (!enrollment) throw ENROLLMENT_NOT_FOUND();
+    studentId = enrollment.studentId;
+  }
+  return scholarshipPayments.payWithScholarship(studentId, req.params.id, body(req).scholarshipId, req.user.id);
+});
 
 // Scholarship applications — Admin
 exports.adminListApplications = handle((req) => scholarships.adminListApplications(req.query, parsePaging(req.query)));

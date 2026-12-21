@@ -101,7 +101,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
       passwordHash: "hash",
       role: "STUDENT",
       status: "ACTIVE",
-      studentProfile: { fullName: "Lê Minh An" },
+      studentProfile: { fullName: "Lê Minh An", dateOfBirth: new Date("2000-01-01") },
     });
     category = await Category.create({
       name: "Trung học phổ thông",
@@ -550,6 +550,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
         passwordHash: "h",
         role: "STUDENT",
         status: "ACTIVE",
+        studentProfile: { fullName: `Học viên ${i}`, dateOfBirth: new Date("2000-01-01") },
       }))
     );
 
@@ -671,6 +672,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
         passwordHash: "h",
         role: "STUDENT",
         status: "ACTIVE",
+        studentProfile: { fullName: `Học viên ${i}`, dateOfBirth: new Date("2000-01-01") },
       }))
     );
 
@@ -697,9 +699,12 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
   test("14 & 15 & 16 & TC-ENROLL-03: 100% scholarship, mixed scholarship+cash, and parent payment all confirm and increment confirmedCount", async () => {
     const { cls } = await createOpenV4Class({ capacity: 10, price: 400000 });
     const [fullStu, mixStu, childStu, parentUser] = await User.create([
-      { email: "sch-full@test.com", passwordHash: "h", role: "STUDENT", status: "ACTIVE" },
-      { email: "sch-mix@test.com", passwordHash: "h", role: "STUDENT", status: "ACTIVE" },
-      { email: "child-pay@test.com", passwordHash: "h", role: "STUDENT", status: "ACTIVE" },
+      { email: "sch-full@test.com", passwordHash: "h", role: "STUDENT", status: "ACTIVE",
+        studentProfile: { fullName: "Học viên A", dateOfBirth: new Date("2000-01-01") } },
+      { email: "sch-mix@test.com", passwordHash: "h", role: "STUDENT", status: "ACTIVE",
+        studentProfile: { fullName: "Học viên B", dateOfBirth: new Date("2000-01-01") } },
+      { email: "child-pay@test.com", passwordHash: "h", role: "STUDENT", status: "ACTIVE",
+        studentProfile: { fullName: "Học viên C", dateOfBirth: new Date(Date.UTC(new Date().getUTCFullYear() - 12, 0, 1)) } },
       { email: "parent-pay@test.com", passwordHash: "h", role: "PARENT", status: "ACTIVE", parentProfile: { fullName: "Phụ huynh A" } },
     ]);
 
@@ -713,9 +718,10 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
       status: "OPEN_FOR_FUNDING",
       scope: { courseIds: [course._id] },
     });
-    const [app1, app2] = await ScholarshipApplication.create([
+    const [app1, app2, childApplication] = await ScholarshipApplication.create([
       { campaignId: campaign._id, studentId: fullStu._id, status: "APPROVED", submittedAt: new Date() },
       { campaignId: campaign._id, studentId: mixStu._id, status: "APPROVED", submittedAt: new Date() },
+      { campaignId: campaign._id, studentId: childStu._id, status: "APPROVED", submittedAt: new Date() },
     ]);
     const schFull = await Scholarship.create({
       campaignId: campaign._id,
@@ -780,6 +786,11 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
       status: "LINKED",
     });
     const e3 = await request(app).post(`/api/classes/${cls._id}/enrollments`).set(as(childStu)).expect(201);
+    const childScholarship = await Scholarship.create({ campaignId: campaign._id, applicationId: childApplication._id,
+      studentId: childStu._id, allocatedAmount: toDec(100000), remainingAmount: toDec(100000), status: "ACTIVE" });
+    const childDiscount = await request(app).post(`/api/enrollments/${e3.body.data._id}/scholarship-payment`)
+      .set(as(parentUser)).send({ scholarshipId: childScholarship.id }).expect(200);
+    expect(Number(childDiscount.body.data.remainingDue)).toBe(300000);
     payos.createPaymentLink.mockResolvedValue({
       orderCode: 100090002,
       checkoutUrl: "https://sandbox.test/checkout/2",
@@ -791,6 +802,7 @@ describe("Edunity V4 Enrollment & Capacity Policy (Prompt 02)", () => {
       .post(`/api/enrollments/${e3.body.data._id}/payments`)
       .set(as(parentUser));
     expect(parentIntentRes.statusCode).toBe(201);
+    expect(Number(parentIntentRes.body.data.amount)).toBe(300000);
     const parentPaymentId = parentIntentRes.body.data.paymentId || parentIntentRes.body.data._id;
     const parentPayment = await Payment.findById(parentPaymentId).lean();
     await paymentService.processWebhook(parentPayment.gatewayReference, "SUCCESS");

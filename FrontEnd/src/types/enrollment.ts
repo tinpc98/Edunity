@@ -48,6 +48,8 @@ export interface PopulatedClassSummary {
   } | null;
 }
 
+export type TuitionEnrollmentAccess = "SELF" | "PARENT" | "DOB_REQUIRED" | "LINK_REQUIRED";
+
 export interface ApiEnrollment {
   _id: string;
   classId: string | any;
@@ -82,6 +84,7 @@ export interface ApiEnrollment {
   serverNow?: string | null;
   scheduleVersion?: number;
   tuitionPayerParentId?: string;
+  tuitionCheckoutMode?: TuitionEnrollmentAccess;
   pendingScholarshipAmount?: number;
   paymentSource: PaymentSource;
   tuitionAmount: number | { $numberDecimal?: string } | string;
@@ -102,6 +105,7 @@ export interface Enrollment {
   teacherId: string;
   studentId: string;
   enrollmentStatus: EnrollmentStatus;
+  tuitionCheckoutMode?: TuitionEnrollmentAccess;
   cancellationReason?: string | null;
   cancellationChoiceStatus?: CancellationChoiceStatus;
   cancellationChoiceOpenedAt?: string | null;

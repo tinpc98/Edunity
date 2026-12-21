@@ -25,8 +25,9 @@ Tổng quan
 
 Đăng ký lớp và thanh toán
 - Lớp có thể miễn phí, trả phí, dùng học bổng hoặc kết hợp học bổng với phần tự trả.
+- Học sinh ở mọi độ tuổi có thể tự đăng ký lớp miễn phí. Với lớp có phí, học sinh chưa đủ 16 tuổi cần liên kết phụ huynh trước khi gửi yêu cầu ghi danh. Phụ huynh đã liên kết xác nhận và thanh toán hoặc áp dụng học bổng. Học sinh từ đủ 16 tuổi có thể tự đăng ký và thanh toán lớp có phí.
 - Chỉ khi đăng ký ở trạng thái "Đã xác nhận" (CONFIRMED) học viên mới vào được lớp học.
-- Thanh toán học phí qua mã QR (payOS/VietQR). Mã QR và chỗ giữ trong lớp có hiệu lực 15 phút; quá hạn thì chỗ được trả lại cho lớp.
+- Thanh toán học phí qua mã QR (payOS/VietQR). Mã QR và chỗ giữ có hiệu lực đến thời hạn hiển thị trên đơn đăng ký; quá hạn thì chỗ được trả lại cho lớp.
 - Hệ thống chỉ xác nhận thanh toán khi nhận được xác nhận từ cổng thanh toán, không dựa vào ảnh chụp chuyển khoản.
 - Chuyển khoản sau khi mã QR đã hết hạn, chuyển sai nội dung, thiếu hoặc thừa tiền: tiền vẫn được ghi nhận để trung tâm đối soát, nhưng không tự động cấp quyền học. Người dùng nên liên hệ trung tâm. Hiện chưa có chính sách cộng Xu tự động.
 - Phụ huynh đã liên kết có thể thanh toán học phí và xem lịch sử giao dịch học phí của con.

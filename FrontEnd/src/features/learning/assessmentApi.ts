@@ -510,6 +510,13 @@ export const assessmentApi = {
     });
   },
 
+  setQuestionScoring(assessmentId: string, autoDistributePoints: boolean) {
+    return apiClient<{ autoDistributePoints: boolean; totalPoints: number; questionCount: number }>(
+      `/teacher/assessments/${encodeURIComponent(assessmentId)}/question-scoring`,
+      { method: "PUT", body: JSON.stringify({ autoDistributePoints }) }
+    );
+  },
+
   deleteAssessment(assessmentId: string) {
     return apiClient<{ deleted: boolean; id: string }>(`/teacher/assessments/${encodeURIComponent(assessmentId)}`, {
       method: "DELETE",

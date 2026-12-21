@@ -18,6 +18,8 @@ export interface DemoStatus {
   classId?: string;
   className?: string;
   courseId?: string;
+  courseTitle?: string;
+  canChangeCourse?: boolean;
   controllerIds?: string[];
   durationMinutes: number;
   canControl: boolean;

@@ -21,6 +21,7 @@ router.get("/classes/:classId/availability", enrollmentController.getClassAvaila
 
 // GET /api/me/enrollments
 router.get("/me/enrollments", authMiddleware, enrollmentController.getMyEnrollments);
+router.get("/me/tuition-enrollment-access", authMiddleware, requireRole("STUDENT"), enrollmentController.getTuitionEnrollmentAccess);
 
 // GET /api/enrollments/:id
 router.get("/enrollments/:id", authMiddleware, enrollmentController.getEnrollmentById);

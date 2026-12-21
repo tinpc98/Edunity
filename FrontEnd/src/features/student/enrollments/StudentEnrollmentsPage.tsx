@@ -416,7 +416,8 @@ export default function StudentEnrollmentsPage() {
                             type="primary"
                             className="bg-teal-600 hover:bg-teal-500 text-xs font-semibold h-9 rounded-xl border-none shadow-2xs"
                           >
-                            {enrollment.paymentSource === "MIXED" ? "Thanh toán phần đồng chi trả" : "Thanh toán ngay"}
+                            {enrollment.tuitionCheckoutMode === "PARENT" ? "Xem yêu cầu"
+                              : enrollment.paymentSource === "MIXED" ? "Thanh toán phần đồng chi trả" : "Thanh toán ngay"}
                           </Button>
                         </Link>
                         <Popconfirm

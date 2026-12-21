@@ -40,6 +40,8 @@ import { FetchError } from "../../api/apiClient";
 import { formatVND, type CreatePaymentResponse } from "../../types/payment";
 import { ROUTES } from "../../routes/routePaths";
 import { useAuthStore } from "../../stores/auth.store";
+import { familyApi } from "../family/familyApi";
+import { tuitionEnrollmentAction } from "../class/hooks/useTuitionEnrollmentAccess";
 
 const { Title, Text } = Typography;
 
@@ -63,7 +65,6 @@ export default function CheckoutPage() {
   const user = useAuthStore((state) => state.user);
   const isParent = user?.role === "PARENT";
   const isStudent = user?.role === "STUDENT";
-  const canPay = isParent || isStudent;
 
   const [selectedScholarshipId, setSelectedScholarshipId] = useState<string | null>(null);
   const [appliedScholarshipAmount, setAppliedScholarshipAmount] = useState<number>(0);
@@ -82,7 +83,14 @@ export default function CheckoutPage() {
     queryKey: [...enrollmentKeys.detail(enrollmentId || ""), user?.userId],
     queryFn: () => enrollmentService.getEnrollmentById(enrollmentId!),
     enabled: Boolean(enrollmentId),
+    refetchInterval: (query) => isStudent && query.state.data?.enrollmentStatus === "PENDING_PAYMENT" &&
+      query.state.data.tuitionCheckoutMode === "PARENT" ? 5_000 : false,
   });
+  const mode = enrollment?.tuitionCheckoutMode;
+  const studentNeedsParent = isStudent && mode === "PARENT";
+  const requiredAction = isStudent && enrollment ? tuitionEnrollmentAction(mode, enrollment.classId) : null;
+  const canPay = isParent || (isStudent && !studentNeedsParent && !requiredAction);
+  const parentMustConfirm = isParent && (mode === "PARENT" || mode === "DOB_REQUIRED");
   const backToPortal = isParent
     ? enrollment?.studentId ? ROUTES.PARENT.CHILD_PAYMENTS.replace(":studentId", encodeURIComponent(enrollment.studentId)) : ROUTES.PARENT.PAYMENTS
     : ROUTES.STUDENT.ENROLLMENTS;
@@ -96,10 +104,10 @@ export default function CheckoutPage() {
 
   // 3. Fetch Student's active scholarships
   const { data: myScholarships = [] } = useQuery({
-    queryKey: scholarshipKeys.myList(),
-    queryFn: () => scholarshipService.getMyScholarships(),
+    queryKey: parentMustConfirm ? [...scholarshipKeys.all, "child", user?.userId, enrollment?.studentId] : scholarshipKeys.myList(),
+    queryFn: () => parentMustConfirm ? familyApi.childScholarships(enrollment!.studentId) : scholarshipService.getMyScholarships(),
     enabled: Boolean(
-      isStudent && enrollment &&
+      ((isStudent && canPay) || parentMustConfirm) && enrollment &&
         enrollment.enrollmentStatus === "PENDING_PAYMENT" &&
         enrollment.paymentSource === "DIRECT_PAYMENT"
     ),
@@ -160,7 +168,7 @@ export default function CheckoutPage() {
 
   // Automatically create/retrieve Payment Intent when Enrollment is PENDING_PAYMENT
   useEffect(() => {
-    if (!canPay || !pendingId || !enrollmentId) return;
+    if (!canPay || parentMustConfirm || !pendingId || !enrollmentId) return;
     if (pendingPaymentSource === "FREE" || pendingPaymentSource === "SCHOLARSHIP") return;
 
     if (pendingHoldExpiry && new Date(pendingHoldExpiry).getTime() <= Date.now()) return;
@@ -170,7 +178,7 @@ export default function CheckoutPage() {
     autoIntentTriggeredRef.current = triggerKey;
 
     createIntent(pendingId);
-  }, [enrollmentId, pendingId, pendingPaymentSource, pendingHoldExpiry, createIntent, canPay, user?.userId]);
+  }, [enrollmentId, pendingId, pendingPaymentSource, pendingHoldExpiry, createIntent, canPay, parentMustConfirm, user?.userId]);
 
   // 5. Apply Scholarship mutation (100% full coverage OR partial MIXED co-pay)
   const applyScholarshipMutation = useMutation({
@@ -378,7 +386,8 @@ export default function CheckoutPage() {
   }
 
   // Case C: Enrollment already EXPIRED or CANCELLED before payment
-  if (enrollment.enrollmentStatus === "EXPIRED" || enrollment.enrollmentStatus === "CANCELLED") {
+  if (enrollment.enrollmentStatus === "EXPIRED" || enrollment.enrollmentStatus === "CANCELLED" ||
+    (!canPay && pendingHoldExpiry && Date.parse(pendingHoldExpiry) <= now)) {
     return (
       <div className="max-w-3xl mx-auto p-6 md:p-8 space-y-6">
         <PaymentErrorState
@@ -395,6 +404,21 @@ export default function CheckoutPage() {
         />
       </div>
     );
+  }
+
+  if (studentNeedsParent || requiredAction) {
+    return <div className="mx-auto max-w-3xl space-y-4 p-6">
+      <Title level={3}>{classTitle}</Title>
+      <Alert showIcon type="info"
+        title={studentNeedsParent ? "Đang chờ phụ huynh xác nhận và thanh toán" : requiredAction?.label}
+        description={studentNeedsParent
+          ? <>Phụ huynh có thể mở mục Thanh toán &amp; Hoàn tiền trong tài khoản của mình để hoàn tất yêu cầu.
+              {pendingHoldExpiry && <> Giữ chỗ đến {new Date(pendingHoldExpiry).toLocaleString("vi-VN")}.</>}</>
+          : mode === "LINK_REQUIRED" ? "Liên kết phụ huynh để phụ huynh có thể xác nhận và thanh toán yêu cầu này."
+            : "Cập nhật ngày sinh trong hồ sơ để hệ thống xác định cách thanh toán."}
+        action={requiredAction && <Button onClick={() => navigate(requiredAction.to)}>{requiredAction.label}</Button>} />
+      <Button onClick={() => navigate(backToPortal)}>Về đơn đăng ký</Button>
+    </div>;
   }
 
   const scholarshipDeduction =
@@ -494,10 +518,10 @@ export default function CheckoutPage() {
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
                   <GiftOutlined className="text-emerald-600 text-base" />
-                  <span>Sử dụng Học bổng của bạn</span>
+                  <span>{parentMustConfirm ? "Sử dụng học bổng của học sinh" : "Sử dụng học bổng của bạn"}</span>
                 </div>
                 <p className="text-xs text-slate-600 m-0 leading-relaxed">
-                  Bạn có <strong>{eligibleScholarships.length}</strong> suất học bổng khả dụng cho lớp học này. Nếu học bổng đủ 100% học phí, bạn sẽ được xác nhận vào lớp ngay mà không cần quét QR.
+                  Có <strong>{eligibleScholarships.length}</strong> suất học bổng khả dụng cho lớp này. Nếu học bổng chi trả toàn bộ học phí, đơn đăng ký được xác nhận ngay khi áp dụng.
                 </p>
 
                 <Radio.Group
@@ -540,7 +564,7 @@ export default function CheckoutPage() {
                   className="w-full bg-emerald-600 hover:bg-emerald-700 border-none font-bold text-xs h-9 rounded-xl"
                   data-testid="checkout-apply-scholarship-btn"
                 >
-                  Áp dụng học bổng đã chọn
+                  {parentMustConfirm ? "Xác nhận và áp dụng học bổng" : "Áp dụng học bổng đã chọn"}
                 </Button>
               </div>
             </Card>
@@ -669,6 +693,14 @@ export default function CheckoutPage() {
                 </Card>
               )}
             </>
+          ) : parentMustConfirm ? (
+            <Card title="Xác nhận thanh toán học phí">
+              <p className="mb-4 text-sm text-slate-600">Xem thông tin lớp và số tiền cần trả trước khi tạo mã VietQR cho học sinh.</p>
+              <Button type="primary" disabled={applyScholarshipMutation.isPending ||
+                Boolean(pendingHoldExpiry && Date.parse(pendingHoldExpiry) <= now)} onClick={() => createIntentMutation.mutate(enrollment.id)}>
+                Xác nhận và tạo mã VietQR
+              </Button>
+            </Card>
           ) : (
             <Alert
               type="info"

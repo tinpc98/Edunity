@@ -72,7 +72,7 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
       role: "STUDENT",
       refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
-      studentProfile: { fullName: "Student PR1" },
+      studentProfile: { fullName: "Student PR1", dateOfBirth: new Date("2000-01-01") },
     });
     student2 = await User.create({
       email: "student2_pr1@test.com",
@@ -80,7 +80,7 @@ describe("TIN-FIN-PR1: Unified payOS Payment Intent Engine (TUITION + DONATION)"
       role: "STUDENT",
       refundAdultVerification: { verifiedAt: new Date() },
       status: "ACTIVE",
-      studentProfile: { fullName: "Student 2 PR1" },
+      studentProfile: { fullName: "Student 2 PR1", dateOfBirth: new Date("2000-01-01") },
     });
     sponsor = await User.create({
       email: "sponsor_pr1@test.com",

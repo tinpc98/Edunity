@@ -4,6 +4,8 @@ const { AppError, ENROLLMENT_NOT_FOUND, ENROLLMENT_EXPIRED, CLASS_NOT_OPEN } = r
 const { toNum, toDec } = require("../utils/money");
 const { confirmScholarshipUsage, createTeacherEarning } = require("./settlementService");
 const { notify, notifyTeacherOfEnrollment } = require("./notificationService");
+const { assertStudentCheckout } = require("./tuitionEnrollmentPolicy");
+const { assertLinkedChild } = require("./familyLinkService");
 const {
   getCampaignPendingDonationRefunds,
   calculateCampaignBudget,
@@ -87,7 +89,7 @@ const resolveScholarship = async (studentId, scholarshipId, cls, now) => {
  * - Học bổng chi trả một phần → paymentSource = MIXED, số tiền được tạm giữ (ScholarshipUsage PENDING)
  *   và học viên thanh toán phần chênh lệch (remainingDue) qua POST /enrollments/:id/payments trong thời gian giữ chỗ.
  */
-const payWithScholarship = async (studentId, enrollmentId, scholarshipId) => {
+const payWithScholarship = async (studentId, enrollmentId, scholarshipId, payerId = studentId) => {
   if (!mongoose.isValidObjectId(enrollmentId)) throw ENROLLMENT_NOT_FOUND();
   const enrollment = await Enrollment.findOne({ _id: enrollmentId, studentId });
   if (!enrollment) throw ENROLLMENT_NOT_FOUND();
@@ -96,6 +98,9 @@ const payWithScholarship = async (studentId, enrollmentId, scholarshipId) => {
   if (enrollment.enrollmentStatus !== "PENDING_PAYMENT" || !enrollment.holdExpiresAt || enrollment.holdExpiresAt <= now) {
     throw ENROLLMENT_EXPIRED();
   }
+  const authorizePayer = (session) => String(payerId) === String(studentId)
+    ? assertStudentCheckout(studentId, session) : assertLinkedChild(payerId, studentId, session);
+  await authorizePayer();
 
   const cls = await Class.findById(enrollment.classId);
   if (!cls) throw ENROLLMENT_NOT_FOUND();
@@ -136,6 +141,7 @@ const payWithScholarship = async (studentId, enrollmentId, scholarshipId) => {
   let usage;
   try {
     await session.withTransaction(async () => {
+      await authorizePayer(session);
       // Quan hệ Enrollment 1 — 0..1 ScholarshipUsage
       const existingUsage = await ScholarshipUsage.findOne({
         enrollmentId: enrollment._id,

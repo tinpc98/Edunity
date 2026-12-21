@@ -25,7 +25,8 @@ async function syncAssessmentQuestionTotals(assessmentId, session = null) {
     assessmentQuery.session(session);
     questionsQuery.session(session);
   }
-  const [assessment, questions] = await Promise.all([assessmentQuery.lean(), questionsQuery.lean()]);
+  const assessment = await assessmentQuery.lean();
+  const questions = await questionsQuery.lean();
 
   let totalHundredths = questions.reduce((sum, question) => sum + Math.round(Number(question.points || 0) * 100), 0);
   if (assessment?.autoDistributePoints && assessment.status === "DRAFT" && questions.length > 0) {

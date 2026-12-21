@@ -85,7 +85,7 @@ router.post("/me/scholarship-dossiers/:id/submit", student, selfApplyDisabled);
 router.post("/me/scholarship-dossiers/:id/withdraw", student, controller.withdrawDossier);
 router.post("/me/scholarship-applications/:id/resubmit", student, selfApplyDisabled);
 router.get("/me/scholarships", student, controller.getMyScholarships);
-router.post("/enrollments/:id/scholarship-payment", student, controller.payWithScholarship);
+router.post("/enrollments/:id/scholarship-payment", authMiddleware, requireRole("STUDENT", "PARENT"), controller.payWithScholarship);
 
 // Scholarship — Admin
 router.get("/admin/scholarship-applications", admin, controller.adminListApplications);

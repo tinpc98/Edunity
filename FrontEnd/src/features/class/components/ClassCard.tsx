@@ -10,6 +10,7 @@ import {
 import type { ClassDiscoveryItem } from "../../../types/classDiscovery";
 import { describeStudentEnrollmentStatus } from "../../../utils/classEnrollmentWindow";
 import { useClassEnrollment } from "../hooks/useClassEnrollment";
+import { tuitionEnrollmentAction } from "../hooks/useTuitionEnrollmentAccess";
 import { useEnrollmentBlock } from "../hooks/useEnrollmentBlock";
 import { useNow } from "../../../hooks/useNow";
 import { Tag } from "antd";
@@ -26,10 +27,12 @@ export default function ClassCard({ item }: ClassCardProps) {
     isEnrolling,
     enrollingClassId,
     isEnrolled,
-    getPendingEnrollmentId,
+    getPendingEnrollment,
+    tuitionMode,
+    checkingTuitionAccess,
     freeEnrollModal,
     paidEnrollModal,
-  } = useClassEnrollment();
+  } = useClassEnrollment(item.classType === "PAID");
 
   const {
     id,
@@ -58,6 +61,8 @@ export default function ClassCard({ item }: ClassCardProps) {
     : item.teacherRatingCount ?? ratingCount;
 
   const isFree = classType === "FREE";
+  const pendingEnrollment = getPendingEnrollment(id);
+  const requiredAction = isFree ? null : tuitionEnrollmentAction(tuitionMode, id);
   const nearlyFull = seatsLeft > 0 && seatsLeft <= 3;
   const nowMs = useNow(30_000);
   const studentStatus = describeStudentEnrollmentStatus(item, nowMs);
@@ -233,29 +238,29 @@ export default function ClassCard({ item }: ClassCardProps) {
               >
                 Đã đăng ký
               </Button>
-            ) : getPendingEnrollmentId(id) ? (
+            ) : pendingEnrollment ? (
               <Button
                 type="primary"
                 size="small"
                 onClick={(e) => {
                   e.stopPropagation();
-                  navigate(`/checkout/${getPendingEnrollmentId(id)}`);
+                  navigate(`/checkout/${pendingEnrollment.id}`);
                 }}
                 className="flex-1 bg-amber-500 hover:bg-amber-600 text-xs font-semibold rounded h-8 shadow-sm border-none"
               >
-                Tiếp tục thanh toán
+                {pendingEnrollment.tuitionCheckoutMode === "PARENT" ? "Xem yêu cầu" : "Tiếp tục thanh toán"}
               </Button>
             ) : !enrollmentBlock ? (
               <Button
                 type="primary"
                 size="small"
-                loading={isEnrolling && enrollingClassId === id}
-                disabled={isEnrolling}
+                loading={checkingTuitionAccess || (isEnrolling && enrollingClassId === id)}
+                disabled={isEnrolling || checkingTuitionAccess}
                 onClick={handleRegister}
                 className="flex-1 bg-[#0D9488] hover:bg-[#0B746C] text-xs font-semibold rounded h-8 shadow-sm border-none inline-flex items-center justify-center gap-1"
               >
                 <CheckCircleOutlined className="text-[11px]" />
-                Đăng ký ngay
+                {requiredAction?.label ?? (isFree || tuitionMode !== "PARENT" ? "Đăng ký ngay" : "Gửi yêu cầu đăng ký")}
               </Button>
             ) : (
               <Button

@@ -23,7 +23,7 @@ export default function AdminDemoModePage() {
   const demo = query.data?.configured ? query.data : null;
   const teachers = useQuery({ queryKey: [...demoKey, "teachers", teacherSearch], queryFn: () =>
     adminUserService.listUsers({ role: "TEACHER", status: "ACTIVE", pageSize: 100, search: teacherSearch }), enabled: demoEnabled });
-  const courses = useQuery({ queryKey: [...demoKey, "courses", courseSearch], enabled: demoEnabled && !demo,
+  const courses = useQuery({ queryKey: [...demoKey, "courses", courseSearch], enabled: demoEnabled && (!demo || demo.canChangeCourse === true),
     queryFn: () => apiClient<PagedResult<{ _id: string; title: string }>>(`/courses?pageSize=50&search=${encodeURIComponent(courseSearch)}`) });
   const history = useQuery({ queryKey: [...demoKey, "history", page], queryFn: () => demoHistory(page), enabled: demoEnabled, refetchInterval: 5_000 });
   const participantSession = selected ?? demo?.session?.id;
@@ -39,6 +39,10 @@ export default function AdminDemoModePage() {
   const teacherOptions = teachers.data?.items.filter((item) => item.verificationStatus === "VERIFIED").map((item) => ({
     value: item.id, label: `${item.fullName || item.email} · ${item.email}`,
   })) ?? [];
+  const courseOptions = (courses.data?.items ?? []).map((item) => ({ value: item._id, label: item.title }));
+  if (demo?.courseId && !courseOptions.some((option) => option.value === demo.courseId)) {
+    courseOptions.unshift({ value: demo.courseId, label: demo.courseTitle || demo.courseId });
+  }
   const nameOf = (id?: string) => teacherOptions.find((item) => item.value === id)?.label ?? id ?? "—";
   const error = query.error || save.error || prepare.error || history.error || participants.error;
   if (query.isSuccess && !demoEnabled) return <Navigate to="/admin/classes" replace />;
@@ -51,12 +55,14 @@ export default function AdminDemoModePage() {
         {demo.session && <span>Giáo viên phụ trách: {nameOf(demo.session.teacherId)}</span>}
       </Space>}
       <Form<FormValues> key={JSON.stringify([demo?.classId, demo?.controllerIds, demo?.durationMinutes])} layout="vertical"
-        initialValues={{ controllerIds: demo?.controllerIds ?? [], durationMinutes: demo?.durationMinutes ?? 60 }}
+        initialValues={{ courseId: demo?.courseId, controllerIds: demo?.controllerIds ?? [], durationMinutes: demo?.durationMinutes ?? 60 }}
         onFinish={(values) => save.mutate(values)}>
-        {!demo && <Form.Item name="courseId" label="Khóa học" rules={[{ required: true }]}>
+        <Form.Item name="courseId" label="Khóa học" rules={[{ required: true }]}
+          extra={demo && (demo.canChangeCourse ? "Đổi khóa học sẽ tạo lớp demo mới cho danh sách học sinh hiện tại. Lịch sử buổi cũ vẫn xem được."
+            : "Kết thúc buổi demo hiện tại để đổi khóa học.")}>
           <Select showSearch filterOption={false} onSearch={setCourseSearch} loading={courses.isFetching}
-            options={(courses.data?.items ?? []).map((item) => ({ value: item._id, label: item.title }))} />
-        </Form.Item>}
+            disabled={Boolean(demo && !demo.canChangeCourse)} options={courseOptions} />
+        </Form.Item>
         <Form.Item name="controllerIds" label="Giáo viên điều khiển" rules={demo ? [] : [{ required: true }]}>
           <Select mode="multiple" showSearch filterOption={false} onSearch={setTeacherSearch} loading={teachers.isFetching} options={teacherOptions} />
         </Form.Item>

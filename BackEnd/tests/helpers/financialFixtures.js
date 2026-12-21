@@ -17,7 +17,7 @@ async function seedActorsAndCatalog() {
   const user = { passwordHash: "fixture-hash", status: "ACTIVE" };
   const [admin, student, teacher] = await User.create([
     { ...user, email: "finance-admin@example.test", role: "ADMIN" },
-    { ...user, email: studentEmail, role: "STUDENT", studentProfile: { fullName: studentName } },
+    { ...user, email: studentEmail, role: "STUDENT", studentProfile: { fullName: studentName, dateOfBirth: new Date("2000-01-01") } },
     { ...user, email: "duc.nguyen@example.test", role: "TEACHER", teacherProfile: { fullName: teacherName } },
   ]);
   const category = await Category.create({ name: "THPT", slug: "fixture-thpt", createdBy: admin._id });

@@ -7,6 +7,7 @@ const { signAccessToken } = require("../src/utils/jwt");
 const { expireEnrollmentTransaction } = require("../src/jobs/expireEnrollmentsJob");
 const payos = require("../src/services/payosService");
 const tuitionRefund = require("../src/services/studentTuitionRefundService");
+const { checkoutMode } = require("../src/services/tuitionEnrollmentPolicy");
 
 const data = (response) => response.body.data;
 const http = (actor, method, path, body) => {
@@ -107,6 +108,13 @@ test("the student and linked parent reuse one checkout while tuition history sta
   expect(data(await http(student, "get", `/payments/${intent.paymentId}`).expect(200))).toMatchObject({
     paymentStatus: "PENDING", enrollmentStatus: "PENDING_PAYMENT", paymentId: intent.paymentId,
   });
+  // A previously issued student intent can still be tracked without exposing its checkout details to a minor.
+  await User.updateOne({ _id: student.id }, { $set: { "studentProfile.dateOfBirth": new Date(Date.UTC(new Date().getUTCFullYear() - 12, 0, 1)) } });
+  const restrictedIntent = data(await http(student, "get", `/payments/${intent.paymentId}`).expect(200));
+  expect(restrictedIntent.paymentStatus).toBe("PENDING");
+  expect(restrictedIntent.qrCode).toBeUndefined();
+  expect(restrictedIntent.checkoutUrl).toBeUndefined();
+  await http(student, "post", `/enrollments/${id}/payments`).expect(403);
   await Enrollment.updateOne({ _id: id }, { $set: { holdExpiresAt: new Date(1) } });
   expect(await expireEnrollmentTransaction(id)).toBe(true);
   expect(await expireEnrollmentTransaction(id)).toBe(false);
@@ -115,6 +123,60 @@ test("the student and linked parent reuse one checkout while tuition history sta
   await http(parent, "post", `/enrollments/${id}/payments`).expect(409);
   await http(student, "post", `/enrollments/${id}/payments`).expect(409);
   expect((await Payment.findById(intent.paymentId)).paymentStatus).not.toBe("COMPLETED");
+});
+
+test("paid enrollment before 16 requires an active parent link and a parent checkout", async () => {
+  const actors = await fixture();
+  const { student, parent, outsider, cls } = actors;
+  const birthday = new Date(Date.UTC(new Date().getUTCFullYear() - 12, 0, 1));
+  await User.updateOne({ _id: student.id }, { $set: { "studentProfile.dateOfBirth": birthday } });
+  const enrollmentUrl = `/classes/${cls.id}/enrollments`;
+  expect(data(await http(student, "get", "/me/tuition-enrollment-access").expect(200)).mode).toBe("LINK_REQUIRED");
+  expect((await http(student, "post", enrollmentUrl).expect(403)).body.code).toBe("TUITION_PARENT_LINK_REQUIRED");
+  expect(await Enrollment.countDocuments()).toBe(0);
+  expect((await Class.findById(cls.id)).enrolledCount).toBe(0);
+  await http(student, "patch", "/me/profile", { dateOfBirth: "2000-01-01" }).expect(409);
+
+  const values = cls.toObject();
+  const free = await Class.create({ ...values, _id: undefined, className: "Lớp học miễn phí", classType: "FREE", price: 0 });
+  expect(data(await http(student, "post", `/classes/${free.id}/enrollments`).expect(201)).enrollmentStatus).toBe("CONFIRMED");
+
+  const relationship = await link(parent, student);
+  const request = data(await http(student, "post", enrollmentUrl).expect(201));
+  expect(request).toMatchObject({ enrollmentStatus: "PENDING_PAYMENT", tuitionCheckoutMode: "PARENT" });
+  const id = request._id;
+  expect(data(await http(parent, "get", `/parent/children/${student.id}/payments`).expect(200)).holds)
+    .toEqual([expect.objectContaining({ id })]);
+  await http(student, "post", `/enrollments/${id}/payments`).expect(403);
+  expect((await http(student, "post", `/enrollments/${id}/scholarship-payment`, {}).expect(403)).body.code)
+    .toBe("TUITION_PARENT_PAYMENT_REQUIRED");
+  await http(outsider, "post", `/enrollments/${id}/payments`).expect(404);
+  await http(outsider, "post", `/enrollments/${id}/scholarship-payment`, {}).expect(404);
+  expect(await Payment.countDocuments({ enrollmentId: id })).toBe(0);
+
+  const intent = await intentFor(parent, id);
+  expect(intent.qrCode).toBeTruthy();
+  expect(String((await Payment.findById(intent.paymentId)).payerUserId)).toBe(parent.id);
+  const studentView = data(await http(student, "get", `/payments/${intent.paymentId}`).expect(200));
+  expect(studentView.qrCode).toBeUndefined();
+  expect(studentView.checkoutUrl).toBeUndefined();
+  await (await paidWebhook(intent))().expect(200);
+  expect((await Enrollment.findById(id)).enrollmentStatus).toBe("CONFIRMED");
+
+  await http(student, "delete", `/student/family/links/${relationship}`).expect(200);
+  await http(parent, "get", `/parent/children/${student.id}/payments`).expect(404);
+});
+
+test("paid enrollment uses the Vietnam birthday boundary and asks for a missing date of birth", async () => {
+  const birthday = new Date("2010-12-21T00:00:00Z");
+  expect(checkoutMode(birthday, new Date("2026-12-20T16:59:59Z"))).toBe("PARENT");
+  expect(checkoutMode(birthday, new Date("2026-12-20T17:00:00Z"))).toBe("SELF");
+  const { student, cls } = await fixture();
+  await User.updateOne({ _id: student.id }, { $unset: { "studentProfile.dateOfBirth": 1 } });
+  const route = `/classes/${cls.id}/enrollments`;
+  expect((await http(student, "post", route).expect(403)).body.code).toBe("TUITION_BIRTH_DATE_REQUIRED");
+  await http(student, "patch", "/me/profile", { dateOfBirth: "2000-01-01" }).expect(200);
+  expect(data(await http(student, "post", route).expect(201)).tuitionCheckoutMode).toBe("SELF");
 });
 
 test("parent confirmation routes a student refund to the signed MB receipt and preserves four-eye manual settlement", async () => {

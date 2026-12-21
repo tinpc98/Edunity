@@ -590,6 +590,7 @@ const createAssessment = async (teacherId, classId, body = {}) => {
     showResultPolicy,
     showAnswersPolicy,
     requireExactTenPoints: true,
+    autoDistributePoints: Boolean(cls.isDemo),
     status: "DRAFT",
     isDemo: Boolean(cls.isDemo),
   });
@@ -685,6 +686,24 @@ const updateAssessment = async (teacherId, assessmentId, body = {}) => {
 
   await assessment.save();
   return presentAssessment(assessment);
+};
+
+const setQuestionScoring = async (teacherId, assessmentId, enabled) => {
+  await getVerifiedTeacher(teacherId);
+  if (typeof enabled !== "boolean") throw validationError("Lựa chọn chia đều điểm không hợp lệ.");
+  return mongoose.connection.transaction(async (session) => {
+    const assessment = await loadAssessmentOrThrow(assessmentId, session);
+    if (String(assessment.teacherId) !== String(teacherId)) throw FORBIDDEN("Bạn không có quyền sửa đề này.");
+    await loadLearningClass(assessment.classId);
+    if (assessment.status !== "DRAFT" || assessment.lockedForEditAt ||
+      await AssessmentAttempt.exists({ assessmentId: assessment._id }).session(session)) {
+      throw new AppError("Chỉ được chia lại điểm của đề nháp chưa có lượt làm bài.", "INVALID_ASSESSMENT_STATUS", 409);
+    }
+    assessment.autoDistributePoints = enabled;
+    await assessment.save({ session });
+    const totals = await syncAssessmentQuestionTotals(assessment._id, session);
+    return { autoDistributePoints: enabled, ...totals };
+  });
 };
 
 const deleteAssessment = async (teacherId, assessmentId) => {
@@ -2609,6 +2628,7 @@ module.exports = {
   sendScheduledAssessmentOpenings,
   createAssessment,
   updateAssessment,
+  setQuestionScoring,
   deleteAssessment,
   addQuestion,
   updateQuestion,

@@ -12,6 +12,7 @@ import {
 import dayjs from "dayjs";
 import type { UploadProps } from "antd";
 import { profileService } from "../../../services/profile.service";
+import { enrollmentKeys } from "../../../services/enrollment.service";
 import { useAuthStore } from "../../../stores/auth.store";
 import type { StudentProfile, UpdateStudentProfilePayload } from "../../../types/profile";
 import { AVATAR_ACCEPT, validateAvatar } from "../../../utils/fileValidation";
@@ -45,12 +46,13 @@ export default function StudentProfilePage() {
     },
     onSuccess: (updatedProfile) => {
       queryClient.setQueryData(["studentProfile", user?.userId], updatedProfile);
+      void queryClient.invalidateQueries({ queryKey: enrollmentKeys.tuitionAccess(user?.userId) });
       updateUser({ fullName: updatedProfile.fullName });
       setIsEditing(false);
       message.success("Cập nhật thông tin thành công!");
     },
-    onError: () => {
-      message.error("Có lỗi xảy ra khi cập nhật thông tin. Vui lòng thử lại.");
+    onError: (error) => {
+      message.error(error.message || "Có lỗi xảy ra khi cập nhật thông tin. Vui lòng thử lại.");
     },
   });
 
@@ -108,7 +110,7 @@ export default function StudentProfilePage() {
   const handleSave = async (values: any) => {
     const payload: UpdateStudentProfilePayload = {
       fullName: values.fullName,
-      dateOfBirth: values.dateOfBirth ? values.dateOfBirth.toISOString() : undefined,
+      dateOfBirth: !profile.dateOfBirth && values.dateOfBirth ? values.dateOfBirth.format("YYYY-MM-DD") : undefined,
       bio: values.bio,
     };
     updateProfileMutation.mutate(payload);
@@ -312,10 +314,13 @@ export default function StudentProfilePage() {
               <Form.Item
                 label={<span className="text-xs font-semibold text-slate-600">Ngày sinh</span>}
                 name="dateOfBirth"
+                extra={profile.dateOfBirth ? "Liên hệ Edunity nếu cần sửa ngày sinh." : undefined}
               >
                 <DatePicker
                   size="large"
                   format="DD/MM/YYYY"
+                  disabled={Boolean(profile.dateOfBirth)}
+                  disabledDate={(date) => date.isAfter(dayjs(), "day")}
                   placeholder="Chọn ngày sinh"
                   className="w-full rounded-xl bg-slate-50 border-slate-200 hover:border-teal-400 focus:border-teal-500 text-sm font-medium"
                 />

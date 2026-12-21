@@ -7,6 +7,7 @@ const models = require("../src/models");
 const { connectDB, syncIndexes, disconnectDB } = require("./helpers/db");
 const { signAccessToken } = require("../src/utils/jwt");
 const { hashPassword } = require("../src/utils/password");
+const { getZonedParts } = require("../src/utils/timezone");
 const delivery = require("../src/services/parentDeliveryProvider");
 const otp = require("../src/services/parentOtpService");
 const jobs = require("../src/services/parentNotificationService");
@@ -429,4 +430,34 @@ test("a student without a school grade can register, sign in, and enroll in an e
     .expect(201);
   expect(enrollment.body.data.enrollmentStatus).toBe("CONFIRMED");
   expect(enrollment.body.data.paymentSource).toBe("FREE");
+});
+
+test("students can omit parent details starting on their sixteenth birthday and link later", async () => {
+  const { year, month, day } = getZonedParts(new Date());
+  const birthday = new Date(Date.UTC(year - 16, month - 1, day)).toISOString().slice(0, 10);
+  const justUnder = new Date(Date.UTC(year - 16, month - 1, day + 1)).toISOString().slice(0, 10);
+  const youngerSignup = await register("Just Under Sixteen", phone, {
+    dateOfBirth: justUnder,
+    parent: undefined,
+  }).expect(400);
+  expect(youngerSignup.body.error).toBe("STUDENT_PARENT_CONTACT_REQUIRED");
+
+  const signupFields = { dateOfBirth: birthday, parent: undefined };
+  const outboxSize = await models.ParentNotificationOutbox.countDocuments();
+  const contacts = await models.ParentContact.countDocuments();
+  const signup = await register("Exactly Sixteen", phone, signupFields).expect(201);
+  expect(signup.body.data.status).toBe("ACTIVE");
+  expect(signup.body.data.parentInvitation).toBeUndefined();
+  const studentId = signup.body.data.userId;
+  const student = await models.User.findById(studentId).orFail();
+  expect(student.studentProfile.dateOfBirth.toISOString().slice(0, 10)).toBe(birthday);
+  expect(await models.ParentPhoneLink.exists({ studentId })).toBeNull();
+  expect(await models.ParentContact.countDocuments()).toBe(contacts);
+  expect(await models.ParentNotificationOutbox.countDocuments()).toBe(outboxSize);
+  await get("/auth/me", access(signup)).expect(200);
+  await register("Exactly Sixteen", phone, signupFields).expect(409);
+
+  const declared = await post("/student/parent-links", parent("+84987000992"))
+    .set(access(signup)).expect(201);
+  expect(declared.body.data.status).toBe("PENDING_VERIFICATION");
 });

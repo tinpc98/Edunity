@@ -865,9 +865,14 @@ export function AssessmentEditorModal({
   const [form] = Form.useForm();
   const [step, setStep] = useState<0 | 1>(0);
   const [draftAssessment, setDraftAssessment] = useState<AssessmentItem | null>(initial);
-  const [totalHundredths, setTotalHundredths] = useState<number>(
-    Math.round(Number(initial?.totalPoints || 0) * 100)
-  );
+  const draftId = draftAssessment?.id;
+  const draftDetail = useQuery({
+    queryKey: [...assessmentKeys, "detail", draftId],
+    queryFn: () => assessmentApi.getAssessmentDetail(draftId!),
+    enabled: step === 1 && Boolean(draftId),
+    retry: false,
+  });
+  const totalHundredths = Math.round(Number(draftDetail.data?.totalPoints ?? 0) * 100);
   const openAtWatch = Form.useWatch("openAt", form) as dayjs.Dayjs | undefined;
 
   const [defaultRange] = useState(() => {
@@ -944,6 +949,7 @@ export function AssessmentEditorModal({
     canManage &&
       draftAssessment &&
       draftAssessment.status === "DRAFT" &&
+      draftDetail.isSuccess && !draftDetail.isFetching &&
       totalHundredths === 1000
   );
 
@@ -1181,7 +1187,6 @@ export function AssessmentEditorModal({
           <QuestionManagerBody
             assessmentId={draftAssessment.id}
             canManage={canManage}
-            onTotalPointsChange={setTotalHundredths}
           />
         </div>
       )}
@@ -1192,11 +1197,9 @@ export function AssessmentEditorModal({
 function QuestionManagerBody({
   assessmentId,
   canManage,
-  onTotalPointsChange,
 }: {
   assessmentId: string;
   canManage: boolean;
-  onTotalPointsChange?: (totalHundredths: number) => void;
 }) {
   const { message } = AntdApp.useApp();
   const queryClient = useQueryClient();
@@ -1204,16 +1207,17 @@ function QuestionManagerBody({
 
   const detailQuery = useQuery({
     queryKey: [...assessmentKeys, "detail", assessmentId],
-    queryFn: async () => {
-      const res = await assessmentApi.getAssessmentDetail(assessmentId);
-      const sumH = (res.questions ?? []).reduce((acc, q) => acc + Math.round(Number(q.points || 0) * 100), 0);
-      onTotalPointsChange?.(sumH);
-      return res;
-    },
+    queryFn: () => assessmentApi.getAssessmentDetail(assessmentId),
     retry: false,
   });
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: [...assessmentKeys, "detail", assessmentId] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: assessmentKeys });
+
+  const scoringMutation = useMutation({
+    mutationFn: (enabled: boolean) => assessmentApi.setQuestionScoring(assessmentId, enabled),
+    onSuccess: refresh,
+    onError: (err) => message.error(getFriendlyErrorMessage(err, "Không thể cập nhật cách chia điểm.")),
+  });
 
   const deleteQMutation = useMutation({
     mutationFn: (qId: string) => assessmentApi.deleteQuestion(assessmentId, qId),
@@ -1251,7 +1255,7 @@ function QuestionManagerBody({
 
   const detail = detailQuery.data;
   const questions = detail?.questions ?? [];
-  const editable = Boolean(canManage && detail && !detail.lockedForEdit && detail.status !== "ARCHIVED");
+  const editable = Boolean(canManage && detail && !detail.lockedForEdit && detail.status === "DRAFT");
   const totalHundredths = questions.reduce((acc, q) => acc + Math.round(Number(q.points || 0) * 100), 0);
   const totalDisplay = (totalHundredths / 100).toFixed(2).replace(/\.?0+$/, "");
   const pointDeltaText =
@@ -1290,6 +1294,16 @@ function QuestionManagerBody({
         </Space>
         {editable && (
           <Space wrap size={8}>
+            {detail?.autoDistributePoints ? (
+              <Button loading={scoringMutation.isPending} onClick={() => scoringMutation.mutate(false)}>
+                Nhập điểm thủ công
+              </Button>
+            ) : (
+              <Popconfirm title="Chia đều 10 điểm cho tất cả câu hỏi trong đề?"
+                okText="Chia đều" cancelText="Hủy" onConfirm={() => scoringMutation.mutateAsync(true)}>
+                <Button loading={scoringMutation.isPending}>Chia đều 10 điểm</Button>
+              </Popconfirm>
+            )}
             <Button
               icon={<UnorderedListOutlined />}
               className="border-teal-300 text-teal-800 rounded-lg"
